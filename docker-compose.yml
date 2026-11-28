@@ -122,6 +122,13 @@ services:
       - SMTP_PORT=${SMTP_PORT:-587}
       - SMTP_USER=${SMTP_USER:-}
       - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      # mailer reads MP_* first; unprefixed above are the fallback
+      - MP_SMTP_HOST=${MP_SMTP_HOST:-${SMTP_HOST:-}}
+      - MP_SMTP_PORT=${MP_SMTP_PORT:-${SMTP_PORT:-587}}
+      - MP_SMTP_USER=${MP_SMTP_USER:-${SMTP_USER:-}}
+      - MP_SMTP_PASS=${MP_SMTP_PASS:-${SMTP_PASSWORD:-}}
+      - MP_SMTP_FROM=${MP_SMTP_FROM:-${SMTP_FROM:-}}
+      - MP_APP_URL=${MP_APP_URL:-${APP_URL:-http://localhost:3000}}
       - PORTFOLIO_TARGET_PCT=${PORTFOLIO_TARGET_PCT:-24}
       - ENABLE_JOB_QUEUE=${ENABLE_JOB_QUEUE:-false}
       - PYTHON_GRPC_URL=go-api:50051

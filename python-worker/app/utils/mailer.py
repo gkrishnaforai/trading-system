@@ -5,6 +5,8 @@ Env:
   MP_SMTP_FROM   — From: header (defaults to user, then noreply@)
   MP_APP_URL     — public site origin used to build action links
                    (defaults to http://localhost:3000)
+  Unprefixed SMTP_HOST/PORT/USER/PASSWORD/FROM and APP_URL are
+  accepted as fallbacks (compose/.env convention).
 
 With no MP_SMTP_HOST the send is a logged no-op returning False —
 signup still lands, the verification link lands in the worker log
@@ -22,19 +24,27 @@ logger = logging.getLogger(__name__)
 
 
 def _cfg() -> dict:
+    # MP_SMTP_* preferred; unprefixed SMTP_* accepted (compose/.env
+    # convention) — either set alone must be enough to send.
+    host = (os.getenv("MP_SMTP_HOST") or os.getenv("SMTP_HOST") or "").strip()
+    port = os.getenv("MP_SMTP_PORT") or os.getenv("SMTP_PORT") or "587"
+    user = (os.getenv("MP_SMTP_USER") or os.getenv("SMTP_USER") or "").strip()
+    pw = (os.getenv("MP_SMTP_PASS") or os.getenv("SMTP_PASSWORD") or "").strip()
     return {
-        "host": os.getenv("MP_SMTP_HOST", "").strip(),
-        "port": int(os.getenv("MP_SMTP_PORT", "587")),
-        "user": os.getenv("MP_SMTP_USER", "").strip(),
-        "password": os.getenv("MP_SMTP_PASS", "").strip(),
+        "host": host,
+        "port": int(port),
+        "user": user,
+        "password": pw,
         "sender": (os.getenv("MP_SMTP_FROM", "").strip()
-                   or os.getenv("MP_SMTP_USER", "").strip()
+                   or os.getenv("SMTP_FROM", "").strip()
+                   or user
                    or "noreply@osprey-desk.local"),
     }
 
 
 def app_url() -> str:
-    return os.getenv("MP_APP_URL", "http://localhost:3000").rstrip("/")
+    return (os.getenv("MP_APP_URL") or os.getenv("APP_URL")
+            or "http://localhost:3000").rstrip("/")
 
 
 def send(to: str, subject: str, text: str) -> bool:
