@@ -4,6 +4,8 @@ import {
   type CompanyHealthDetail,
 } from '@/lib/api'
 import { Deck, DeckStat, scoreHealthTone } from '@/components/deck'
+import { getUser, getToken } from '@/lib/auth'
+import { listPortfolios, listHoldings } from '@/lib/portfolio'
 
 /** Equity — the per-symbol fundamentals page. Company health from
     SEC EDGAR quarterly/annual filings only: coverage-gated scores,
@@ -375,9 +377,26 @@ export default async function EquityPage({
   searchParams: { sym?: string }
 }) {
   const sym = (searchParams.sym ?? '').toUpperCase().trim()
+  const [user, token] = await Promise.all([getUser(), getToken()])
+  const openRole = user.role === 'admin'
+
+  // scope check — non-admin can only read health for names in their
+  // own book; the worker enforces the same gate, this pre-check just
+  // renders the locked state instead of a bare "no data".
+  let inBook = true
+  if (!openRole && sym) {
+    const books = await listPortfolios()
+    const holds = (await Promise.all(
+      books.map((b) => listHoldings(b.id).catch(() => [])))).flat()
+    inBook = holds.some(
+      (h) => (h.symbol ?? '').toUpperCase() === sym)
+  }
+
   const [detail, board] = await Promise.all([
-    sym ? api.companyHealthSymbol(sym, 12).catch(() => null) : null,
-    api.companyHealth().catch(() => null),
+    sym && inBook
+      ? api.companyHealthSymbol(sym, 12, token).catch(() => null)
+      : null,
+    api.companyHealth(undefined, token).catch(() => null),
   ])
 
   const quick = (board?.items ?? [])
@@ -420,7 +439,24 @@ export default async function EquityPage({
         </div>
       )}
 
-      {sym && !detail?.health?.length && (
+      {sym && !inBook && (
+        <div className="mx-auto mt-10 max-w-md rounded-xl border border-hairline bg-card px-6 py-6 text-center">
+          <div className="text-[11px] uppercase tracking-[0.2em] text-faint">
+            not in your book
+          </div>
+          <div className="pt-2 text-sm text-muted">
+            <span className="font-mono text-ink">{sym}</span> isn't in
+            any of your portfolios — health readouts only cover names
+            you track.
+          </div>
+          <Link href="/portfolio-equity"
+            className="mt-4 inline-block rounded-lg border border-accent/40 px-4 py-2 text-xs font-medium text-accent hover:bg-accent/10">
+            Add it to a book →
+          </Link>
+        </div>
+      )}
+
+      {sym && inBook && !detail?.health?.length && (
         <div className="pt-10 text-center text-sm text-muted">
           No resolved SEC data for <span className="font-mono">{sym}</span>
           {' '}yet — the EDGAR jobs score a symbol after its filings are

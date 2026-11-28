@@ -14,7 +14,9 @@ import uuid
 from datetime import date, datetime, timezone
 from typing import Any, Callable, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+
+from app.utils.auth import get_current_user
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -5200,16 +5202,48 @@ _HEALTH_COLS = (
     " available_legs, missing_legs, drivers, red_flags, filing_accn,"
     " ewf_state, quality_score, score_version, computed_at")
 
+# roles that see ANY symbol's health — everyone else is scoped to
+# their own book (holdings ∪ watchlist). Add tier names here as
+# higher roles ship; the check is deliberately a name-set, not rank.
+_HEALTH_OPEN_ROLES = {"admin"}
+
+
+def _health_scope(db, user: dict) -> Optional[set]:
+    """None = unrestricted (open roles); otherwise the set of symbols
+    in the caller's portfolios + watchlists — a basic user can only
+    read health for names they track, so URL-hacking a ticker outside
+    their book returns nothing."""
+    if user.get("role") in _HEALTH_OPEN_ROLES:
+        return None
+    rows = db.execute_query(
+        "SELECT DISTINCT h.symbol FROM portfolio_holdings h"
+        " JOIN portfolios p ON p.id = h.portfolio_id"
+        " WHERE p.user_id = CAST(:u AS uuid)"
+        " UNION"
+        " SELECT DISTINCT st.symbol FROM watchlist_stocks ws"
+        " JOIN watchlists w ON w.id = ws.watchlist_id"
+        " JOIN stocks st ON st.id = ws.stock_id"
+        " WHERE w.user_id = CAST(:u AS uuid)",
+        {"u": user["id"]})
+    return {str(r["symbol"]).upper() for r in rows}
 
 
 @router.get("/company-health")
-async def company_health_board(symbols: str | None = None):
+async def company_health_board(symbols: str | None = None,
+                               user: dict = Depends(get_current_user)):
     """Latest non-superseded health row per symbol — the equity-health
     table feed. `?symbols=A,B` scopes the board to one book's names.
-    Pure SEC EDGAR lineage; no market data."""
+    Pure SEC EDGAR lineage; no market data. Non-open roles are
+    intersected with their own book (holdings ∪ watchlist)."""
     from app.database import db
+    scope = await asyncio.to_thread(_health_scope, db, user)
     syms = [s.strip().upper() for s in (symbols or "").split(",")
             if s.strip()]
+    if scope is not None:
+        syms = [s for s in syms if s in scope] if syms \
+            else sorted(scope)
+        if not syms:
+            return {"items": [], "as_of": None, "scope": "book"}
     sql = (
         "SELECT DISTINCT ON (symbol) " + _HEALTH_COLS +
         " FROM company_health_quarterly WHERE NOT superseded")
@@ -5234,12 +5268,19 @@ async def company_health_board(symbols: str | None = None):
 
 
 @router.get("/company-health/{sym}")
-async def company_health_symbol(sym: str, quarters: int = 8):
+async def company_health_symbol(sym: str, quarters: int = 8,
+                                user: dict = Depends(get_current_user)):
     """Per-symbol fundamentals dossier — health journal + canonical
-    statements + ratios + filing events, all data_source='sec_edgar'."""
+    statements + ratios + filing events, all data_source='sec_edgar'.
+    Non-open roles can only read symbols in their own book —
+    URL-hacking a ticker they don't track gets a 403."""
     from app.database import db
     s = sym.upper()
     n = max(1, min(int(quarters), 32))
+    scope = await asyncio.to_thread(_health_scope, db, user)
+    if scope is not None and s not in scope:
+        raise HTTPException(
+            403, f"add {s} to a book or watchlist to see its health")
 
     def _q(sql, params):
         return db.execute_query(sql, params)

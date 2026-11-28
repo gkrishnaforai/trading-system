@@ -37,8 +37,14 @@ rules → engineering charter → compliance rules.
   is real (statements run one-by-one), re-runs must be safe.
 
 ## Auth & roles
-- `AUTH_PROVIDER=local|supabase` in `frontend/lib/auth.ts` — the
-  provider seam; `local` = Postgres users + worker JWT.
+- `AUTH_PROVIDER=local|supabase` in `frontend/lib/auth/` — the
+  provider seam: `provider.ts` registry + `local.ts`/`supabase.ts`
+  implement the `AuthProvider` contract (`types.ts`). Call sites
+  only touch `lib/auth/index.ts`. Worker side: `MP_AUTH_PROVIDER`
+  in `app/utils/auth.py` — `verify_token` is the single dispatch
+  point; claim-shape knowledge lives only in each provider's
+  `claimsToUser` (frontend) / `_supabase_claims` (worker).
+- `local` = Postgres users + worker JWT.
 - Roles catalog: `basic` < `advanced` < `super-user` < `admin`
   (`roles` table, `rank` ordered). `MP_PLATFORM_ADMINS` env elevates
   at login. `MP_DEVICE_ACCOUNT_AUTH=off` kills the `trader` fallback.

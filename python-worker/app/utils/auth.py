@@ -29,6 +29,14 @@ ACCESS_TOKEN_EXPIRE_MINUTES = int(
 # bcrypt directly — passlib 1.7.4 breaks on bcrypt>=4 (its version
 # probe + 72-byte self-test crash on import); bcrypt is already a dep.
 
+# Auth-provider seam — MP_AUTH_PROVIDER picks which backend's tokens
+# verify_token accepts. 'local' = worker-minted JWT (shared secret);
+# 'supabase' = GoTrue access token (project JWT secret, claims nested
+# in app_metadata/user_metadata). Token MINTING (login/signup/
+# recovery endpoints) stays provider-specific; VERIFICATION is the
+# single dispatch point every resource endpoint shares.
+AUTH_PROVIDER = os.getenv("MP_AUTH_PROVIDER", "local").strip().lower()
+
 # HTTP Bearer for token extraction
 security = HTTPBearer()
 
@@ -67,11 +75,32 @@ def create_reset_token(user_id: str, email: str) -> str:
         expires_delta=timedelta(hours=1))
 
 
+def _supabase_claims(token: str) -> Dict[str, Any]:
+    """Verify a Supabase (GoTrue) access token and normalize its
+    claims into the local shape — role/username live in metadata, not
+    flat claims, so this is the only place that mapping exists."""
+    payload = jwt.decode(
+        token, os.getenv("SUPABASE_JWT_SECRET", ""),
+        algorithms=["HS256"], audience="authenticated")
+    app_meta = payload.get("app_metadata") or {}
+    user_meta = payload.get("user_metadata") or {}
+    return {
+        "sub": payload.get("sub"),
+        "username": user_meta.get("username"),
+        "email": payload.get("email"),
+        "role": app_meta.get("role", "basic"),
+        "exp": payload.get("exp"),
+    }
+
+
 def verify_token(token: str) -> Dict[str, Any]:
-    """Verify JWT token and return payload"""
+    """Verify JWT token and return payload — provider picked by
+    MP_AUTH_PROVIDER; every returned payload speaks the local claim
+    shape (sub/role/username/email/exp)."""
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        return payload
+        if AUTH_PROVIDER == "supabase":
+            return _supabase_claims(token)
+        return jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
     except jwt.ExpiredSignatureError:
         # log it — an expired-token burst is session rot in the
         # client, and without this line the watcher sees silence while

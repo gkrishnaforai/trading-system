@@ -2,7 +2,7 @@ import { api, type HealthRow } from '@/lib/api'
 import { WatchlistCard } from '@/components/watchlist'
 import { TIER_LIMITS, currentTier } from '@/lib/tier'
 import { listPortfolios, listHoldings } from '@/lib/portfolio'
-import { getUser } from '@/lib/auth'
+import { getUser, getToken } from '@/lib/auth'
 import {
   AddHoldingForm, AddPositionDock, BookSelect, DeleteBookButton,
   HoldingRow as UserHoldingRow, NewPortfolioForm,
@@ -126,7 +126,8 @@ export default async function PortfolioEquityPage({
   }
 
   const board = symbols.size
-    ? await api.companyHealth([...symbols]).catch(() => null)
+    ? await api.companyHealth([...symbols], await getToken())
+        .catch(() => null)
     : null
   const bySym = new Map(
     (board?.items ?? []).map((r) => [String(r.symbol).toUpperCase(), r]),

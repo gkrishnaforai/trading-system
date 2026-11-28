@@ -1,15 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { sessionUserFromToken } from '@/lib/auth/provider'
 
-/** Route gate — reads the mp_token session cookie (JWT minted by the
-    worker; signature is verified worker-side on every authed call, so
-    claims decode is enough for routing decisions).
+/** Route gate — reads the mp_token session cookie; the active
+    provider's claim mapping turns it into a SessionUser (signature
+    is verified worker-side on every authed call, so claims decode
+    is enough for routing decisions).
 
     - no/expired session            → /login (auth pages stay open)
-    - role 'basic'                  → /portfolio + its APIs only
+    - role 'basic'                  → /portfolio-equity + its APIs only
     - everything else               → pass through
 
-    Flip AUTH_PROVIDER to 'supabase' later — this gate only needs a
-    valid session cookie + role claim, whichever backend minted it. */
+    AUTH_PROVIDER swap (local→supabase) needs nothing here — the
+    provider's claimsToUser owns the claim-shape differences. */
 
 const PUBLIC_PATHS = ['/login', '/signup', '/terms', '/verify',
   '/forgot-password', '/forgot-username', '/reset-password']
@@ -41,23 +43,11 @@ const ROLE_ALLOWED: Record<string, string[]> = {
   // admin: unrestricted — every Group-2 surface
 }
 
-function decode(token: string): Record<string, unknown> | null {
-  try {
-    const seg = token.split('.')[1]
-    const json = atob(seg.replace(/-/g, '+').replace(/_/g, '/'))
-    return JSON.parse(json)
-  } catch {
-    return null
-  }
-}
-
 export function middleware(req: NextRequest) {
   const path = req.nextUrl.pathname
   const token = req.cookies.get('mp_token')?.value ?? ''
-  const claims = token ? decode(token) : null
-  const valid = !!claims &&
-    typeof claims.exp === 'number' &&
-    claims.exp * 1000 > Date.now()
+  const session = token ? sessionUserFromToken(token) : null
+  const valid = !!session
 
   const isPublicPage = PUBLIC_PATHS.some((p) => path.startsWith(p))
   const isPublicApi = PUBLIC_API.some((p) => path.startsWith(p))
@@ -79,7 +69,7 @@ export function middleware(req: NextRequest) {
 
   // signed-in visitors don't need the auth pages — /verify excepted:
   // the emailed link must run while logged in too
-  const role = String(claims.role ?? 'basic')
+  const role = session?.role ?? 'basic'
   const home = role === 'admin' ? '/portfolio' : '/portfolio-equity'
   if (isPublicPage && !path.startsWith('/verify')) {
     const url = req.nextUrl.clone()

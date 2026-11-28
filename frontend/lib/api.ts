@@ -444,18 +444,24 @@ export type MacroEvent = {
   [k: string]: unknown
 }
 
-async function get<T>(path: string, opts?: { fresh?: boolean }): Promise<T | null> {
+async function get<T>(path: string,
+                      opts?: { fresh?: boolean; token?: string | null }
+                     ): Promise<T | null> {
   // one retry — a flaky 5xx/timeout shouldn't leave a whole section
   // blank; the second attempt bypasses the Data Cache in case the
   // failed response itself was cached. `fresh` bypasses it on the
   // first attempt too — for live signals (the tape) staleness is
-  // worse than a cache hit
+  // worse than a cache hit. `token` forwards the session JWT for
+  // user-scoped endpoints (auth'd calls are never cached).
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const res = await fetch(`${BASE}/api/v1/board${path}`, {
-        ...(attempt === 0 && !opts?.fresh
+        ...(attempt === 0 && !opts?.fresh && !opts?.token
           ? { next: { revalidate: 120 } }
           : { cache: 'no-store' }),
+        headers: opts?.token
+          ? { Authorization: `Bearer ${opts.token}` }
+          : undefined,
         signal: AbortSignal.timeout(20_000),
       })
       if (res.ok) return (await res.json()) as T
@@ -967,15 +973,16 @@ export const api = {
       delta?: ResearchDelta | null
       growth?: GrowthUplift | null
     }>(`/admin/research/${encodeURIComponent(sym)}`),
-  companyHealth: (symbols?: string[]) =>
+  companyHealth: (symbols?: string[], token?: string | null) =>
     get<CompanyHealthBoard>(
       `/company-health${symbols?.length
         ? `?symbols=${symbols.map(encodeURIComponent).join(',')}`
-        : ''}`),
-  companyHealthSymbol: (sym: string, quarters = 8) =>
+        : ''}`, { token }),
+  companyHealthSymbol: (sym: string, quarters = 8,
+                        token?: string | null) =>
     get<CompanyHealthDetail>(
       `/company-health/${encodeURIComponent(sym)}` +
-      `?quarters=${quarters}`),
+      `?quarters=${quarters}`, { token }),
 }
 
 export type CycleRow = {
