@@ -23,6 +23,19 @@ rules → engineering charter → compliance rules.
 - Frontend: `cd frontend && npx tsc --noEmit`
 - Jobs UI changes: both of the above (they're cheap — run them).
 
+## Migrations
+- New migration files must land in ALL THREE dirs —
+  `db/migrations_postgres/`, `python-worker/migrations/`, AND
+  `supabase/migrations/` (identical copies). `run_migrations()` picks
+  `supabase/migrations` FIRST when it exists — files missing there are
+  silently never applied on deploy.
+- The runner splits files with a naive `sql.split(";")`: NO `;` inside
+  string literals, NO `;` inside mid-statement `--` comments, no `$$`
+  procedural blocks. A `;` inside a comment or string splits the
+  statement and the file records as failed.
+- All DDL must be idempotent (`IF NOT EXISTS`) — partial application
+  is real (statements run one-by-one), re-runs must be safe.
+
 ## Auth & roles
 - `AUTH_PROVIDER=local|supabase` in `frontend/lib/auth.ts` — the
   provider seam; `local` = Postgres users + worker JWT.

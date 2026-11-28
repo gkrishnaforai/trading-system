@@ -5249,7 +5249,7 @@ async def company_health_symbol(sym: str, quarters: int = 8):
         "SELECT fiscal_date_ending AS period, total_assets,"
         " total_liabilities, total_shareholder_equity,"
         " cash_and_cash_equivalents, short_term_investments,"
-        " long_term_debt, net_receivables, total_inventory"
+        " long_term_debt, net_receivables, inventory"
         " FROM balance_sheets WHERE symbol=%s"
         " AND data_source='sec_edgar'"
         " ORDER BY fiscal_date_ending DESC LIMIT %s", [s, n])

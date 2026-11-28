@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS fact_observations (
   unit            text        NOT NULL,       -- 'USD','shares','pure','USD/shares'
   value           numeric,                    -- raw value exactly as received
   decimals        integer,                    -- reported precision (NULL via companyfacts)
-  period_start    date,                       -- duration facts; NULL for instants
+  period_start    date,                       -- duration facts — NULL for instants
   period_end      date        NOT NULL,
   instant         boolean     NOT NULL DEFAULT false,
   fy              integer,                    -- fiscal-year label as reported
@@ -59,7 +59,7 @@ INSERT INTO job_definitions (name, label, purpose, kind, cron,
 VALUES ('edgar-facts-backfill',
         'EDGAR companyfacts backfill',
         'XBRL fact-observation layer — companyfacts → fact_observations'
-        ' for the tracked universe; chunked, resumable, off-hours',
+        ' for the tracked universe — chunked, resumable, off-hours',
         'job', '*/20 0-4,23 * * 0,6', true, 65)
 ON CONFLICT (name) DO UPDATE SET cron = EXCLUDED.cron,
     enabled = true, updated_at = NOW();

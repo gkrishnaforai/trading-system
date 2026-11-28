@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS edgar_filings (
   acceptance_datetime      timestamptz,           -- SEC acceptance — true event sequencing
   report_period            date,                  -- period of report (submissions reportDate)
   primary_document         text,
-  items                    text,                  -- 8-K item list ('2.02,9.01'); nullable, form-specific
+  items                    text,                  -- 8-K item list ('2.02,9.01'), nullable, form-specific
   is_amendment             boolean     NOT NULL DEFAULT false,
   amends_accession_number  text,                  -- resolved: same base form + report_period, earlier acceptance
   document_url             text,
@@ -53,7 +53,7 @@ INSERT INTO job_definitions (name, label, purpose, kind, cron,
                              enabled, priority)
 VALUES ('edgar-filings-scan',
         'EDGAR filing-event scan',
-        'Submissions index → edgar_filings event log; detects new '
+        'Submissions index → edgar_filings event log — detects new '
         '10-Q/10-K/8-K and amendments for the tracked universe',
         'job', '0 1 * * *', true, 55)
 ON CONFLICT (name) DO UPDATE SET cron = EXCLUDED.cron,

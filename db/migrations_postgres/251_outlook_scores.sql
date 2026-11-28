@@ -34,7 +34,7 @@ INSERT INTO job_definitions (name, label, purpose, kind, cron,
 VALUES ('outlook-score',
         'Composite outlook scores (admin)',
         'D spine — health trajectory + cohort + insider + narrative '
-        'tone → heuristic outlook; admin-only, outcome-graded',
+        'tone → heuristic outlook — admin-only, outcome-graded',
         'job', '45 2 * * 0', true, 59)
 ON CONFLICT (name) DO UPDATE SET cron = EXCLUDED.cron,
                                  enabled = EXCLUDED.enabled;

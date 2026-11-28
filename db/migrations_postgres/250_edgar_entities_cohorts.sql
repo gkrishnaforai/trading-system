@@ -46,7 +46,7 @@ INSERT INTO job_definitions (name, label, purpose, kind, cron,
 VALUES ('cohort-snapshot',
         'SIC cohort snapshots',
         'D spine — aggregate+median cohort metrics from EDGAR health '
-        'rows; labeled public-filing-based, survivorship-flagged',
+        'rows — labeled public-filing-based, survivorship-flagged',
         'job', '30 2 * * 0', true, 60)
 ON CONFLICT (name) DO UPDATE SET cron = EXCLUDED.cron,
                                  enabled = EXCLUDED.enabled;
