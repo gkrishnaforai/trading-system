@@ -18,7 +18,13 @@ logger = logging.getLogger(__name__)
 # JWT Configuration
 SECRET_KEY = os.getenv("JWT_SECRET_KEY", "your-secret-key-change-in-production")
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 30
+# session lifetime — must match the frontend mp_token cookie
+# (frontend sets maxAge = 7d). A shorter JWT under a longer cookie
+# silently expires mid-session: middleware 307s the dead session, a
+# mutating /api call follows the redirect onto a page route and the
+# user sees a 405 where a 401 belonged.
+ACCESS_TOKEN_EXPIRE_MINUTES = int(
+    os.getenv("MP_SESSION_MINUTES", str(60 * 24 * 7)))
 
 # bcrypt directly — passlib 1.7.4 breaks on bcrypt>=4 (its version
 # probe + 72-byte self-test crash on import); bcrypt is already a dep.

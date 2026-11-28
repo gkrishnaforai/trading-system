@@ -63,6 +63,13 @@ export function middleware(req: NextRequest) {
 
   if (!valid) {
     if (isPublicPage || isPublicApi) return NextResponse.next()
+    // mutating/fetch calls must get an honest 401 — a 307 sends the
+    // client POSTing into /login (a page route → 405), which masks a
+    // dead session as a server error
+    if (path.startsWith('/api/')) {
+      return NextResponse.json(
+        { error: 'session expired — sign in again' }, { status: 401 })
+    }
     const url = req.nextUrl.clone()
     url.pathname = '/login'
     url.search = path === '/' ? '' : `?next=${encodeURIComponent(path)}`
@@ -84,6 +91,10 @@ export function middleware(req: NextRequest) {
     role === 'admin' ? null : BASIC_ALLOWED)
   if (allowed &&
       !allowed.some((p) => path === p || path.startsWith(p))) {
+    if (path.startsWith('/api/')) {
+      return NextResponse.json(
+        { error: 'not allowed for this role' }, { status: 403 })
+    }
     const url = req.nextUrl.clone()
     url.pathname = home
     url.search = ''

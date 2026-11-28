@@ -12,6 +12,13 @@ const btn =
 
 type CallResult = { ok: boolean; error?: string }
 
+/** a 401 means the session died under the cookie — send the user to
+    login rather than leaving a cryptic error in place */
+function toLogin() {
+  window.location.href = '/login?next=' +
+    encodeURIComponent(window.location.pathname)
+}
+
 async function call(
   path: string, method: string, body?: unknown,
 ): Promise<CallResult> {
@@ -21,6 +28,7 @@ async function call(
       headers: { 'Content-Type': 'application/json' },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     })
+    if (res.status === 401) { toLogin(); return { ok: false } }
     if (res.ok) return { ok: true }
     let detail = ''
     try {
@@ -214,6 +222,7 @@ export function AddHoldingForm({ portfolioId }: { portfolioId: string }) {
       }),
     })
     setBusy(false)
+    if (res.status === 401) { toLogin(); return }
     if (res.ok) {
       setSym(''); setShares(''); setCost('')
       router.refresh()
