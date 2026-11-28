@@ -54,6 +54,19 @@ def create_verify_token(user_id: str, email: str) -> str:
         expires_delta=timedelta(hours=24))
 
 
+def create_reset_token(user_id: str, email: str) -> str:
+    """1h signed token for password reset. The 'iat' claim makes it
+    effectively single-use: reset_password rejects a token issued
+    before the account's last write (users.updated_at), so a consumed
+    or superseded link is dead."""
+    import time
+    return create_access_token(
+        data={"sub": str(user_id), "email": email,
+              "purpose": "password-reset",
+              "iat": int(time.time())},
+        expires_delta=timedelta(hours=1))
+
+
 def verify_token(token: str) -> Dict[str, Any]:
     """Verify JWT token and return payload"""
     try:

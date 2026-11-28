@@ -137,6 +137,60 @@ export async function signUp(
   }
 }
 
+/** Recovery flows — unauthenticated by nature. The worker only ever
+    sends mail to the account's own address and always answers the
+    same way, so these can't enumerate accounts. */
+export async function requestPasswordReset(
+  email: string,
+): Promise<boolean> {
+  if (AUTH_PROVIDER === 'supabase') {
+    // TODO: supabase.auth.resetPasswordForEmail(email)
+    return false
+  }
+  try {
+    const res = await postJson(
+      '/api/v2/portfolio/users/forgot-password', { email })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+export async function requestUsernameRecovery(
+  email: string,
+): Promise<boolean> {
+  if (AUTH_PROVIDER === 'supabase') return false
+  try {
+    const res = await postJson(
+      '/api/v2/portfolio/users/forgot-username', { email })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+export async function resetPassword(
+  token: string, password: string,
+): Promise<{ ok: true } | { error: string } | null> {
+  if (AUTH_PROVIDER === 'supabase') {
+    // TODO: supabase.auth.updateUser({ password })
+    return null
+  }
+  try {
+    const res = await postJson(
+      '/api/v2/portfolio/users/reset-password', { token, password })
+    const j = (await res.json().catch(() => ({}))) as {
+      reset?: boolean; detail?: string
+    }
+    if (!res.ok) {
+      return { error: j.detail ?? 'reset failed' }
+    }
+    return { ok: true }
+  } catch {
+    return null
+  }
+}
+
 export function setSessionCookie(token: string) {
   cookies().set('mp_token', token, {
     httpOnly: true, sameSite: 'lax', path: '/',

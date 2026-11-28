@@ -74,6 +74,18 @@ function LoginForm() {
         </button>
       </form>
 
+      <div className="pt-4 flex justify-center gap-4 text-xs text-faint">
+        <Link href="/forgot-password"
+          className="hover:text-accent hover:underline">
+          forgot password
+        </Link>
+        <span aria-hidden>·</span>
+        <Link href="/forgot-username"
+          className="hover:text-accent hover:underline">
+          forgot username
+        </Link>
+      </div>
+
       <p className="pt-6 text-center text-xs text-faint">
         No account?{' '}
         <Link href="/signup" className="text-accent hover:underline">

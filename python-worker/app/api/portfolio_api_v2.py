@@ -14,9 +14,9 @@ import uuid
 from app.database import get_db
 from app.config import settings
 from app.utils.auth import (get_current_user, create_access_token,
-                            create_verify_token, hash_password,
-                            verify_password, password_errors, audit_event,
-                            verify_token)
+                            create_verify_token, create_reset_token,
+                            hash_password, verify_password,
+                            password_errors, audit_event, verify_token)
 from app.utils import mailer
 from app.observability.logging import get_logger
 
@@ -399,6 +399,99 @@ async def resend_verification(current_user: dict = Depends(get_current_user),
         return {"sent": False, "already": True}
     _send_verification(current_user["id"], current_user["email"])
     return {"sent": True}
+
+
+class RecoveryRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str
+    password: str
+
+
+def _user_for_email(db, email: str) -> dict | None:
+    rows = db.execute_query_positional(
+        "SELECT id, username, email, is_active FROM users"
+        " WHERE lower(email) = lower($1)", [email])
+    return rows[0] if rows else None
+
+
+@router.post("/users/forgot-password")
+async def forgot_password(body: RecoveryRequest, request: Request,
+                          db=Depends(get_db)):
+    """Email a reset link to the account's address. Always answers the
+    same way — the response can't leak whether an account exists; only
+    the inbox holder learns anything."""
+    u = _user_for_email(db, body.email)
+    if u and u.get("is_active", True):
+        import asyncio
+        link = f"{mailer.app_url()}/reset-password?token=" + \
+            create_reset_token(u["id"], u["email"])
+        asyncio.get_event_loop().run_in_executor(
+            None, mailer.send_password_reset, u["email"], link)
+        audit_event(db, "password_reset_requested", user_id=u["id"],
+                    email=u["email"], request=request)
+    return {"sent": True}
+
+
+@router.post("/users/forgot-username")
+async def forgot_username(body: RecoveryRequest, request: Request,
+                          db=Depends(get_db)):
+    """Email the username to the account's address — same anti-
+    enumeration shape as the reset flow."""
+    u = _user_for_email(db, body.email)
+    if u and u.get("is_active", True):
+        import asyncio
+        asyncio.get_event_loop().run_in_executor(
+            None, mailer.send_username_recovery,
+            u["email"], u["username"])
+        audit_event(db, "username_recovery_requested",
+                    user_id=u["id"], email=u["email"], request=request)
+    return {"sent": True}
+
+
+@router.post("/users/reset-password")
+async def reset_password(body: ResetPasswordRequest, request: Request,
+                         db=Depends(get_db)):
+    """Consume an emailed reset token — sets the new password after the
+    strength check. Token must be purpose-scoped AND fresher than the
+    account's last write, which is what makes a link single-use."""
+    try:
+        payload = verify_token(body.token)
+    except HTTPException:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "this reset link is invalid or expired")
+    if payload.get("purpose") != "password-reset":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "not a password-reset token")
+    weak = password_errors(body.password)
+    if weak:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            f"password needs {', '.join(weak)}")
+    rows = db.execute_query_positional(
+        "SELECT id, updated_at FROM users WHERE id = $1",
+        [payload.get("sub")])
+    if not rows:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "reset link doesn't match an account")
+    iat = payload.get("iat")
+    if iat is not None:
+        touched = db.execute_query_positional(
+            "SELECT EXTRACT(EPOCH FROM updated_at) > $1 AS stale"
+            " FROM users WHERE id = $2",
+            [int(iat), rows[0]["id"]])
+        if touched and touched[0]["stale"]:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                "this reset link was already used or superseded")
+    db.execute_update(
+        "UPDATE users SET password_hash = :h, updated_at = NOW()"
+        " WHERE id = :id",
+        {"h": hash_password(body.password), "id": rows[0]["id"]})
+    audit_event(db, "password_reset", user_id=rows[0]["id"],
+                email=payload.get("email"), request=request)
+    return {"reset": True}
 
 
 # ========================================

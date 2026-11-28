@@ -11,7 +11,8 @@ import { NextRequest, NextResponse } from 'next/server'
     Flip AUTH_PROVIDER to 'supabase' later — this gate only needs a
     valid session cookie + role claim, whichever backend minted it. */
 
-const PUBLIC_PATHS = ['/login', '/signup', '/terms', '/verify']
+const PUBLIC_PATHS = ['/login', '/signup', '/terms', '/verify',
+  '/forgot-password', '/forgot-username', '/reset-password']
 const PUBLIC_API = ['/api/auth/', '/api/health']
 
 /** Role → allowed surfaces. Group-2 advisory content (rankings,

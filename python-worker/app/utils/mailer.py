@@ -72,3 +72,25 @@ def send_verification(email: str, link: str) -> bool:
         "The link expires in 24 hours. If you didn't create this "
         "account, ignore this message.\n",
     )
+
+
+def send_password_reset(email: str, link: str) -> bool:
+    return send(
+        email,
+        "Reset your password — Osprey Desk",
+        "Someone asked to reset the password on this account. If it "
+        "was you, use the link below:\n\n"
+        f"    {link}\n\n"
+        "The link works once and expires in 1 hour. If it wasn't "
+        "you, ignore this message — your password stays as it is.\n",
+    )
+
+
+def send_username_recovery(email: str, username: str) -> bool:
+    return send(
+        email,
+        "Your username — Osprey Desk",
+        "Someone asked for the username on this account.\n\n"
+        f"    username: {username}\n\n"
+        "If it wasn't you, ignore this message — nothing changed.\n",
+    )
