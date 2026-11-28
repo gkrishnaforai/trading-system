@@ -755,6 +755,28 @@ async def _j_filing_narrative() -> dict:
     return await asyncio.to_thread(filing_narrative.run, symbols)
 
 
+async def _j_sec_book_load() -> dict:
+    """SEC history loader — the full EDGAR chain over the tracked
+    universe (book ∪ watchlist ∪ promoted) in one pass:
+    filings-scan → facts-backfill → resolve → health → narrative.
+    Windowed by MP_EDGAR_LOOKBACK_DAYS / MP_EDGAR_FACTS_DAYS /
+    MP_EDGAR_QUARTERS (~1 year by default). Resumable — ingest_state
+    and dedup mean a timed-out run continues next tick."""
+    from app.signals import (edgar_filings_scan, edgar_facts,
+                             edgar_resolver, company_health,
+                             filing_narrative)
+    symbols = await _tracked_symbols()
+    out: dict = {"symbols": len(symbols)}
+    out["scan"] = await asyncio.to_thread(
+        edgar_filings_scan.run, symbols, True)
+    out["facts"] = await asyncio.to_thread(edgar_facts.run, symbols)
+    out["resolve"] = await asyncio.to_thread(edgar_resolver.run, symbols)
+    out["health"] = await asyncio.to_thread(company_health.run, symbols)
+    out["narrative"] = await asyncio.to_thread(filing_narrative.run,
+                                             symbols)
+    return out
+
+
 async def _j_cohort_snapshot() -> dict:
     """D — SIC cohort snapshots: aggregate + median metrics from
     EDGAR health rows, labeled + survivorship-flagged."""
@@ -1454,6 +1476,8 @@ JOBS: dict[str, tuple[str, Callable]] = {
                        _j_company_health),
     "filing-narrative": ("10-Q/K sections → grounded claims",
                          _j_filing_narrative),
+    "sec-book-load": ("SEC history load — full EDGAR chain over book",
+                      _j_sec_book_load),
     "cohort-snapshot": ("SIC cohort snapshots",
                         _j_cohort_snapshot),
     "outlook-score": ("Composite outlook scores (admin)",
@@ -1575,6 +1599,7 @@ _JOB_TIMEOUT = {
     "mover-quality": 10 * 60,
     "posture-eval": 5 * 60,
     "index-valuation": 2 * 60,
+    "sec-book-load": 240 * 60,
 }
 
 

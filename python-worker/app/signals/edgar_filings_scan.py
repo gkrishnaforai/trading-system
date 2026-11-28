@@ -13,15 +13,17 @@ the deep pass with paginated older-files is for backfill windows.
 from __future__ import annotations
 
 import logging
+import os
 from datetime import date, timedelta
 from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
-# how far back the event log reaches — v1 scope is ~2 years of
-# quarterly history; the buffer catches late amendments/restating
-# re-filings for the earliest periods we still serve.
-_LOOKBACK_DAYS = 1100
+# how far back the event log reaches — v1 scope is ~1 year of
+# quarterly history (MP_EDGAR_LOOKBACK_DAYS overrides); the buffer
+# catches late amendments/restating re-filings for the earliest
+# periods we still serve.
+_LOOKBACK_DAYS = int(os.getenv("MP_EDGAR_LOOKBACK_DAYS", "400"))
 # one symbol's submissions call doubles as its resume tick — chunk
 # the universe so an interrupted run loses ≤1 symbol's work
 _CHUNK = 50

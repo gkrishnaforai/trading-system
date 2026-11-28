@@ -16,15 +16,17 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 from datetime import date, timedelta
 from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
 _PARSER = "a2_v1"
-# observation horizon — display serves ~8 quarters; one extra year
+# observation horizon — display serves ~5 quarters; the extra year
 # covers YoY legs on the earliest shown period
-_HORIZON_DAYS = 3 * 366
+# (MP_EDGAR_FACTS_DAYS overrides)
+_HORIZON_DAYS = int(os.getenv("MP_EDGAR_FACTS_DAYS", "800"))
 
 
 def _fact_id(cik: str, accn: str, tax: str, tag: str, unit: str,

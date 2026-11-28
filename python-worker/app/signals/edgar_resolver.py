@@ -27,13 +27,16 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 from datetime import date, timedelta
 from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
 _PARSER = "a4_v1"
-_QUARTERS = 8                          # v1 scope: ~2 years
+# v1 scope: ~1 year + one quarter of resolved history
+# (MP_EDGAR_QUARTERS overrides)
+_QUARTERS = int(os.getenv("MP_EDGAR_QUARTERS", "5"))
 
 
 def _span(o: dict) -> Optional[int]:
