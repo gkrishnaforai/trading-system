@@ -432,7 +432,9 @@ services:
     ports:
       - "${FRONTEND_PORT:-3000}:3000"
     environment:
-      - NODE_ENV=production
+      # NODE_ENV intentionally not pinned here — the Dockerfile runner
+      # stage sets ENV NODE_ENV=production, and leaving it out lets
+      # Coolify own/override the value from its env settings.
       # standalone server.js binds to $HOSTNAME — Docker injects the
       # container id (eth0 IP), which leaves 127.0.0.1 dead and breaks
       # loopback healthchecks. Bind all interfaces instead.
