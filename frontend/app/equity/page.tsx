@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import {
   api, type HealthRow, type StatementRow, type FilingRow,
-  type CompanyHealthDetail,
+  type CompanyHealthDetail, type ObligationRow,
 } from '@/lib/api'
 import { Deck, DeckStat, scoreHealthTone } from '@/components/deck'
 import { getUser, getToken } from '@/lib/auth'
@@ -260,6 +260,40 @@ function StatementTable({ rows, cols }: {
   )
 }
 
+const _OBL_TONE: Record<string, string> = {
+  expected: 'border-hairline text-faint',
+  filed: 'border-constructive/40 text-constructive',
+  overdue: 'border-caution/50 text-caution',
+  exempt: 'border-hairline text-faint',
+}
+
+function Obligations({ rows }: { rows: ObligationRow[] }) {
+  // expected-vs-loaded ledger — predicted filing obligations from
+  // fiscal-period math + filer deadlines, not earnings dates
+  if (!rows.length) return null
+  const open = rows.filter((r) => r.status !== 'filed')
+  const filed = rows.filter((r) => r.status === 'filed')
+  return (
+    <div className="mb-3 space-y-1.5">
+      {(open.length ? open : filed.slice(0, 2)).map((o) => (
+        <div key={`${o.form_type}-${o.period_end}`}
+          className="flex items-center justify-between gap-2">
+          <span className="font-mono text-[11px]">
+            <span className="text-ink">{o.form_type}</span>
+            <span className="ml-1.5 text-faint">Q end {o.period_end}</span>
+          </span>
+          <span className={`rounded-full border px-2 py-0.5 font-mono text-[10px] ${_OBL_TONE[o.status] ?? _OBL_TONE.expected}`}>
+            {o.status === 'filed' ? 'filed'
+              : o.status === 'overdue' ? `overdue · was due ${o.expected_due_date}`
+              : o.status === 'expected' ? `due ${o.expected_due_date}`
+              : o.status}
+          </span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function Filings({ rows }: { rows: FilingRow[] }) {
   if (!rows.length)
     return <p className="text-sm text-muted">No filings journaled.</p>
@@ -392,11 +426,14 @@ export default async function EquityPage({
       (h) => (h.symbol ?? '').toUpperCase() === sym)
   }
 
-  const [detail, board] = await Promise.all([
+  const [detail, board, status] = await Promise.all([
     sym && inBook
       ? api.companyHealthSymbol(sym, 12, token).catch(() => null)
       : null,
     api.companyHealth(undefined, token).catch(() => null),
+    sym && inBook
+      ? api.edgarStatus([sym], token).catch(() => null)
+      : null,
   ])
 
   const quick = (board?.items ?? [])
@@ -528,6 +565,8 @@ export default async function EquityPage({
                   ]} />
               </Section>
               <Section title="Filings" right="EDGAR">
+                <Obligations
+                  rows={status?.items?.[sym] ?? []} />
                 <Filings rows={detail.filings ?? []} />
               </Section>
               <div className="rounded-xl border border-hairline bg-elevated/50 px-5 py-4 text-[11px] leading-relaxed text-faint">

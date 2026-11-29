@@ -779,6 +779,39 @@ async def _j_sec_book_load() -> dict:
     return out
 
 
+async def _j_sec_incremental() -> dict:
+    """Daily light pass — shallow submissions poll per tracked symbol,
+    then rebuild + reconcile expected_filing_obligations (pending →
+    filed/overdue), and run the downstream chain ONLY for symbols
+    whose obligations closed today. Heavy history stays in the
+    weekend sec-book-load."""
+    from app.signals import (edgar_filings_scan, edgar_obligations,
+                             edgar_facts, edgar_resolver,
+                             company_health, filing_narrative)
+    from app.database import db
+    symbols = await _tracked_symbols()
+    out: dict = {"symbols": len(symbols)}
+    out["scan"] = await asyncio.to_thread(
+        edgar_filings_scan.run, symbols, False)
+    out["obligations"] = await asyncio.to_thread(
+        edgar_obligations.run, symbols)
+    fresh = [r["symbol"] for r in (db.execute_query(
+        "SELECT DISTINCT symbol FROM expected_filing_obligations"
+        " WHERE status='filed'"
+        "   AND updated_at > now() - interval '1 day'") or [])]
+    fresh = fresh[:40]
+    out["fresh_symbols"] = fresh
+    if fresh:
+        out["facts"] = await asyncio.to_thread(edgar_facts.run, fresh)
+        out["resolve"] = await asyncio.to_thread(edgar_resolver.run,
+                                                 fresh)
+        out["health"] = await asyncio.to_thread(company_health.run,
+                                                fresh)
+        out["narrative"] = await asyncio.to_thread(
+            filing_narrative.run, fresh)
+    return out
+
+
 async def _j_cohort_snapshot() -> dict:
     """D — SIC cohort snapshots: aggregate + median metrics from
     EDGAR health rows, labeled + survivorship-flagged."""
@@ -1480,6 +1513,8 @@ JOBS: dict[str, tuple[str, Callable]] = {
                          _j_filing_narrative),
     "sec-book-load": ("SEC history load — full EDGAR chain over book",
                       _j_sec_book_load),
+    "sec-incremental": ("SEC incremental — expected-vs-loaded reconcile",
+                        _j_sec_incremental),
     "cohort-snapshot": ("SIC cohort snapshots",
                         _j_cohort_snapshot),
     "outlook-score": ("Composite outlook scores (admin)",
@@ -1601,7 +1636,7 @@ _JOB_TIMEOUT = {
     "mover-quality": 10 * 60,
     "posture-eval": 5 * 60,
     "index-valuation": 2 * 60,
-    "sec-book-load": 240 * 60,
+    "sec-book-load": 240 * 60, "sec-incremental": 90 * 60,
 }
 
 
@@ -5226,6 +5261,33 @@ def _health_scope(db, user: dict) -> Optional[set]:
         " WHERE w.user_id = CAST(:u AS uuid)",
         {"u": user["id"]})
     return {str(r["symbol"]).upper() for r in rows}
+
+
+@router.get("/edgar-status")
+async def edgar_status_board(symbols: str | None = None,
+                             user: dict = Depends(get_current_user)):
+    """Expected-vs-loaded filing ledger — pending/filed/overdue per
+    symbol×quarter, predicted from fiscal-period math + filer-status
+    deadlines (not earnings dates). Same book scope as health —
+    non-open roles only see their own names."""
+    from app.database import db
+    from app.signals import edgar_obligations
+    scope = await asyncio.to_thread(_health_scope, db, user)
+    syms = [s.strip().upper() for s in (symbols or "").split(",")
+            if s.strip()]
+    if scope is not None:
+        syms = [s for s in syms if s in scope] if syms \
+            else sorted(scope)
+        if not syms:
+            return {"items": [], "scope": "book"}
+    rows = await asyncio.to_thread(edgar_obligations.status_rows,
+                                   db, syms or None)
+    by_sym: dict = {}
+    for r in rows:
+        by_sym.setdefault(r["symbol"], []).append(r)
+    return {"items": by_sym,
+            "statuses": ["expected", "filed", "overdue", "exempt"],
+            "as_of": datetime.utcnow().isoformat() + "Z"}
 
 
 @router.get("/company-health")

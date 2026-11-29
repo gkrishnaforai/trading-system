@@ -983,6 +983,11 @@ export const api = {
     get<CompanyHealthDetail>(
       `/company-health/${encodeURIComponent(sym)}` +
       `?quarters=${quarters}`, { token }),
+  edgarStatus: (symbols?: string[], token?: string | null) =>
+    get<EdgarStatusBoard>(
+      `/edgar-status${symbols?.length
+        ? `?symbols=${symbols.map(encodeURIComponent).join(',')}`
+        : ''}`, { token }),
 }
 
 export type CycleRow = {
@@ -1833,6 +1838,24 @@ export type FilingRow = {
   primary_document?: string | null
   is_amendment?: boolean
   document_url?: string | null
+}
+
+export type ObligationRow = {
+  form_type: string
+  period_end: string
+  expected_due_date: string
+  status: 'expected' | 'filed' | 'overdue' | 'exempt'
+  accession_number?: string | null
+  filed_date?: string | null
+  filer_status?: string
+  confidence?: string
+  calculation_method?: string
+}
+
+export type EdgarStatusBoard = {
+  items: Record<string, ObligationRow[]>
+  statuses: string[]
+  as_of?: string
 }
 
 export type CompanyHealthDetail = {
