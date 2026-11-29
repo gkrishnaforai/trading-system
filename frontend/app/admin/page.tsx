@@ -111,14 +111,51 @@ function JobRowView({ j }: { j: JobRow }) {
   )
 }
 
+/** Page shell — the gate first (non-admin gets the app's 404), then
+    the body under a server-side catch. An exception in a fetcher or
+    an inline render expression previously surfaced as Next's opaque
+    "server-side exception" digest; rendering the real message here
+    is safe (admin-only) and tells the operator exactly which read
+    path broke. */
 export default async function AdminPage() {
   await requireAdmin()
+  try {
+    return await AdminContent()
+  } catch (e) {
+    return (
+      <main className="mx-auto max-w-4xl px-5 pb-20">
+        <section className="mt-10 rounded-xl border border-defensive/40 bg-card px-5 py-4">
+          <span className="text-[11px] uppercase tracking-[0.2em] text-defensive">
+            Admin console failed to load
+          </span>
+          <p className="pt-3 font-mono text-xs text-ink break-all">
+            {e instanceof Error ? (e.stack ?? e.message) : String(e)}
+          </p>
+          <p className="pt-3 text-[12px] leading-relaxed text-muted">
+            One read path threw — the message above is the real
+            server-side exception. Refresh to retry; if it persists,
+            this string is what to fix.
+          </p>
+        </section>
+      </main>
+    )
+  }
+}
 
+/** One fetcher rejecting must not kill the console — degrade the
+    section to its empty state instead. */
+function safe<T>(p: Promise<T>, fb: T): Promise<T> {
+  return p.catch(() => fb)
+}
+
+async function AdminContent() {
   const [jobs, runs, health, audit, queue, validators, vruns,
          findings, feedback, briefs] = await Promise.all([
-    jobCatalog(), jobRuns(20), systemHealth(), auditLog(40),
-    jobQueueStatus(), validationValidators(), validationRuns(20),
-    openFindings(100), feedbackItems('new'), quarterBriefs(),
+    safe(jobCatalog(), []), safe(jobRuns(20), []),
+    safe(systemHealth(), null), safe(auditLog(40), []),
+    safe(jobQueueStatus(), null), safe(validationValidators(), []),
+    safe(validationRuns(20), []), safe(openFindings(100), []),
+    safe(feedbackItems('new'), []), safe(quarterBriefs(), []),
   ])
 
   const criticalOpen =
