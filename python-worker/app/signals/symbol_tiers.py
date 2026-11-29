@@ -190,7 +190,72 @@ def promote(sym: str, reason: str) -> bool:
        " reason=EXCLUDED.reason, promoted_at=now(),"
        " updated_at=now()", {"s": sym, "r": f"promoted:{reason}"})
     logger.info("promoted %s → %s (%s)", sym, FUTURES_BOOK, reason)
+    track_in_universe(sym, f"promote:{reason}")
     return True
+
+
+UNIVERSE_BOOK = "universe"
+
+
+def _universe_portfolio() -> Optional[str]:
+    """The ops book holding every symbol that enters the system —
+    the admin's single-book window onto the full universe. Lazily
+    created on first track; owned by an active admin (the book is
+    for ops), falling back to the most-positioned book's owner —
+    the same owner-resolution convention as _futures_portfolio."""
+    row = _q("SELECT id FROM portfolios WHERE name = :b",
+             {"b": UNIVERSE_BOOK})
+    if row:
+        return str(row[0]["id"])
+    owner = _q("SELECT id FROM users WHERE role = 'admin'"
+               " AND is_active ORDER BY created_at LIMIT 1") or _q(
+        "SELECT p.user_id AS id, COUNT(*) n FROM portfolios p"
+        " JOIN portfolio_positions pp ON pp.portfolio_id = p.id"
+        " GROUP BY p.user_id ORDER BY n DESC LIMIT 1")
+    if not owner:
+        return None
+    import uuid
+    pid = uuid.uuid4()
+    _u("INSERT INTO portfolios (id,user_id,name,description,"
+       " portfolio_type,is_active)"
+       " VALUES (:i,:u,:n,:d,'custom',true)",
+       {"i": pid, "u": owner[0]["id"], "n": UNIVERSE_BOOK,
+        "d": "Auto-maintained — every symbol added by any user lands "
+             "here as a tracking row so ops can scan the full "
+             "universe as one book. Members are never removed: a "
+             "user deleting a holding doesn't remove the symbol "
+             "from the system."})
+    return str(pid)
+
+
+def track_in_universe(sym: str, source: str) -> None:
+    """Fan-out-on-write into the universe book — a holdings row so
+    the book is browsable (same dual-write shape as promote), plus
+    a positions tracking unit so engines treat membership like
+    futureStocks. Idempotent; best-effort — the caller's write
+    already succeeded, a tracking failure must never become a
+    second failure mode."""
+    try:
+        pid = _universe_portfolio()
+        if not pid:
+            return
+        s = sym.upper()
+        _u("INSERT INTO portfolio_holdings (portfolio_id,symbol,"
+           " asset_type,shares_held,average_cost,status,notes)"
+           " VALUES (:p,:s,'stock',1,0,'active',:n)"
+           " ON CONFLICT (portfolio_id,symbol) DO NOTHING",
+           {"p": pid, "s": s, "n": f"auto-tracked · {source}"})
+        st = _q("SELECT id FROM stocks WHERE symbol=:s", {"s": s})
+        if st:
+            _u("INSERT INTO portfolio_positions"
+               " (portfolio_id,stock_id,quantity,avg_price,metadata)"
+               " VALUES (:p,:i,1,0,CAST(:m AS jsonb))"
+               " ON CONFLICT (portfolio_id,stock_id) DO NOTHING",
+               {"p": pid, "i": st[0]["id"],
+                "m": json.dumps({"tracking": True,
+                                 "source": source})})
+    except Exception as e:
+        logger.warning("universe track failed for %s: %r", sym, e)
 
 
 def _promotion_reasons(row: dict) -> list[str]:

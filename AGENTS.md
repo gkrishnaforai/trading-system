@@ -194,6 +194,16 @@ rules → engineering charter → compliance rules.
   denial detail carries `upgrade_to` so the UI can name the next
   tier's gain. NULL = unlimited (admin). Unknown roles → basic.
 
+## System books
+- `futureStocks` (auto-promoted discovery names) and `universe`
+  (every symbol that enters the system) are system-maintained
+  books of tracking units — `portfolio_holdings` row + positions
+  unit with `metadata.tracking`. Membership is additive-only:
+  user deletes never remove a symbol from the system books.
+- New "symbol enters the system" write paths fan out via
+  `symbol_tiers.track_in_universe(sym, source)` — best-effort,
+  idempotent, never raises into the caller's write path.
+
 ## External calls
 - LLM: always `from app.llm.client import llm_completion` — never raw `litellm.completion` (timeout + breaker live in the door).
 - Provider fetches: terminal failures call `fail(provider, endpoint, e)` (ledgers to fetch_failures + trips the breaker), never bare `br.failure()`.

@@ -909,5 +909,12 @@ async def promote_to_watchlist(symbol: SymPath):
         "   SELECT 1 FROM watchlist_stocks"
         "   WHERE watchlist_id=:w AND stock_id=:s)"
         " RETURNING id", {"w": wl_id, "s": sid[0]["id"]})
+    # a promoted name also joins the universe book — ops' single-book
+    # window onto every symbol in the system (best-effort)
+    try:
+        from app.signals.symbol_tiers import track_in_universe
+        track_in_universe(sym, "mover-promote")
+    except Exception:
+        pass
     return {"symbol": sym, "watchlist": "mover-candidates",
             "added": bool(added)}

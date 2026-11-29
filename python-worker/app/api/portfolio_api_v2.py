@@ -848,6 +848,14 @@ async def add_holding(
     except Exception:
         pass
 
+    # Fan the symbol into the universe book — ops' single-book window
+    # onto every symbol in the system (idempotent, never raises).
+    try:
+        from app.signals.symbol_tiers import track_in_universe
+        track_in_universe(holding_data.symbol, "user-add")
+    except Exception:
+        pass
+
     # Get the created holding
     holding = db.execute_query_positional(
         """
