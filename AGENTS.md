@@ -22,6 +22,13 @@ rules → engineering charter → compliance rules.
 - Python: `cd python-worker && python -m py_compile <file>`
 - Frontend: `cd frontend && npx tsc --noEmit`
 - Jobs UI changes: both of the above (they're cheap — run them).
+- File deletions MUST be staged (`git rm` or `git add -A`), then
+  confirmed in `git status`. A plain `rm` leaves the file in HEAD, so
+  fresh clones get BOTH the old file and its replacement — and TS
+  resolves `foo.ts` before `foo/index.ts`, so deployed Docker builds
+  compile the stale module while your worktree resolves the new one.
+  (This exact `lib/auth.ts` vs `lib/auth/` shadow cost a day of
+  "Docker-only" build failures: commit `88b1863`.)
 
 ## Migrations
 - New migration files must land in ALL THREE dirs —
@@ -35,6 +42,23 @@ rules → engineering charter → compliance rules.
   statement and the file records as failed.
 - All DDL must be idempotent (`IF NOT EXISTS`) — partial application
   is real (statements run one-by-one), re-runs must be safe.
+
+## Deploys (Coolify)
+- The deploy-log UI shows only BuildKit's error summary — RUN-step
+  stdout (where `npm run build` prints the real error) is hidden.
+  The full stream is in Postgres as a JSON array:
+  `docker exec coolify-db psql -U coolify -d coolify -Atc "select logs from application_deployment_queues order by created_at desc limit 1"`
+  (entries `{output, type, order}` — grep for `npm|error|next`).
+- Coolify injects every env var as `ARG` into each Dockerfile stage —
+  they are in-scope env vars for RUN steps. Don't `docker build`
+  locally to debug an env theory without simulating that first.
+- `.dockerignore` must be git-tracked — it was once gitignored, so it
+  never reached the build host.
+- `/artifacts/<uuid>` (Coolify's clone + mutated Dockerfiles +
+  `build-time.env`) is deleted minutes after a failed deploy — copy
+  it immediately if you want the exact mutated build inputs.
+- Reproduce a frontend build failure locally: `docker build
+  --platform linux/amd64 --progress=plain -f frontend/Dockerfile .`
 
 ## Auth & roles
 - `AUTH_PROVIDER=local|supabase` in `frontend/lib/auth/` — the
