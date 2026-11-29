@@ -40,6 +40,9 @@ export default function RootLayout({
               Investing involves risk, including loss of principal.
             </span>
             <span className="flex gap-4">
+              <Link href="/feedback" className="hover:text-ink">
+                Feedback
+              </Link>
               <Link href="/terms" className="hover:text-ink">Terms</Link>
               <Link href="/terms#affiliate" className="hover:text-ink">
                 Affiliate disclosure

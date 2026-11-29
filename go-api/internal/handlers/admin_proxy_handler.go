@@ -645,3 +645,33 @@ func (h *AdminProxyHandler) WeeklyHealthLatest(c *gin.Context) {
 func (h *AdminProxyHandler) WeeklyHealthEmail(c *gin.Context) {
 	h.proxy(c, http.MethodPost, "/api/v1/weekly-health/email")
 }
+
+// GET /api/v1/admin/validation/validators -> python-worker GET /admin/validation/validators
+func (h *AdminProxyHandler) GetValidationValidators(c *gin.Context) {
+	h.proxy(c, http.MethodGet, "/admin/validation/validators")
+}
+
+// GET /api/v1/admin/validation/runs -> python-worker GET /admin/validation/runs
+func (h *AdminProxyHandler) GetValidationRuns(c *gin.Context) {
+	h.proxy(c, http.MethodGet, "/admin/validation/runs")
+}
+
+// GET /api/v1/admin/validation/findings -> python-worker GET /admin/validation/findings
+func (h *AdminProxyHandler) GetValidationFindings(c *gin.Context) {
+	h.proxy(c, http.MethodGet, "/admin/validation/findings")
+}
+
+// POST /api/v1/admin/validation/run -> python-worker POST /admin/validation/run
+func (h *AdminProxyHandler) RunValidation(c *gin.Context) {
+	h.proxy(c, http.MethodPost, "/admin/validation/run")
+}
+
+// GET /api/v1/admin/feedback -> python-worker GET /admin/feedback
+func (h *AdminProxyHandler) GetFeedback(c *gin.Context) {
+	h.proxy(c, http.MethodGet, "/admin/feedback")
+}
+
+// PATCH /api/v1/admin/feedback/:id -> python-worker PATCH /admin/feedback/:id
+func (h *AdminProxyHandler) PatchFeedback(c *gin.Context) {
+	h.proxy(c, http.MethodPatch, "/admin/feedback/"+c.Param("id"))
+}

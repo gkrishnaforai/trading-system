@@ -26,6 +26,86 @@ export type JobRun = {
   result?: unknown
 }
 
+// -- validation console ------------------------------------------------------
+
+export type ValidationRun = {
+  id?: number
+  run_id?: string
+  validator?: string
+  outcome?: string | null
+  status?: string
+  checks_run?: number | null
+  checks_failed?: number | null
+  findings_n?: number | null
+  triggered_by?: string
+  started_at?: string
+  completed_at?: string | null
+  duration_s?: number | null
+  error?: string | null
+}
+
+export type ValidatorRow = {
+  name: string
+  label?: string
+  last_run?: ValidationRun | null
+}
+
+export type ValidationFinding = {
+  id?: number
+  run_id?: string
+  validator?: string
+  rule?: string
+  severity?: string
+  entity_type?: string
+  entity_id?: string
+  expected?: unknown
+  actual?: unknown
+  detail?: Record<string, unknown>
+  evidence_refs?: Record<string, unknown>
+  suggested_action?: string | null
+  created_at?: string
+}
+
+export async function validationValidators(): Promise<ValidatorRow[]> {
+  const j = await getRaw<{ validators?: ValidatorRow[] }>(
+    '/admin/validation/validators', { fresh: true })
+  return j?.validators ?? []
+}
+
+export async function validationRuns(limit = 20): Promise<ValidationRun[]> {
+  const j = await getRaw<{ runs?: ValidationRun[] }>(
+    `/admin/validation/runs?limit=${limit}`, { fresh: true })
+  return j?.runs ?? []
+}
+
+export async function openFindings(limit = 100): Promise<ValidationFinding[]> {
+  const j = await getRaw<{ findings?: ValidationFinding[] }>(
+    `/admin/validation/findings?open_only=1&limit=${limit}`,
+    { fresh: true })
+  return j?.findings ?? []
+}
+
+// -- feedback inbox ----------------------------------------------------------
+
+export type FeedbackItem = {
+  id: number
+  user_id?: string | null
+  kind?: string
+  title?: string
+  body?: string | null
+  page_url?: string | null
+  status?: string
+  admin_note?: string | null
+  created_at?: string
+}
+
+export async function feedbackItems(status?: string): Promise<FeedbackItem[]> {
+  const j = await getRaw<{ items?: FeedbackItem[] }>(
+    `/admin/feedback${status ? `?status=${status}` : ''}`,
+    { fresh: true })
+  return j?.items ?? []
+}
+
 export async function jobCatalog(): Promise<JobRow[]> {
   const j = await getRaw<{ jobs?: JobRow[] }>(
     '/api/v1/board/jobs/catalog', { fresh: true })

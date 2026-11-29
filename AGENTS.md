@@ -162,6 +162,28 @@ rules → engineering charter → compliance rules.
   hash + `job_runs` ledger). Status readers merge `ts:jobstate` so
   running state is correct regardless of executor.
 
+## Data validation (app/validators)
+- Every validation flows through `validators.run()` — the single
+  seam that opens a `validation_runs` row, persists findings, and
+  resolves stale fingerprints. Never write `validation_*` /
+  `finding_resolutions` tables anywhere else.
+- New validator = one `fn(db, params) -> report` + one
+  `VALIDATORS` registration + (if kickable) a `validate-<name>`
+  JOBS entry. `validate-*` names reserve the job namespace.
+- `repair` is opt-in (`params.repair`, default false): a console
+  kick is read-only; mutations must land in `report["actions"]`.
+- Findings are immutable — resolution is append-only
+  `finding_resolutions`, scope-aware: a run resolves fingerprints
+  ONLY for entities it evaluated (a COHR run can't close NVDA's).
+- `status` (did it run) ≠ `outcome` (what it found). Severity:
+  `fail` = data break, `warn` = soft concern, `error` = the check
+  itself crashed.
+- Nightly `validate-all` runs 05:45 UTC after sec-book-load; manual
+  kicks via /admin → Validation (`/api/admin/refresh/validate-*`).
+- Feedback: `/feedback` submits to `POST /api/v1/board/feedback`
+  (authed, capped); triage on /admin — `feedback_items` status
+  never deletes rows.
+
 ## External calls
 - LLM: always `from app.llm.client import llm_completion` — never raw `litellm.completion` (timeout + breaker live in the door).
 - Provider fetches: terminal failures call `fail(provider, endpoint, e)` (ledgers to fetch_failures + trips the breaker), never bare `br.failure()`.

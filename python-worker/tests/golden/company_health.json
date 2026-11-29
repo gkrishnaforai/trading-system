@@ -1,0 +1,15 @@
+{
+  "note": "Hand-verified expectation bands per issuer. Bands not exact scores — a restatement legitimately moves a score; a band break means the pipeline diverged from verified reality. Fixture issuers span types: megacap tech, mid-cap, bank statement mix, industrials, foreign annual-filer.",
+  "issuers": [
+    {"symbol": "AAPL", "expect": {"verdict": "scored", "coverage_min": 80, "score_range": [45, 95], "cats": ["profitability", "cash_flow", "leverage", "efficiency", "growth", "quality"]}},
+    {"symbol": "MSFT", "expect": {"verdict": "scored", "coverage_min": 80, "score_range": [45, 95], "cats": ["profitability", "cash_flow", "leverage", "efficiency", "growth", "quality"]}},
+    {"symbol": "NVDA", "expect": {"verdict": "scored", "coverage_min": 80, "score_range": [40, 98], "cats": ["profitability", "cash_flow", "leverage", "efficiency", "growth", "quality"]}},
+    {"symbol": "COHR", "expect": {"verdict": "scored", "coverage_min": 60, "score_range": [15, 85], "cats": ["cash_flow", "leverage"]}},
+    {"symbol": "MDB",  "expect": {"verdict": "scored", "coverage_min": 60, "score_range": [10, 80], "cats": ["cash_flow", "leverage"]}},
+    {"symbol": "JPM",  "expect": {"verdict": "scored", "coverage_min": 60, "score_range": [20, 90], "cats": ["cash_flow", "leverage"]}},
+    {"symbol": "XOM",  "expect": {"verdict": "scored", "coverage_min": 60, "score_range": [20, 90], "cats": ["cash_flow", "leverage", "profitability"]}},
+    {"symbol": "GE",   "expect": {"verdict": "scored", "coverage_min": 60, "score_range": [15, 90], "cats": ["cash_flow", "leverage"]}},
+    {"symbol": "F",    "expect": {"verdict": "scored", "coverage_min": 60, "score_range": [10, 85], "cats": ["cash_flow", "leverage"]}},
+    {"symbol": "TM",   "expect": {"verdict": "scored", "coverage_min": 40, "score_range": [10, 90], "cats": ["cash_flow", "leverage"]}}
+  ]
+}

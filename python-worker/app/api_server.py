@@ -95,6 +95,9 @@ from app.api.growth_quality_endpoints import router as growth_quality_router
 from app.api.stocks_api import router as stocks_router
 from app.api.stock_symbols import router as stock_symbols_router
 from app.api.admin import router as admin_router
+from app.api.validation_api import (
+    router as validation_admin_router,
+    feedback_router as feedback_router)
 from app.api.bulk_operations_api import router as bulk_operations_router
 from app.api.generic_engine_api import router as generic_engine_router
 from app.api.swing_engine_api import router as swing_engine_router
@@ -139,6 +142,8 @@ app.include_router(growth_quality_router, prefix="/api/v1/growth-quality")
 app.include_router(stocks_router, prefix="/api/v1/stocks")
 app.include_router(stock_symbols_router, prefix="/api/v1/symbols")
 app.include_router(admin_router, prefix="/admin")
+app.include_router(validation_admin_router, prefix="/admin")
+app.include_router(feedback_router, prefix="/api/v1/board")
 app.include_router(factor_engine_router, prefix="/admin")
 app.include_router(bulk_operations_router, prefix="/api/v1/bulk")
 app.include_router(generic_engine_router, prefix="/api/v1/generic")

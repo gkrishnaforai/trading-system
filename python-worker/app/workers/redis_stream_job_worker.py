@@ -865,7 +865,10 @@ class RedisStreamWorker:
             if name:
                 import asyncio
                 from app.api.board_api import _run_job
-                asyncio.run(_run_job(name))
+                p = payload.get("params")
+                params = json.loads(p) if isinstance(p, str) and p \
+                    else (p if isinstance(p, dict) else None)
+                asyncio.run(_run_job(name, params))
             if job_id:
                 self._mark_job_done(job_id)
                 self._release_job_lock(job_id)

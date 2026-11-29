@@ -1,7 +1,11 @@
 import { requireAdmin } from '@/lib/auth'
 import { jobCatalog, jobRuns, systemHealth, auditLog,
-         jobQueueStatus, type JobRow } from '@/lib/admin'
+         jobQueueStatus, validationValidators, validationRuns,
+         openFindings, feedbackItems, type JobRow } from '@/lib/admin'
 import { JobActions, RunAll, RecoveryActions } from '@/components/admin-jobs'
+import { ValidationRuns, FindingRow, outcomeTone }
+  from '@/components/validation-console'
+import { FeedbackRow } from '@/components/feedback-inbox'
 import AdminFv from '@/components/admin-fv'
 
 export const dynamic = 'force-dynamic'
@@ -108,10 +112,15 @@ function JobRowView({ j }: { j: JobRow }) {
 export default async function AdminPage() {
   await requireAdmin()
 
-  const [jobs, runs, health, audit, queue] = await Promise.all([
+  const [jobs, runs, health, audit, queue, validators, vruns,
+         findings, feedback] = await Promise.all([
     jobCatalog(), jobRuns(20), systemHealth(), auditLog(40),
-    jobQueueStatus(),
+    jobQueueStatus(), validationValidators(), validationRuns(20),
+    openFindings(100), feedbackItems('new'),
   ])
+
+  const criticalOpen =
+    findings.filter((f) => f.severity === 'fail').length
 
   const errors = jobs.filter((j) => j.last_error).length
   const scheduled = jobs.filter((j) => j.enabled && j.cron).length
@@ -245,6 +254,72 @@ export default async function AdminPage() {
         })()}
       </section>
 
+      {/* data validation — each validator audits one pipeline layer
+          (sec-ingestion → facts → resolver → statements → health →
+          lineage + golden expected-values). Kicks are read-only
+          unless repair is checked; findings persist until a scoped
+          re-run resolves them. */}
+      <section className="mb-6 rounded-xl border border-hairline bg-card px-5 py-4">
+        <div className="flex items-baseline justify-between">
+          <span className="text-[11px] uppercase tracking-[0.2em] text-faint">
+            Data validation
+          </span>
+          <span className={`font-mono text-[11px] ${
+            criticalOpen > 0 ? 'text-defensive' : 'text-faint'}`}>
+            {findings.length} open · {criticalOpen} critical
+          </span>
+        </div>
+        <div className="pt-3 grid grid-cols-2 gap-x-4 gap-y-1 md:grid-cols-4">
+          {validators.map((v) => (
+            <div key={v.name} className="min-w-0 text-xs">
+              <span className="font-mono text-[10px] text-faint">
+                {v.name}
+              </span>
+              <div className={`font-medium ${outcomeTone(v.last_run?.outcome)}`}>
+                {v.last_run?.outcome ?? 'never run'}
+              </div>
+              <div className="font-mono text-[10px] text-faint">
+                {v.last_run
+                  ? `${ago(v.last_run.started_at)} · ${v.last_run.findings_n ?? 0} findings`
+                  : '—'}
+              </div>
+            </div>
+          ))}
+        </div>
+        <ValidationRuns validators={validators.map((v) => v.name)} />
+        {vruns.length > 0 && (
+          <div className="pt-3 divide-y divide-hairline/60">
+            {vruns.slice(0, 5).map((r) => (
+              <div key={r.run_id ?? r.id}
+                className="flex items-baseline justify-between gap-4 py-1 text-xs">
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className={`font-mono text-[10px] ${outcomeTone(r.outcome)}`}>
+                    {r.outcome ?? r.status}
+                  </span>
+                  <span className="font-medium text-ink">{r.validator}</span>
+                  <span className="font-mono text-[10px] text-faint">
+                    {r.triggered_by}
+                  </span>
+                </span>
+                <span className="shrink-0 font-mono text-faint">
+                  {ago(r.started_at)} · {r.findings_n ?? 0} findings
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+        {findings.length > 0 && (
+          <div className="pt-3">
+            <div className="text-[10px] uppercase tracking-[0.2em] text-faint">
+              Open issues
+            </div>
+            <div className="divide-y divide-hairline/60">
+              {findings.map((f) => <FindingRow key={f.id} f={f} />)}
+            </div>
+          </div>
+        )}
+      </section>
+
       {/* job catalog — schedule + run controls */}
       <section className="rounded-xl border border-hairline bg-card px-5 py-2">
         {jobs.length === 0 ? (
@@ -321,9 +396,32 @@ export default async function AdminPage() {
         </div>
       </section>
 
+      {/* feedback inbox — user-submitted bugs/feedback/features from
+          /feedback; status transitions PATCH through /api/admin */}
+      <section className="mt-6 rounded-xl border border-hairline bg-card px-5 py-4">
+        <div className="flex items-baseline justify-between">
+          <span className="text-[11px] uppercase tracking-[0.2em] text-faint">
+            Feedback inbox
+          </span>
+          <span className="font-mono text-[11px] text-faint">
+            {feedback.length} new
+          </span>
+        </div>
+        <div className="pt-2 divide-y divide-hairline/60">
+          {feedback.length === 0 && (
+            <p className="py-2 text-sm text-muted">
+              Inbox zero — nothing new from users.
+            </p>
+          )}
+          {feedback.map((item) => (
+            <FeedbackRow key={item.id} item={item} />))}
+        </div>
+      </section>
+
       <footer className="mt-16 border-t border-hairline pt-6 text-[11px] text-faint">
         dispatcher ticks every 60s · cron uses each job's timezone ·
-        paused jobs still accept manual runs
+        paused jobs still accept manual runs · validation kicks are
+        read-only unless repair is checked
       </footer>
     </main>
   )

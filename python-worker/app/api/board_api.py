@@ -764,12 +764,21 @@ async def _j_company_health() -> dict:
     return await asyncio.to_thread(company_health.run, symbols)
 
 
-async def _j_health_verify() -> dict:
-    """Health-row verification — invariant + staleness sweep, bounded
-    rescore on violations, data_quality alert if still bad. Nothing
-    swallowed."""
-    from app.signals import health_verify
-    return await asyncio.to_thread(health_verify.run)
+async def _j_validate_company_health(params: Optional[dict] = None
+                                     ) -> dict:
+    """Company-health validator — invariants + staleness sweep.
+    params.scope.symbols narrows; params.repair opts into bounded
+    rescore (off by default — a validation run is read-only)."""
+    from app import validators
+    return await asyncio.to_thread(
+        validators.run, "company-health", params)
+
+
+async def _j_validate_all(params: Optional[dict] = None) -> dict:
+    """Every registered validator in order — the nightly sweep and
+    the admin 'Run all' button."""
+    from app import validators
+    return await asyncio.to_thread(validators.run_all, params)
 
 
 async def _j_filing_narrative() -> dict:
@@ -1532,8 +1541,10 @@ JOBS: dict[str, tuple[str, Callable]] = {
                       _j_edgar_resolve),
     "company-health": ("Quarterly company health scores",
                        _j_company_health),
-    "health-verify": ("Health-row verify + bounded rescore",
-                      _j_health_verify),
+    "validate-company-health": ("Company-health validation run",
+                                _j_validate_company_health),
+    "validate-all":  ("All validators sweep",
+                      _j_validate_all),
     "filing-narrative": ("10-Q/K sections → grounded claims",
                          _j_filing_narrative),
     "sec-book-load": ("SEC history load — full EDGAR chain over book",
@@ -1665,18 +1676,24 @@ _JOB_TIMEOUT = {
 }
 
 
-async def _run_job(name: str):
+async def _run_job(name: str, params: Optional[dict] = None):
     label, fn = JOBS[name]
     # run_id — minted here, journaled into job_runs, and stamped on the
     # JOB_START/END/FAIL log markers so an external watchdog can
     # correlate ledger rows with log lines end to end.
     run_id = uuid.uuid4().hex[:12]
+    if params is not None:
+        # params-accepting jobs (validate-*) link their run rows back
+        # to this job_runs id — injected by the seam, never the caller
+        params = dict(params)
+        params.setdefault("_job_run_id", run_id)
     logger.info("JOB_START job=%s run=%s", name, run_id)
     _mark(name, run_id=run_id, running=True)
     t0 = time.monotonic()
     try:
         res = await asyncio.wait_for(
-            fn(), timeout=_JOB_TIMEOUT.get(name, 10 * 60))
+            fn(params) if params is not None else fn(),
+            timeout=_JOB_TIMEOUT.get(name, 10 * 60))
         dur = round(time.monotonic() - t0, 1)
         _mark(name, running=False, result=res)
         logger.info("JOB_END job=%s run=%s ok=true duration_s=%.1f",
@@ -1717,7 +1734,9 @@ async def _run_all():
     _mark("all", running=False, finished=True)
 
 
-async def dispatch_named_job(name: str) -> str:
+async def dispatch_named_job(name: str,
+                             params: Optional[dict] = None,
+                             triggered_by: str = "manual") -> str:
     """The single fire seam for a named JOBS job.
 
     Acquires the distributed lock (ts:joblock:<name> — dedupes
@@ -1726,21 +1745,28 @@ async def dispatch_named_job(name: str) -> str:
     worker-less deployment still runs. Returns 'queued' | 'started' |
     'already_running'.
 
+    params rides to jobs that accept them (validate-* scope/repair);
+    triggered_by is stamped into params so ledgers record whether a
+    run was manual, scheduled, or a sweep fan-out.
+
     Deliberately NOT routed here: _run_all and recompute-sheet —
     sequential chains whose stages read each other's just-written
     output; scattering across workers would break the data deps."""
     from app.workers import job_producer as jp
+    if params is not None:
+        params = dict(params)
+        params.setdefault("_triggered_by", triggered_by)
     ttl = _JOB_TIMEOUT.get(name, 10 * 60) + 120
     token = await asyncio.to_thread(jp.acquire_job_lock, name, ttl)
     if token is None:
         return "already_running"
     consumers = await asyncio.to_thread(jp.stream_consumers)
     if consumers > 0 and await asyncio.to_thread(
-            jp.enqueue_scheduled_job, name, token):
+            jp.enqueue_scheduled_job, name, token, params):
         jp.mark_jobstate(name, {"status": "queued", "claim": token})
         return "queued"
     try:
-        await _run_job(name)
+        await _run_job(name, params)
     finally:
         await asyncio.to_thread(jp.release_job_lock, name, token)
     return "started"
@@ -2898,8 +2924,9 @@ async def research_one(sym: SymPath):
 
 
 @router.post("/refresh/{job}")
-async def refresh(job: str):
-    """Kick off a named data refresh in the background."""
+async def refresh(job: str, params: Optional[str] = None):
+    """Kick off a named data refresh in the background. `params` is an
+    optional JSON object for jobs that accept a scope (validate-*)."""
     if job == "all":
         if _jobs.get("all", {}).get("running"):
             return {"status": "already_running", "job": job}
@@ -2911,7 +2938,15 @@ async def refresh(job: str):
                                f"one of {sorted(JOBS)} or 'all'")
     if _jobs.get(job, {}).get("running"):
         return {"status": "already_running", "job": job}
-    status = await dispatch_named_job(job)
+    parsed = None
+    if params:
+        try:
+            parsed = json.loads(params)
+        except json.JSONDecodeError:
+            raise HTTPException(400, "params must be a JSON object")
+        if not isinstance(parsed, dict):
+            raise HTTPException(400, "params must be a JSON object")
+    status = await dispatch_named_job(job, parsed)
     return {"status": status, "job": job}
 
 

@@ -141,14 +141,18 @@ def stream_consumers() -> int:
     return n
 
 
-def enqueue_scheduled_job(name: str, claim: str) -> Optional[str]:
+def enqueue_scheduled_job(name: str, claim: str,
+                          params: Optional[dict] = None) -> Optional[str]:
     """Enqueue a named JOBS-registry job for stream-worker execution.
-    `claim` is the lock token the worker releases when done."""
+    `claim` is the lock token the worker releases when done.
+    `params` rides the payload to jobs that accept them (validate-*)
+    — None means default scope, identical to before."""
     try:
         return _xadd(
             JOB_TYPE_SCHEDULED,
             {"name": name, "claim": claim,
-             "run_id": str(uuid.uuid4())},
+             "run_id": str(uuid.uuid4()),
+             "params": json.dumps(params) if params else ""},
         )
     except Exception as e:
         logger.warning(f"scheduled-job enqueue failed for {name}: {e}")

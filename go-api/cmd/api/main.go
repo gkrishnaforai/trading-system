@@ -168,6 +168,13 @@ func main() {
 		api.GET("/admin/job-queue/status", jobQueueAdminHandler.GetStatus)
 		api.POST("/admin/job-queue/dlq/requeue", jobQueueAdminHandler.RequeueDLQ)
 		api.POST("/admin/job-queue/stream/delete", jobQueueAdminHandler.DeleteStreamEntries)
+
+		// Validation console + feedback triage (Go API -> python-worker admin)
+		api.GET("/admin/validation/validators", adminProxyHandler.GetValidationValidators)
+		api.GET("/admin/validation/runs", adminProxyHandler.GetValidationRuns)
+		api.GET("/admin/validation/findings", adminProxyHandler.GetValidationFindings)
+		api.POST("/admin/validation/run", adminProxyHandler.RunValidation)
+		api.GET("/admin/feedback", adminProxyHandler.GetFeedback)
 		api.GET("/admin/data-summary/:table", adminProxyHandler.GetDataSummary)
 		api.GET("/admin/audit-logs", adminProxyHandler.GetAuditLogs)
 		api.POST("/admin/signals/generate", adminProxyHandler.GenerateSignals)

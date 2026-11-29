@@ -199,7 +199,7 @@ async def tick(now: datetime | None = None) -> dict[str, Any]:
         # the fire seam: stream when workers are attached, else local.
         asyncio.create_task(
             _run_all() if r["kind"] == "box"
-            else dispatch_named_job(name))
+            else dispatch_named_job(name, triggered_by="scheduled"))
         in_flight += 1
         tag = "(catchup)" if due_catchup else ""
         tag += f" [stale-deps:{','.join(stale_deps)}]" if stale_deps else ""
