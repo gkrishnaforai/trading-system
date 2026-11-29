@@ -112,3 +112,46 @@ and LLM latency, not message throughput.
   worker-less deployment still runs correctly.
 - Postgres backups: `backup` service → `postgres_backups` volume
   (nightly `pg_dump -Fc`, `BACKUP_CRON`/`BACKUP_KEEP_DAYS`).
+
+## AI quarterly summary (planned — input contract)
+
+The future `ai-quarter-brief` job summarizes one (symbol, quarter)
+per LLM call. Its input is a single assembled packet, and the
+contract is documented now so the flag ships against it unchanged:
+
+```
+company_health_quarterly (journal row: score, drivers,
+  red_flags, filing_accn)              ──┐
+income/balance/cash_flow/ratios         │
+  (data_source='sec_edgar' rows)        │ input_packet()
+fact_observations (EarningsPerShare*,   ├─ app/signals/
+  DividendsPerShare*, 75-105d spans)    │  quarterly_brief.py
+driver_commitments + driver:*           │
+  thesis_watches (open + scored)        │
+edgar_filings (10-Q/10-K + 8-K window) ──┘
+        │
+        ▼  packet (qb_v1): identity · health · reported ·
+           guidance · dividend · filings · evidence_ids ·
+           grounding{rules, output_schema}
+        │
+llm_completion ──▶ grounded output ──▶ postcheck (every output
+                                      number must exist verbatim
+                                      in the packet) ──▶ brief row
+```
+
+Design rules (mirrors the citation-grounded benchmarks):
+
+- **Input is structured rows only** — resolved statements, the
+  versioned journal, verbatim commitments. No transcripts, no free
+  prose for the model to paraphrase into numbers it invents.
+- **Every figure carries `evidence`** — accession or packet path.
+  Output cites IDs; "ghost citations" are the classic failure.
+- **reported ≠ guidance** — separate packet sections so a printed
+  quarter can never read as forward outlook.
+- **Quote-or-null** — missing input is a fact (named in `gaps`),
+  never a blank to fill.
+- **Postcheck is code, not prompt** — the job drops output claims
+  whose numbers aren't verbatim in the packet; it never "fixes".
+- Flag: `AI_QUARTER_BRIEF` env + `ai-quarter-brief` JOBS entry.
+  `coverage: no_dossier` → skip. LLM calls go through
+  `llm_completion` like everything else.

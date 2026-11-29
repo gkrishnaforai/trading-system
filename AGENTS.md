@@ -195,6 +195,25 @@ rules → engineering charter → compliance rules.
   never re-derived from prose) with delivery scored via the
   `driver:*` thesis_watches mirrors — credibility is arithmetic,
   not a vibe.
+
+## AI quarterly summary (planned — contract is law)
+- The LLM receives ONLY `quarterly_brief.input_packet(symbol,
+  period_end)` output — assembled deterministically from journaled
+  SEC rows with an accession on every figure. Never hand the model
+  transcripts, free text, or hand-picked numbers.
+- Grounding rules + `OUTPUT_SCHEMA` live inside the packet
+  (`packet["grounding"]`) — the job and the verifier read them from
+  there so packet and enforcement can't drift.
+- Hallucination controls (non-negotiable): every numeric output
+  claim cites `evidence` (accession/packet path); absent input →
+  null + named in `gaps`, never inferred; `reported` and
+  `guidance` are separate sections; postcheck drops any output
+  number not present verbatim in the packet.
+- LLM calls go through `app.llm.client.llm_completion` — the
+  global LLM door rule applies here too.
+- Flag: `AI_QUARTER_BRIEF` env + `ai-quarter-brief` JOBS entry
+  (not yet built). Coverage `no_dossier` → skip, never summarize
+  air.
 - `test-suite` validator runs pytest via subprocess + JUnit XML —
   every executed test is an entity (nodeid), so a fixed test
   auto-resolves its finding on the next run. Skipped tests are
