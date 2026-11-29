@@ -94,6 +94,16 @@ rules → engineering charter → compliance rules.
   (`:name`/`%s` in worker, `$N` in go-api). For dynamic IN lists use
   `= ANY(:list)`, not `IN ({joined})`. Only ever interpolate
   code-owned identifiers (whitelisted column names), never values.
+- `= ANY(%s)` must bind a **list** — a tuple adapts to a row
+  composite, not an array (`op ANY/ALL requires array on right
+  side`, found in `_growth_streaks`/`_dividend_card`).
+- FakeDB never executes SQL — column names, JOIN shapes and ANY/IN
+  semantics all pass untested. Before committing new endpoint SQL,
+  run the helper once against the `trading-system-postgres`
+  container (`DATABASE_URL=postgresql://trading:trading-dev@
+  localhost:5432/trading_system`). Dossier/aggregate endpoints must
+  fault-isolate each optional enrichment block (see `_opt` in
+  `company_health_symbol`) so one broken card can't 500 the page.
 - URLs are NOT a security boundary — `?sym=` tampering is expected.
   Authorization gates live server-side (`_health_scope`, role maps
   in middleware). Never put secrets/tokens/user-ids in query strings;

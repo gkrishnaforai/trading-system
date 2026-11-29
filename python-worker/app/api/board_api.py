@@ -5563,7 +5563,8 @@ def _growth_streaks(db, s: str, n: int = 10) -> dict:
         "   AND fo.tag = ANY(%s) AND NOT fo.is_derived"
         "   AND fo.period_start IS NOT NULL"
         "   AND fo.period_end - fo.period_start BETWEEN 75 AND 105"
-        " ORDER BY fo.period_end DESC, fo.filed_at DESC", [s, _EPS_TAGS])
+        " ORDER BY fo.period_end DESC, fo.filed_at DESC",
+        [s, list(_EPS_TAGS)])
     best: dict = {}
     for r in obs:
         pe = (r["pe"].date() if hasattr(r["pe"], "date")
@@ -5603,7 +5604,7 @@ def _dividend_card(db, s: str, eps_quarters: list,
         "   AND fo.period_start IS NOT NULL"
         "   AND fo.period_end - fo.period_start BETWEEN 75 AND 105"
         " ORDER BY fo.period_end DESC, fo.filed_at DESC",
-        [s, _DIV_TAGS])
+        [s, list(_DIV_TAGS)])
     best: dict = {}
     for r in obs:
         pe = (r["pe"].date() if hasattr(r["pe"], "date")
@@ -5665,7 +5666,7 @@ def _guidance_card(db, s: str) -> dict:
         " AND status IN ('confirmed','refuted')"
         " GROUP BY status", [s])}
     resolved = db.execute_query(
-        "SELECT metric, period, threshold, status, check_note,"
+        "SELECT metric, horizon, threshold, status, check_note,"
         " source FROM thesis_watches"
         " WHERE symbol=%s AND metric LIKE 'driver:%%'"
         " AND status IN ('confirmed','refuted')"
@@ -5770,14 +5771,28 @@ async def company_health_symbol(sym: SymPath, quarters: int = 8,
             " AND form IN ('10-Q','10-K','10-Q/A','10-K/A','8-K')"
             " ORDER BY filing_date DESC LIMIT %s",
             [ent[0]["cik"], n * 3])
-    growth = await asyncio.to_thread(_growth_streaks, db, s, 10)
+    # Enrichment blocks are additive — a missing table, unapplied
+    # migration, or query regression must degrade to an absent card,
+    # never take the whole dossier down.
+    def _opt(label, fn, *a):
+        try:
+            return fn(*a)
+        except Exception as e:
+            logger.warning("company-health %s failed for %s: %s",
+                           label, s, e)
+            return None
+
+    growth = await asyncio.to_thread(_opt, "growth",
+                                     _growth_streaks, db, s, 10)
     dividends = await asyncio.to_thread(
-        _dividend_card, db, s, growth["eps"]["quarters"])
-    guidance = await asyncio.to_thread(_guidance_card, db, s)
+        _opt, "dividends", _dividend_card, db, s,
+        (growth or {}).get("eps", {}).get("quarters", []))
+    guidance = await asyncio.to_thread(_opt, "guidance",
+                                       _guidance_card, db, s)
     brief = None
     if quarters_j:
         brief = await asyncio.to_thread(
-            _q,
+            _opt, "brief", _q,
             "SELECT period_end, version, brief, model, status,"
             " created_at FROM quarter_briefs"
             " WHERE symbol=%s AND period_end=%s"
