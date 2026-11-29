@@ -41,6 +41,24 @@ export async function listPortfolios(): Promise<Portfolio[]> {
   }
 }
 
+export type PortfolioLimits = {
+  role?: string
+  used_portfolios?: number
+  max_portfolios?: number | null
+  max_holdings_per_portfolio?: number | null
+  upgrade_to?: string | null
+}
+
+export async function portfolioLimits(): Promise<PortfolioLimits | null> {
+  const res = await authedFetch('/portfolios/limits')
+  if (!res?.ok) return null
+  try {
+    return (await res.json()) as PortfolioLimits
+  } catch {
+    return null
+  }
+}
+
 export async function listHoldings(id: string): Promise<Holding[]> {
   const res = await authedFetch(`/portfolios/${id}/holdings`)
   if (!res?.ok) {

@@ -1,7 +1,7 @@
 import { api, type HealthRow } from '@/lib/api'
 import { WatchlistCard } from '@/components/watchlist'
-import { TIER_LIMITS, currentTier } from '@/lib/tier'
-import { listPortfolios, listHoldings } from '@/lib/portfolio'
+import { listPortfolios, listHoldings, portfolioLimits }
+  from '@/lib/portfolio'
 import { getUser, getToken } from '@/lib/auth'
 import {
   AddHoldingForm, AddPositionDock, BookSelect, DeleteBookButton,
@@ -97,9 +97,9 @@ export default async function PortfolioEquityPage({
   searchParams: { p?: string }
 }) {
   const user = await getUser().catch(() => null)
-  const portfolios = await listPortfolios()
-  const tier = currentTier()
-  const limit = TIER_LIMITS[tier].portfolios
+  const [portfolios, limits] = await Promise.all([
+    listPortfolios(), portfolioLimits()])
+  const limit = limits?.max_portfolios ?? Number.POSITIVE_INFINITY
 
   const sel = searchParams.p ?? 'book'
   const selected = portfolios.find((p) => p.id === sel)
@@ -145,7 +145,8 @@ export default async function PortfolioEquityPage({
     <div className="flex items-stretch gap-2">
       <BookSelect options={portfolios} selected={selected?.id ?? null}
         base="/portfolio-equity" />
-      <NewPortfolioForm used={portfolios.length} limit={limit} />
+      <NewPortfolioForm used={portfolios.length} limit={limit}
+        upgrade={limits?.upgrade_to} />
     </div>
   )
 
@@ -172,7 +173,12 @@ export default async function PortfolioEquityPage({
 
       <div className="mt-5 grid gap-5 lg:grid-cols-3">
         <div className="lg:col-span-2 space-y-4">
-          {selected && <AddHoldingForm portfolioId={selected.id} />}
+          {selected && (
+            <AddHoldingForm portfolioId={selected.id}
+              used={selectedHoldings?.length}
+              limit={limits?.max_holdings_per_portfolio}
+              upgrade={limits?.upgrade_to} />
+          )}
           <section className="rounded-xl border border-hairline bg-card px-5 py-4">
             <div className="flex items-baseline justify-between">
               <span className="text-[11px] uppercase tracking-[0.2em] text-faint">

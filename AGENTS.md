@@ -184,6 +184,16 @@ rules → engineering charter → compliance rules.
   (authed, capped); triage on /admin — `feedback_items` status
   never deletes rows.
 
+## Tier limits
+- Per-tier object caps live in `role_limits` (migration 256) — data,
+  not code. Tuning a plan's cap is an UPDATE, never a deploy.
+- Enforcement is server-side at request time on the write paths
+  (`create_portfolio`, `add_holding`); the frontend only renders
+  `/portfolios/limits` output — never re-declare caps in TS.
+- Soft wall: a 403 stops the add, never deletes existing data;
+  denial detail carries `upgrade_to` so the UI can name the next
+  tier's gain. NULL = unlimited (admin). Unknown roles → basic.
+
 ## External calls
 - LLM: always `from app.llm.client import llm_completion` — never raw `litellm.completion` (timeout + breaker live in the door).
 - Provider fetches: terminal failures call `fail(provider, endpoint, e)` (ledgers to fetch_failures + trips the breaker), never bare `br.failure()`.

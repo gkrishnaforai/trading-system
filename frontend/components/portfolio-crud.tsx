@@ -33,7 +33,9 @@ async function call(
     let detail = ''
     try {
       const j = await res.json()
-      detail = j?.detail ?? j?.error ?? ''
+      const d = j?.detail ?? j?.error ?? ''
+      detail = typeof d === 'object' && d !== null
+        ? (d.message ?? JSON.stringify(d)) : String(d)
     } catch { /* non-json body */ }
     return { ok: false, error: detail || `request failed (${res.status})` }
   } catch {
@@ -118,8 +120,8 @@ export function BookRail({ options, selected }: {
   )
 }
 
-export function NewPortfolioForm({ used, limit }: {
-  used: number; limit: number
+export function NewPortfolioForm({ used, limit, upgrade }: {
+  used: number; limit: number; upgrade?: string | null
 }) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
@@ -134,7 +136,9 @@ export function NewPortfolioForm({ used, limit }: {
       <button
         onClick={() => !full && setOpen(true)}
         disabled={full}
-        title={full ? `${limit} portfolios on this plan` : 'create a portfolio'}
+        title={full
+          ? `${limit} portfolios on this plan${upgrade ? ` — ${upgrade} unlocks more` : ''}`
+          : 'create a portfolio'}
         className={`group relative flex min-w-[10rem] flex-col items-center justify-center gap-0.5 rounded-xl px-4 py-2.5 text-xs font-semibold transition-all ${full
           ? 'border border-hairline text-faint'
           : 'bg-gradient-to-br from-accent to-[#c2410c] text-white shadow-[0_2px_14px_-2px_rgba(234,88,12,0.55)] hover:shadow-[0_4px_20px_-2px_rgba(234,88,12,0.7)] hover:brightness-110 active:scale-[0.98]'
@@ -142,7 +146,11 @@ export function NewPortfolioForm({ used, limit }: {
       >
         <span className="text-base leading-none">＋</span>
         <span>New book</span>
-        {!full && (
+        {full ? (
+          <span className="text-[9px] font-normal tracking-wide text-faint">
+            {used}/{limit} used{upgrade ? ` · ${upgrade} for more` : ''}
+          </span>
+        ) : (
           <span className="text-[9px] font-normal tracking-wide text-white/75">
             create a portfolio
           </span>
@@ -198,7 +206,12 @@ export function NewPortfolioForm({ used, limit }: {
 }
 
 /** Add any stock to this book — search the universe or type a raw ticker. */
-export function AddHoldingForm({ portfolioId }: { portfolioId: string }) {
+export function AddHoldingForm({ portfolioId, used, limit, upgrade }: {
+  portfolioId: string
+  used?: number | null
+  limit?: number | null
+  upgrade?: string | null
+}) {
   const [sym, setSym] = useState('')
   const [shares, setShares] = useState('')
   const [cost, setCost] = useState('')
@@ -227,9 +240,17 @@ export function AddHoldingForm({ portfolioId }: { portfolioId: string }) {
       setSym(''); setShares(''); setCost('')
       router.refresh()
     } else {
-      setErr(`add failed (${res.status})`)
+      // 403 detail carries {message, upgrade_to} — show the plan
+      // language, not the status code
+      const j = await res.json().catch(() => ({}))
+      const d = j?.detail
+      setErr((typeof d === 'object' && d?.message) ||
+             (typeof d === 'string' && d) ||
+             `add failed (${res.status})`)
     }
   }
+
+  const atCap = limit != null && used != null && used >= limit
 
   return (
     <div className="rounded-xl border border-hairline bg-card px-4 py-3.5">
@@ -237,9 +258,18 @@ export function AddHoldingForm({ portfolioId }: { portfolioId: string }) {
         <span className="text-[11px] uppercase tracking-[0.2em] text-faint">
           Add a position
         </span>
-        {sym && (
-          <span className="font-mono text-[11px] text-accent">{sym}</span>
-        )}
+        <span className="flex items-baseline gap-3">
+          {limit != null && used != null && (
+            <span className={`font-mono text-[10px] ${
+              atCap ? 'text-caution' : 'text-faint'}`}>
+              {used}/{limit} stocks{atCap && upgrade
+                ? ` · ${upgrade} for more` : ''}
+            </span>
+          )}
+          {sym && (
+            <span className="font-mono text-[11px] text-accent">{sym}</span>
+          )}
+        </span>
       </div>
       <div className="pt-2.5">
         <SymbolSearch

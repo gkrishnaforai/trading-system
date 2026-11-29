@@ -519,6 +519,64 @@ def _owns_book(db, portfolio_id: str, user: dict) -> bool:
         [portfolio_id, user["id"]]))
 
 
+# -- tier limits (migration 256: caps are data, not code) -----------------------
+
+_LIMITS_FALLBACK = {"max_portfolios": 2, "max_holdings_per_portfolio": 15}
+_NEXT_TIER = {"basic": "advanced", "advanced": "super-user",
+              "super-user": "admin"}
+
+
+def _limits(db, role: str) -> dict:
+    """The caller's caps — one pkey read per write, 4-row table.
+    Unknown roles degrade to basic's caps (fail-closed); a missing
+    role_limits row gets the hardcoded basic fallback so a skipped
+    migration can't quietly open the floodgates."""
+    rows = db.execute_query_positional(
+        "SELECT role, max_portfolios, max_holdings_per_portfolio"
+        " FROM role_limits WHERE role IN ($1, 'basic')"
+        " ORDER BY CASE WHEN role = $1 THEN 0 ELSE 1 END LIMIT 1",
+        [role])
+    if not rows:
+        return dict(_LIMITS_FALLBACK)
+    return {"max_portfolios": rows[0]["max_portfolios"],
+            "max_holdings_per_portfolio":
+                rows[0]["max_holdings_per_portfolio"]}
+
+
+def _limit_403(kind: str, used: int, limit: int, role: str):
+    """Soft wall — the denial carries the next tier's gain so the UI
+    can render the upgrade moment, not a bare 'no'."""
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail={
+            "error": f"{kind}_limit",
+            "message": f"{kind} limit reached — {used}/{limit} on the "
+                       f"{role} plan",
+            "used": used, "limit": limit, "role": role,
+            "upgrade_to": _NEXT_TIER.get(role),
+        })
+
+
+@router.get("/portfolios/limits")
+async def portfolio_limits(current_user: dict = Depends(get_current_user),
+                           db=Depends(get_db)):
+    """The caller's caps + current usage — feeds the UI meter and the
+    upgrade hint. Read surface; the writes still re-check at request
+    time (this can be stale, enforcement cannot)."""
+    role = _admin_override(current_user)
+    lim = _limits(db, role)
+    used = db.execute_query_positional(
+        "SELECT COUNT(*) AS n FROM portfolios"
+        " WHERE user_id = $1 AND is_active",
+        [current_user["id"]])[0]["n"]
+    return {"role": role,
+            "used_portfolios": used,
+            "max_portfolios": lim["max_portfolios"],
+            "max_holdings_per_portfolio":
+                lim["max_holdings_per_portfolio"],
+            "upgrade_to": _NEXT_TIER.get(role)}
+
+
 @router.get("/portfolios", response_model=List[PortfolioResponse])
 async def get_user_portfolios(current_user: dict = Depends(get_current_user), db=Depends(get_db)):
     """Get the caller's books — scoped to user_id now that real
@@ -563,6 +621,16 @@ async def create_portfolio(
     db=Depends(get_db)
 ):
     """Create a new portfolio"""
+    role = _admin_override(current_user)
+    max_books = _limits(db, role)["max_portfolios"]
+    if max_books is not None:
+        used = db.execute_query_positional(
+            "SELECT COUNT(*) AS n FROM portfolios"
+            " WHERE user_id = $1 AND is_active",
+            [current_user["id"]])[0]["n"]
+        if used >= max_books:
+            _limit_403("portfolio", used, max_books, role)
+
     audit_event(db, "portfolio.create", user_id=current_user["id"],
                 detail={"name": portfolio_data.name,
                         "type": portfolio_data.portfolio_type},
@@ -715,7 +783,19 @@ async def add_holding(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Holding for {holding_data.symbol.upper()} already exists in this portfolio"
         )
-    
+
+    # Tier cap on positions per book — soft wall, checked at request
+    # time against the count about to be exceeded.
+    role = _admin_override(current_user)
+    max_holdings = _limits(db, role)["max_holdings_per_portfolio"]
+    if max_holdings is not None:
+        used = db.execute_query_positional(
+            "SELECT COUNT(*) AS n FROM portfolio_holdings"
+            " WHERE portfolio_id = $1 AND status = 'active'",
+            [portfolio_id])[0]["n"]
+        if used >= max_holdings:
+            _limit_403("holdings", used, max_holdings, role)
+
     # Vivify the stocks row for any ticker — 'add any stock' shouldn't
     # 400 just because the universe hasn't ingested it yet. The FK +
     # enriched view pick it up once the pipelines see the symbol.

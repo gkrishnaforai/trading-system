@@ -1,8 +1,8 @@
 import Link from 'next/link'
 import { api, type PulseBook, type PulseRow } from '@/lib/api'
 import { WatchlistCard } from '@/components/watchlist'
-import { TIER_LIMITS, currentTier } from '@/lib/tier'
-import { listPortfolios, listHoldings } from '@/lib/portfolio'
+import { listPortfolios, listHoldings, portfolioLimits }
+  from '@/lib/portfolio'
 import { getUser, requireAdmin } from '@/lib/auth'
 import {
   AddHoldingForm, AddPositionDock, BookSelect, DeleteBookButton,
@@ -233,15 +233,15 @@ export default async function PortfolioPage({
   // non-admin sees only their own books — pass user_id so the
   // aggregate 'book' view unions THEIR holdings, not everyone's
   const uid = user?.role === 'admin' ? undefined : user?.id
-  const [pulse, portfolios, alerts] = await Promise.all([
+  const [pulse, portfolios, alerts, limits] = await Promise.all([
     api.portfolioPulse(undefined, uid),
     listPortfolios(),
     user?.role === 'admin'
       ? api.alerts({ hours: 36 }).catch(() => null)
       : Promise.resolve(null),
+    portfolioLimits(),
   ])
-  const tier = currentTier()
-  const limit = TIER_LIMITS[tier].portfolios
+  const limit = limits?.max_portfolios ?? Number.POSITIVE_INFINITY
 
   const sel = searchParams.p ?? 'book'
   const selected = portfolios.find((p) => p.id === sel)
@@ -263,7 +263,8 @@ export default async function PortfolioPage({
   const rail = (
     <div className="flex items-stretch gap-2">
       <BookSelect options={portfolios} selected={selected?.id ?? null} />
-      <NewPortfolioForm used={portfolios.length} limit={limit} />
+      <NewPortfolioForm used={portfolios.length} limit={limit}
+        upgrade={limits?.upgrade_to} />
     </div>
   )
 
@@ -296,7 +297,10 @@ export default async function PortfolioPage({
 
           <div className="mt-5 grid gap-5 lg:grid-cols-3">
             <div className="lg:col-span-2 space-y-4">
-              <AddHoldingForm portfolioId={selected.id} />
+              <AddHoldingForm portfolioId={selected.id}
+                used={holdings?.length}
+                limit={limits?.max_holdings_per_portfolio}
+                upgrade={limits?.upgrade_to} />
               <section className="rounded-xl border border-hairline bg-card px-5 py-4">
                 <div className="flex items-baseline justify-between">
                   <span className="text-[11px] uppercase tracking-[0.2em] text-faint">

@@ -10,13 +10,10 @@ export const TIER_ORDER: Record<Tier, number> = {
   public: 0, member: 1, pro: 2, elite: 3,
 }
 
-/** Per-tier object limits — enforced when per-user portfolios ship. */
-export const TIER_LIMITS: Record<Tier, { portfolios: number; watchlists: number }> = {
-  public: { portfolios: 0, watchlists: 0 },
-  member: { portfolios: 1, watchlists: 1 },
-  pro: { portfolios: 5, watchlists: 5 },
-  elite: { portfolios: 20, watchlists: 20 },
-}
+/** Per-tier object limits live in the worker's role_limits table
+    (migration 256) — enforced server-side on the write paths and
+    read via lib/portfolio.portfolioLimits(). Frontend never
+    duplicates them: stale copies are how limits quietly diverge. */
 
 /** What each capability requires.
     public   — the hook: regime, calendar, receipts (the ledger sells
