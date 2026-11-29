@@ -98,6 +98,22 @@ rules → engineering charter → compliance rules.
   public POSTs behind `limitAuthIp`/`limitAuthKey`.
 - Redirect params must be allowlisted (`next.startsWith('/')`).
 
+## Deployment surface
+- docker-compose services must NOT publish ports publicly — the
+  frontend :3000 is the only public surface (Traefik/Coolify route
+  it). Internal services bind `127.0.0.1:` when a host port is needed
+  for local debugging; prefer no `ports:` at all (trading-network
+  connects containers directly). A published port bypasses the Next
+  middleware + all role gating on internal APIs.
+- Admin surface is the Next.js `/admin` page — the streamlit UIs were
+  retired; do not re-add service entries for them.
+- Admin-only pages call `requireAdmin()` first line (lib/auth) → 404.
+  Non-admin symbol links always target `/equity?sym=`; `/stock` is the
+  admin deep-dive only.
+- Postgres backups run via the `backup` service (pg_dump cron →
+  postgres_backups volume, BACKUP_CRON/BACKUP_KEEP_DAYS knobs).
+  On-box only — host-loss recovery needs an off-box copy.
+
 ## External calls
 - LLM: always `from app.llm.client import llm_completion` — never raw `litellm.completion` (timeout + breaker live in the door).
 - Provider fetches: terminal failures call `fail(provider, endpoint, e)` (ledgers to fetch_failures + trips the breaker), never bare `br.failure()`.
