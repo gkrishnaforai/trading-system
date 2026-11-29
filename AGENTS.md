@@ -205,6 +205,15 @@ rules → engineering charter → compliance rules.
   never re-derived from prose) with delivery scored via the
   `driver:*` thesis_watches mirrors — credibility is arithmetic,
   not a vibe.
+- `driver_commitments` fills ONLY via `doc_extract.analyze` on an
+  8-K item 2.02 (earnings-day watcher) — no auto-backfill. The
+  `sec-filings` job takes params for that: kick
+  `/api/admin/refresh/sec-filings` with
+  `{"symbols":"NVDA","days":1500,"max_filings":8}` (blank symbols →
+  tracked universe; days clamp 7-2500, filings clamp 1-20) or use
+  /admin → Filed guidance backfill. Deduped on accession
+  (`sec_filings_processed`) — re-runs only spend on NEW releases;
+  each unprocessed release is one LLM call.
 
 ## AI quarterly summary (planned — contract is law)
 - The LLM receives ONLY `quarterly_brief.input_packet(symbol,

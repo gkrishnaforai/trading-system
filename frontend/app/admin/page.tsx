@@ -8,6 +8,7 @@ import { ValidationRuns, FindingRow, outcomeTone }
   from '@/components/validation-console'
 import { FeedbackRow } from '@/components/feedback-inbox'
 import { AiBrief } from '@/components/ai-brief'
+import { GuidanceBackfill } from '@/components/guidance-backfill'
 import AdminFv from '@/components/admin-fv'
 
 export const dynamic = 'force-dynamic'
@@ -447,6 +448,23 @@ async function AdminContent() {
           </span>
         </div>
         <AiBrief briefs={briefs} />
+      </section>
+
+      {/* filed guidance backfill — sec-filings with a deep window:
+          walks 8-K item 2.02 releases through doc_extract so the
+          Guidance card on /equity has history, not just next
+          quarter's print. Deduped on accession; LLM spend is per
+          new release only. */}
+      <section className="mt-6 rounded-xl border border-hairline bg-card px-5 py-4">
+        <div className="flex items-baseline justify-between">
+          <span className="text-[11px] uppercase tracking-[0.2em] text-faint">
+            Filed guidance backfill
+          </span>
+          <span className="font-mono text-[11px] text-faint">
+            sec-filings · deduped per release
+          </span>
+        </div>
+        <GuidanceBackfill />
       </section>
 
       {/* feedback inbox — user-submitted bugs/feedback/features from

@@ -718,14 +718,32 @@ async def _j_sec_facts() -> dict:
     return await asyncio.to_thread(sec_fundamentals.run, symbols)
 
 
-async def _j_sec_filings() -> dict:
+async def _j_sec_filings(params: Optional[dict] = None) -> dict:
     """8-K earnings-release extraction — item 2.02 press releases
     through doc_extract: verbatim-quote validation, guidance →
     thesis_watches, channels → tailwinds journal. Deduped on
-    accession; each release is analyzed exactly once."""
+    accession; each release is analyzed exactly once.
+
+    params.symbols: 'NVDA,COHR' or a list — blank → tracked universe.
+    params.days: lookback for the submissions scan (default 120; a
+    backfill kick uses ~1500 for four years). params.max_filings:
+    per-symbol cap (default 3). Every unprocessed release is one
+    LLM call — a deep backfill spends real tokens, deliberately."""
     from app.signals import earnings_release
-    symbols = await _tracked_symbols()
-    return await asyncio.to_thread(earnings_release.run, symbols)
+    p = params or {}
+    syms = p.get("symbols")
+    if isinstance(syms, str):
+        syms = [x.strip().upper() for x in syms.split(",")
+                if x.strip()]
+    elif isinstance(syms, list):
+        syms = [str(x).strip().upper() for x in syms
+                if str(x).strip()]
+    if not syms:
+        syms = await _tracked_symbols()
+    days = max(7, min(int(p.get("days", 120)), 2500))
+    mf = max(1, min(int(p.get("max_filings", 3)), 20))
+    return await asyncio.to_thread(
+        earnings_release.run, syms, days, mf)
 
 
 async def _j_edgar_filings_scan() -> dict:

@@ -19,7 +19,8 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 
-def run(symbols: list[str], days: int = 120) -> dict[str, Any]:
+def run(symbols: list[str], days: int = 120,
+        max_filings: int = 3) -> dict[str, Any]:
     from app.database import db
     from app.providers import sec_edgar
     from app.signals import doc_extract, sec_fundamentals
@@ -32,7 +33,8 @@ def run(symbols: list[str], days: int = 120) -> dict[str, Any]:
     errors: list[str] = []
     for sym in symbols:
         try:
-            rels = sec_edgar.recent_8k_releases(sym, days=days)
+            rels = sec_edgar.recent_8k_releases(
+                sym, days=days, max_filings=max_filings)
         except Exception as exc:
             errors.append(f"{sym}: {exc}")
             continue
