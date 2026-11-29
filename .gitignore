@@ -51,8 +51,9 @@ yarn-error.log*
 *~
 .DS_Store
 
-# Docker
-.dockerignore
+# Docker — .dockerignore IS tracked: it controls what reaches the
+# build context on the deploy box (Coolify clones the repo).
+
 
 # Logs
 logs/

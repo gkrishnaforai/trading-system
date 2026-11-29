@@ -7,7 +7,11 @@ RUN npm ci --include=dev
 
 COPY frontend/ ./
 RUN mkdir -p public
-RUN NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 npm run build
+# NODE_OPTIONS caps V8 heap — an uncapped default (~4GB) gets the
+# process OOM-killed on small build hosts (silent exit 1 in the log)
+RUN NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 \
+    NODE_OPTIONS=--max-old-space-size=2048 \
+    npm run build
 
 FROM node:18-alpine AS runner
 

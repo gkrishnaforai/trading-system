@@ -10,13 +10,13 @@ import type {
   AuthProvider, ResetResult, SessionUser, SignResult,
 } from './types'
 
-const URL = (process.env.SUPABASE_URL ??
+const SUPA_URL = (process.env.SUPABASE_URL ??
   process.env.NEXT_PUBLIC_SUPABASE_URL ?? '').replace(/\/$/, '')
 const KEY = process.env.SUPABASE_ANON_KEY ??
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? ''
 
 function req(path: string, body: unknown, bearer?: string) {
-  return fetch(`${URL}/auth/v1${path}`, {
+  return fetch(`${SUPA_URL}/auth/v1${path}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -91,7 +91,7 @@ export const supabaseProvider: AuthProvider = {
       token IS the bearer for the password write. */
   resetPassword: async (token, password): Promise<ResetResult> => {
     try {
-      const res = await fetch(`${URL}/auth/v1/user`, {
+      const res = await fetch(`${SUPA_URL}/auth/v1/user`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',

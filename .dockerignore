@@ -1,0 +1,67 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+env/
+ENV/
+.venv
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Git
+.git/
+.gitignore
+
+# Docker
+.dockerignore
+Dockerfile*
+
+# Documentation
+docs/
+*.md
+!README.md
+
+# Scripts (not needed in containers)
+scripts/
+
+# Tests (not needed in containers)
+!tests/test_config_loading.py
+tests/
+test_*.py
+*_test.py
+
+# CI/CD
+.github/
+.gitlab-ci.yml
+
+# Logs
+*.log
+logs/
+
+# Database (will be mounted as volume)
+*.db
+*.sqlite
+*.sqlite3
+
+
+# Node — never ship host node_modules or build output into images:
+# host binaries are the wrong platform (darwin→alpine) and stale
+# .next caches poison clean builds. npm ci installs fresh deps.
+**/node_modules/
+**/.next/
+**/.turbo/
+**/.env
+**/.env.*
+!.env.example
