@@ -183,6 +183,12 @@ rules → engineering charter → compliance rules.
 - Feedback: `/feedback` submits to `POST /api/v1/board/feedback`
   (authed, capped); triage on /admin — `feedback_items` status
   never deletes rows.
+- `test-suite` validator runs pytest via subprocess + JUnit XML —
+  every executed test is an entity (nodeid), so a fixed test
+  auto-resolves its finding on the next run. Skipped tests are
+  never entities (not evaluated). `--continue-on-collection-errors`
+  keeps one broken file from killing the sweep — it lands as a
+  `pytest_error` finding instead.
 
 ## Tier limits
 - Per-tier object caps live in `role_limits` (migration 256) — data,

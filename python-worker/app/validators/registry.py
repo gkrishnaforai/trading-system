@@ -281,3 +281,4 @@ from app.validators import financial_statements  # noqa: E402,F401
 from app.validators import quarterly_resolver    # noqa: E402,F401
 from app.validators import data_lineage          # noqa: E402,F401
 from app.validators import golden                # noqa: E402,F401
+from app.validators import test_suite            # noqa: E402,F401

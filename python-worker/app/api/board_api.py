@@ -781,6 +781,16 @@ async def _j_validate_all(params: Optional[dict] = None) -> dict:
     return await asyncio.to_thread(validators.run_all, params)
 
 
+async def _j_validate_test_suite(params: Optional[dict] = None
+                                 ) -> dict:
+    """Pytest suite → findings ledger. params.scope.pattern
+    becomes a -k filter (e.g. 'portfolio'); blank = full suite.
+    Fixed tests auto-resolve on the next run."""
+    from app import validators
+    return await asyncio.to_thread(
+        validators.run, "test-suite", params)
+
+
 async def _j_filing_narrative() -> dict:
     """C — 10-Q/10-K MD&A + Risk Factors → verbatim-grounded claims
     + evidence + metric links + lineage (EDGAR text only)."""
@@ -1545,6 +1555,8 @@ JOBS: dict[str, tuple[str, Callable]] = {
                                 _j_validate_company_health),
     "validate-all":  ("All validators sweep",
                       _j_validate_all),
+    "validate-test-suite": ("Pytest suite → findings ledger",
+                            _j_validate_test_suite),
     "filing-narrative": ("10-Q/K sections → grounded claims",
                          _j_filing_narrative),
     "sec-book-load": ("SEC history load — full EDGAR chain over book",
@@ -1640,6 +1652,7 @@ _JOB_TIMEOUT = {
     "queue-groom": 10 * 60, "momentum": 8 * 60, "flywheel": 50 * 60,
     "fwd-eps-repair": 15 * 60,
     "universe-fill": 10 * 60,
+    "validate-test-suite": 20 * 60,
     "sector-timing": 5 * 60,
     "fragility":    5 * 60,
     "macro-snapshot": 3 * 60, "fund-snapshots": 120 * 60,
