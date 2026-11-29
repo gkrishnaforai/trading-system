@@ -574,9 +574,9 @@ def email_digest() -> dict:
                     f"{', '.join(sorted({r['symbol'] for r in rows}))}",
                 lines)
     if res.get("ok"):
-        ids = ",".join(str(r["id"]) for r in rows)
-        db.execute_update(f"UPDATE trade_plan_events SET seen=true"
-                          f" WHERE id IN ({ids})")
+        ids = [r["id"] for r in rows]
+        db.execute_update("UPDATE trade_plan_events SET seen=true"
+                          " WHERE id = ANY(:ids)", {"ids": ids})
     return {"ok": res.get("ok"), "emailed": len(rows) if res.get("ok")
             else 0, "events": len(rows), "to": to,
             "error": res.get("error")}

@@ -78,6 +78,17 @@ rules → engineering charter → compliance rules.
   pages strip advisory chips for non-admin (`/calendar`, `/stock`
   patterns).
 
+## SQL & URL params
+- NEVER interpolate user input into SQL — bound params only
+  (`:name`/`%s` in worker, `$N` in go-api). For dynamic IN lists use
+  `= ANY(:list)`, not `IN ({joined})`. Only ever interpolate
+  code-owned identifiers (whitelisted column names), never values.
+- URLs are NOT a security boundary — `?sym=` tampering is expected.
+  Authorization gates live server-side (`_health_scope`, role maps
+  in middleware). Never put secrets/tokens/user-ids in query strings;
+  symbol names and filters are fine.
+- Redirect params must be allowlisted (`next.startsWith('/')`).
+
 ## External calls
 - LLM: always `from app.llm.client import llm_completion` — never raw `litellm.completion` (timeout + breaker live in the door).
 - Provider fetches: terminal failures call `fail(provider, endpoint, e)` (ledgers to fetch_failures + trips the breaker), never bare `br.failure()`.
