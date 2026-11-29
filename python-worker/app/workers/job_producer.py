@@ -8,9 +8,10 @@ never fail a user-facing write path such as adding a holding.
 
 import json
 import os
+import time
 import uuid
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Dict, Optional
 
 import redis
 
@@ -20,6 +21,17 @@ from app.observability.logging import get_logger
 logger = get_logger("job_producer")
 
 _JOB_TYPE_FAIR_VALUE_WARMUP = "fair_value_warmup"
+JOB_TYPE_SCHEDULED = "scheduled_job"
+
+_LOCK_PREFIX = "ts:joblock:"
+_STATE_KEY = "ts:jobstate"
+
+# value-checked release — only the lock owner may delete it, so a
+# stale worker can't drop a fresh claim on the same job name
+_RELEASE_LUA = (
+    "if redis.call('get', KEYS[1]) == ARGV[1] then "
+    "return redis.call('del', KEYS[1]) else return 0 end"
+)
 
 _client: Optional[redis.Redis] = None
 
@@ -70,3 +82,111 @@ def enqueue_fair_value_warmup(
     except Exception as e:
         logger.warning(f"fair-value warm-up enqueue failed for {symbol}: {e}")
         return None
+
+
+# ---- scheduled-job dispatch primitives -------------------------------------
+# The fire seam in board_api.dispatch_named_job uses these; the stream
+# worker releases the lock after execution. One lock per job name is
+# the distributed dedupe — in-memory flags don't work across replicas.
+
+def acquire_job_lock(name: str, ttl_s: int) -> Optional[str]:
+    """SET NX EX claim on ts:joblock:<name> → token, or None when a
+    run is already in flight (scheduled, manual, or another replica)."""
+    try:
+        token = uuid.uuid4().hex[:12]
+        ok = _get_client().set(
+            f"{_LOCK_PREFIX}{name}", token, nx=True, ex=max(ttl_s, 60))
+        return token if ok else None
+    except Exception as e:
+        logger.warning(f"job lock acquire failed for {name}: {e}")
+        return None  # Redis down → report busy; safer than double-run
+
+
+def job_locked(name: str) -> bool:
+    """Read-only probe — is a run of this job claimed anywhere?"""
+    try:
+        return bool(_get_client().exists(f"{_LOCK_PREFIX}{name}"))
+    except Exception:
+        return False
+
+
+def release_job_lock(name: str, token: str) -> None:
+    try:
+        _get_client().eval(_RELEASE_LUA, 1, f"{_LOCK_PREFIX}{name}",
+                           token)
+    except Exception as e:
+        logger.warning(f"job lock release failed for {name}: {e}")
+
+
+def stream_consumers() -> int:
+    """Live consumers in the job group — >0 means stream workers are
+    attached and enqueued jobs will execute there. Cached briefly;
+    the scheduler checks once per due job per tick."""
+    global _consumers_cache
+    now = time.time()
+    cached = _consumers_cache
+    if cached and now - cached[0] < 20:
+        return cached[1]
+    n = 0
+    try:
+        for g in _get_client().xinfo_groups(
+                os.getenv("JOB_STREAM_KEY", "ts:jobs")):
+            if g.get("name") == os.getenv(
+                    "JOB_STREAM_GROUP", "python-workers"):
+                n = int(g.get("consumers") or 0)
+                break
+    except Exception as e:
+        logger.debug(f"stream consumer count failed: {e}")
+    _consumers_cache = (now, n)
+    return n
+
+
+def enqueue_scheduled_job(name: str, claim: str) -> Optional[str]:
+    """Enqueue a named JOBS-registry job for stream-worker execution.
+    `claim` is the lock token the worker releases when done."""
+    try:
+        return _xadd(
+            JOB_TYPE_SCHEDULED,
+            {"name": name, "claim": claim,
+             "run_id": str(uuid.uuid4())},
+        )
+    except Exception as e:
+        logger.warning(f"scheduled-job enqueue failed for {name}: {e}")
+        return None
+
+
+def mark_jobstate(job: str, state: dict) -> None:
+    """Cluster-visible running state — _mark dual-writes here so the
+    status endpoint reflects stream-executed jobs, not just the local
+    process's _jobs. Best-effort: Redis loss must not fail a job."""
+    try:
+        _get_client().hset(_STATE_KEY, job, json.dumps(
+            state, default=str))
+    except Exception as e:
+        logger.debug(f"jobstate write failed for {job}: {e}")
+
+
+def clear_jobstate(job: str) -> None:
+    try:
+        _get_client().hdel(_STATE_KEY, job)
+    except Exception as e:
+        logger.debug(f"jobstate clear failed for {job}: {e}")
+
+
+def jobstate_snapshot() -> Dict[str, dict]:
+    """All live job states keyed by name — merged over _jobs by the
+    status endpoint."""
+    try:
+        raw = _get_client().hgetall(_STATE_KEY) or {}
+        out = {}
+        for k, v in raw.items():
+            try:
+                out[k] = json.loads(v)
+            except Exception:
+                out[k] = {"status": v}
+        return out
+    except Exception:
+        return {}
+
+
+_consumers_cache: Optional[tuple] = None

@@ -44,6 +44,12 @@ def _mark(job: str, run_id: str = "", **kw):
     if kw.get("running"):
         _jobs[job] = {"at": at, "started_at": at,
                       "run_id": run_id or None, **kw}
+        try:
+            from app.workers import job_producer as _jp
+            _jp.mark_jobstate(job, {"running": True, "run_id": run_id or None,
+                                    "started_at": at})
+        except Exception:
+            pass
         return
     started = (_jobs.get(job) or {}).get("started_at")
     rid = run_id or (_jobs.get(job) or {}).get("run_id") or None
@@ -56,6 +62,14 @@ def _mark(job: str, run_id: str = "", **kw):
         except Exception:
             pass
     _jobs[job] = {"at": at, "run_id": rid, **kw}
+    # cluster-visible state — stream-executed jobs run in a different
+    # process, so running state also lives in ts:jobstate; the status
+    # endpoint merges it over _jobs
+    try:
+        from app.workers import job_producer as _jp
+        _jp.clear_jobstate(job)
+    except Exception:
+        pass
     # durable ledger — last-run staleness must survive worker restarts
     try:
         from app.database import db
@@ -1693,6 +1707,35 @@ async def _run_all():
     _mark("all", running=False, finished=True)
 
 
+async def dispatch_named_job(name: str) -> str:
+    """The single fire seam for a named JOBS job.
+
+    Acquires the distributed lock (ts:joblock:<name> — dedupes
+    scheduler ticks, manual kicks, and replica races), then executes
+    on the stream when workers are attached, else in-process so a
+    worker-less deployment still runs. Returns 'queued' | 'started' |
+    'already_running'.
+
+    Deliberately NOT routed here: _run_all and recompute-sheet —
+    sequential chains whose stages read each other's just-written
+    output; scattering across workers would break the data deps."""
+    from app.workers import job_producer as jp
+    ttl = _JOB_TIMEOUT.get(name, 10 * 60) + 120
+    token = await asyncio.to_thread(jp.acquire_job_lock, name, ttl)
+    if token is None:
+        return "already_running"
+    consumers = await asyncio.to_thread(jp.stream_consumers)
+    if consumers > 0 and await asyncio.to_thread(
+            jp.enqueue_scheduled_job, name, token):
+        jp.mark_jobstate(name, {"status": "queued", "claim": token})
+        return "queued"
+    try:
+        await _run_job(name)
+    finally:
+        await asyncio.to_thread(jp.release_job_lock, name, token)
+    return "started"
+
+
 # The Daily Sheet's real dependency chain — each job reads the
 # persisted output of the one before it (bars → technicals → flywheel
 # → channels → hedge journal → conviction → sheet).
@@ -2858,8 +2901,8 @@ async def refresh(job: str):
                                f"one of {sorted(JOBS)} or 'all'")
     if _jobs.get(job, {}).get("running"):
         return {"status": "already_running", "job": job}
-    asyncio.create_task(_run_job(job))
-    return {"status": "started", "job": job}
+    status = await dispatch_named_job(job)
+    return {"status": status, "job": job}
 
 
 @router.get("/pilot")
@@ -3937,6 +3980,17 @@ async def refresh_status():
     """Last-run state per job — in-memory first, then the durable
     job_runs ledger so staleness survives worker restarts."""
     jobs = dict(_jobs)
+    # cluster-visible state — stream-executed jobs live in other
+    # processes; their running/queued state rides the ts:jobstate hash
+    try:
+        from app.workers import job_producer as _jp
+        for name, st in (await asyncio.to_thread(
+                _jp.jobstate_snapshot)).items():
+            merged = dict(jobs.get(name) or {})
+            merged.update(st)
+            jobs[name] = merged
+    except Exception:
+        pass
     missing = [k for k in (*JOBS, "all")
                if not jobs.get(k, {}).get("at")]
     if missing:

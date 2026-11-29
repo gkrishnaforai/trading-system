@@ -114,6 +114,20 @@ rules → engineering charter → compliance rules.
   postgres_backups volume, BACKUP_CRON/BACKUP_KEEP_DAYS knobs).
   On-box only — host-loss recovery needs an off-box copy.
 
+## Architecture lanes (ARCHITECTURE.md is canonical)
+- go-api owns UI data reads; python-worker owns compute/ML/analysis.
+  NEW read endpoints → go-api; NEW compute → Python.
+- Jobs enter `ts:jobs` ONLY via `app/workers/job_producer.py` (the
+  single stream seam — Go mirrors the same field contract). Never
+  XADD elsewhere.
+- Scheduled jobs fire through `dispatch_named_job` — the single seam
+  that locks (`ts:joblock:*`), routes stream-vs-local, and releases.
+  `_run_all`/`recompute-sheet` stay in-process: sequential chains
+  with intra-run data deps.
+- `_mark` is the single job-state seam (in-memory + `ts:jobstate`
+  hash + `job_runs` ledger). Status readers merge `ts:jobstate` so
+  running state is correct regardless of executor.
+
 ## External calls
 - LLM: always `from app.llm.client import llm_completion` — never raw `litellm.completion` (timeout + breaker live in the door).
 - Provider fetches: terminal failures call `fail(provider, endpoint, e)` (ledgers to fetch_failures + trips the breaker), never bare `br.failure()`.

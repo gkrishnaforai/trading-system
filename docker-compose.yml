@@ -329,8 +329,9 @@ services:
       # loopback healthchecks. Bind all interfaces instead.
       - HOSTNAME=0.0.0.0
       - WORKER_URL=${WORKER_URL:-http://python-worker:8001}
-      - NEXT_PUBLIC_API_URL=${GO_API_URL:-http://go-api:8000}
-      - NEXT_PUBLIC_GRPC_URL=${GRPC_URL:-http://go-api:50051}
+      # server-side reads to the compiled read tier — never a
+      # NEXT_PUBLIC_ var (browsers can't resolve docker hostnames)
+      - GO_API_URL=${GO_API_URL:-http://go-api:8000}
       - SUPABASE_URL=${SUPABASE_URL:-}
       - NEXT_PUBLIC_SUPABASE_URL=${SUPABASE_URL:-}
       - NEXT_PUBLIC_SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:-}

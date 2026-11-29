@@ -70,3 +70,44 @@ export async function systemHealth(): Promise<SystemHealth | null> {
   return getRaw<SystemHealth>(
     '/api/v1/board/system-health', { fresh: true })
 }
+
+// ---- go-api reads (the compiled read tier) --------------------------------
+// Server-side fetch to the docker-internal service — the reference
+// pattern for new go-api-backed surfaces.
+
+const GO_BASE =
+  process.env.GO_API_URL ?? 'http://localhost:8000'
+
+export type QueueConsumer = {
+  name: string
+  pending: number
+  idle_ms: number
+  inactive: number
+}
+
+export type JobQueueStatus = {
+  enabled?: boolean
+  message?: string
+  stream?: {
+    exists?: boolean
+    length?: number
+    groups?: number
+    groups_info?: {
+      name: string; consumers: number; pending: number
+      lag?: number; last_delivered_id?: string
+    }[]
+    consumers_by_group?: Record<string, QueueConsumer[]>
+    error?: string
+  } | null
+  dlq?: { exists?: boolean; length?: number } | null
+  server_ts?: string
+}
+
+export async function jobQueueStatus(): Promise<JobQueueStatus | null> {
+  try {
+    const r = await fetch(`${GO_BASE}/api/v1/admin/job-queue/status`,
+      { cache: 'no-store' })
+    if (!r.ok) return null
+    return (await r.json()) as JobQueueStatus
+  } catch { return null }
+}

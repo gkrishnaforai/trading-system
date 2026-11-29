@@ -834,11 +834,78 @@ class RedisStreamWorker:
             self.dlq_maxlen,
         )
 
+    def _run_scheduled_job(self, msg_id: str, fields: Dict[str, Any],
+                           raw_payload: str):
+        """A named JOBS-registry job (job_type=scheduled_job).
+
+        Dedupe mirrors the typed payloads: the producer's name lock
+        (ts:joblock:<name>, released here via the `claim` token) gates
+        fire-side; the job_id lock/done keys gate consumer-side so a
+        reclaimed message can't double-run while a peer executes."""
+        try:
+            payload = json.loads(raw_payload)
+        except Exception:
+            payload = {}
+        name = str(payload.get("name") or "")
+        claim = str(payload.get("claim") or "")
+        job_id = str(fields.get("job_id") or "")
+        try:
+            if job_id and self._is_job_done(job_id):
+                return
+            if job_id and not self._try_acquire_job_lock(job_id):
+                # peer consumer holds it — ack + re-enqueue, same as
+                # the main path's lock_not_acquired deferral
+                self._xadd_trim(
+                    self.stream_key,
+                    {**fields,
+                     "deferred_reason": "lock_not_acquired",
+                     "deferred_from_msg_id": msg_id},
+                    self.stream_maxlen)
+                return
+            if name:
+                import asyncio
+                from app.api.board_api import _run_job
+                asyncio.run(_run_job(name))
+            if job_id:
+                self._mark_job_done(job_id)
+                self._release_job_lock(job_id)
+        except Exception as e:
+            logger.error(f"scheduled job {name} failed: {e}")
+            if job_id:
+                self._release_job_lock(job_id)
+            try:
+                self._xadd_trim(
+                    self.dlq_stream_key,
+                    {
+                        "job_id": job_id,
+                        "source_msg_id": msg_id,
+                        "job_type": "scheduled_job",
+                        "payload": raw_payload,
+                        "error": str(e)[:500],
+                        "failed_at": time.strftime(
+                            "%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                    },
+                    self.dlq_maxlen)
+            except Exception:
+                pass
+        finally:
+            if name and claim:
+                try:
+                    from app.workers.job_producer import release_job_lock
+                    release_job_lock(name, claim)
+                except Exception:
+                    pass
+            self.r.xack(self.stream_key, self.group, msg_id)
+
     def _process_message(self, msg_id: str, fields: Dict[str, Any], reclaimed: bool = False):
         job_type = fields.get("job_type")
         raw_payload = fields.get("payload")
-        if job_type not in {"portfolio_data_load", "portfolio_analysis", "portfolio_rebalance", "trading_decision_v3", "fair_value_warmup"} or not raw_payload:
+        if job_type not in {"portfolio_data_load", "portfolio_analysis", "portfolio_rebalance", "trading_decision_v3", "fair_value_warmup", "scheduled_job"} or not raw_payload:
             self.r.xack(self.stream_key, self.group, msg_id)
+            return
+
+        if job_type == "scheduled_job":
+            self._run_scheduled_job(msg_id, fields, raw_payload)
             return
 
         is_analysis = job_type == "portfolio_analysis"

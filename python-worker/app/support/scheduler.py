@@ -116,7 +116,8 @@ async def tick(now: datetime | None = None) -> dict[str, Any]:
     'queued' and the catch-up leg refires them on a later tick."""
     import asyncio
     from app.database import db
-    from app.api.board_api import JOBS, _jobs, _run_job, _run_all
+    from app.api.board_api import (
+        JOBS, _jobs, _run_all, dispatch_named_job)
 
     now = (now or datetime.now(timezone.utc))
     if now.tzinfo is None:
@@ -153,6 +154,15 @@ async def tick(now: datetime | None = None) -> dict[str, Any]:
         if state.get("running"):
             skipped.append(f"{name} running")
             continue
+        # distributed dedupe — a stream worker may be executing this
+        # name in another process; the lock is the cross-process truth
+        try:
+            from app.workers import job_producer as jp
+            if await asyncio.to_thread(jp.job_locked, name):
+                skipped.append(f"{name} running (worker)")
+                continue
+        except Exception:
+            pass
         # cooldown
         if last and (now - last.replace(tzinfo=timezone.utc)
                      ).total_seconds() < (r["cooldown_min"] or 15) * 60:
@@ -184,8 +194,12 @@ async def tick(now: datetime | None = None) -> dict[str, Any]:
         if in_flight >= _MAX_CONCURRENT:
             skipped.append(f"{name} queued (busy)")
             continue
+        # 'box' = sequential chain — intra-run data deps keep it
+        # in-process (see dispatch_named_job). Named jobs go through
+        # the fire seam: stream when workers are attached, else local.
         asyncio.create_task(
-            _run_all() if r["kind"] == "box" else _run_job(name))
+            _run_all() if r["kind"] == "box"
+            else dispatch_named_job(name))
         in_flight += 1
         tag = "(catchup)" if due_catchup else ""
         tag += f" [stale-deps:{','.join(stale_deps)}]" if stale_deps else ""

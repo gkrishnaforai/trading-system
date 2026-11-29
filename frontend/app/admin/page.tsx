@@ -1,6 +1,6 @@
 import { requireAdmin } from '@/lib/auth'
 import { jobCatalog, jobRuns, systemHealth, auditLog,
-         type JobRow } from '@/lib/admin'
+         jobQueueStatus, type JobRow } from '@/lib/admin'
 import { JobActions, RunAll, RecoveryActions } from '@/components/admin-jobs'
 import AdminFv from '@/components/admin-fv'
 
@@ -108,8 +108,9 @@ function JobRowView({ j }: { j: JobRow }) {
 export default async function AdminPage() {
   await requireAdmin()
 
-  const [jobs, runs, health, audit] = await Promise.all([
+  const [jobs, runs, health, audit, queue] = await Promise.all([
     jobCatalog(), jobRuns(20), systemHealth(), auditLog(40),
+    jobQueueStatus(),
   ])
 
   const errors = jobs.filter((j) => j.last_error).length
@@ -180,6 +181,68 @@ export default async function AdminPage() {
             <RecoveryActions pending={queued} />
           </span>
         </div>
+      </section>
+
+      {/* stream workers — the ts:jobs consumer group: how many
+          executors are attached, what they're holding, and whether
+          the backlog is draining. Reads via go-api's job-queue
+          status (the compiled read tier). */}
+      <section className="mb-6 rounded-xl border border-hairline bg-card px-5 py-4">
+        <div className="flex items-baseline justify-between">
+          <span className="text-[11px] uppercase tracking-[0.2em] text-faint">
+            Workers
+          </span>
+          <span className="font-mono text-[11px] text-faint">
+            ts:jobs · python-workers
+          </span>
+        </div>
+        {(() => {
+          const g = queue?.stream?.groups_info?.[0]
+          const consumers =
+            Object.values(queue?.stream?.consumers_by_group ?? {})
+              .flat()
+          const dlqLen = queue?.dlq?.length ?? 0
+          if (!queue || queue.enabled === false || !queue.stream?.exists)
+            return (
+              <p className="pt-3 text-[13px] text-muted">
+                {queue?.enabled === false
+                  ? 'Job stream not enabled — jobs run in-process.'
+                  : 'Stream metrics unavailable — workers may not be attached (compose profile "workers").'}
+              </p>
+            )
+          return (
+            <div className="pt-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[13px]">
+              <span className={
+                (g?.consumers ?? 0) > 0 ? 'text-aggressive' : 'text-caution'}>
+                {g?.consumers ?? 0} consumer{(g?.consumers ?? 0) === 1 ? '' : 's'}
+              </span>
+              <span className="text-muted">
+                stream {queue.stream.length ?? 0} entries
+              </span>
+              <span className={
+                (g?.lag ?? 0) > 0 ? 'text-caution' : 'text-muted'}>
+                lag {g?.lag ?? 0}
+              </span>
+              <span className={
+                (g?.pending ?? 0) > 0 ? 'text-caution' : 'text-muted'}>
+                {g?.pending ?? 0} in-flight
+              </span>
+              <span className={
+                dlqLen > 0 ? 'text-defensive' : 'text-muted'}>
+                dlq {dlqLen}
+              </span>
+              {consumers.length > 0 && (
+                <span className="w-full pt-1 font-mono text-[11px] text-faint">
+                  {consumers.map((c) => (
+                    <span key={c.name} className="mr-4 inline-block">
+                      {c.name} · {c.pending} pend · idle {Math.round(c.idle_ms / 1000)}s
+                    </span>
+                  ))}
+                </span>
+              )}
+            </div>
+          )
+        })()}
       </section>
 
       {/* job catalog — schedule + run controls */}
