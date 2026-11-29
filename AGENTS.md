@@ -211,9 +211,12 @@ rules → engineering charter → compliance rules.
   number not present verbatim in the packet.
 - LLM calls go through `app.llm.client.llm_completion` — the
   global LLM door rule applies here too.
-- Flag: `AI_QUARTER_BRIEF` env + `ai-quarter-brief` JOBS entry
-  (not yet built). Coverage `no_dossier` → skip, never summarize
-  air.
+- Flag: `AI_QUARTER_BRIEF` env gates the LLM leg of the
+  `ai-quarter-brief` JOBS entry — off returns `flag_off` honestly.
+  Coverage `no_dossier` → skip, never summarize air. Unchanged
+  `packet_hash` → skip unless `params.force`. Every regeneration
+  appends a new `quarter_briefs` version; `dropped_claims` is the
+  postcheck ledger.
 - `test-suite` validator runs pytest via subprocess + JUnit XML —
   every executed test is an entity (nodeid), so a fixed test
   auto-resolves its finding on the next run. Skipped tests are

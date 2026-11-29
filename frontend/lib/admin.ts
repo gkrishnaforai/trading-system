@@ -106,6 +106,40 @@ export async function feedbackItems(status?: string): Promise<FeedbackItem[]> {
   return j?.items ?? []
 }
 
+// -- AI quarterly briefs -----------------------------------------------------
+
+export type QuarterBrief = {
+  symbol?: string
+  period_end?: string
+  version?: number
+  brief?: {
+    headline?: string
+    summary?: string
+    reported?: { metric?: string; value?: unknown;
+                 evidence?: string }[]
+    guidance?: { claim?: string; direction?: string;
+                 evidence?: string }[]
+    sentiment?: { label?: string; signals?: string[] }
+    dividend?: { per_share?: number | null;
+                 change?: string | null;
+                 coverage?: number | null }
+    gaps?: string[]
+  }
+  model?: string
+  status?: string
+  dropped_claims?: unknown[] | null
+  created_at?: string
+}
+
+export async function quarterBriefs(symbols?: string,
+                                    limit = 50): Promise<QuarterBrief[]> {
+  const j = await getRaw<{ briefs?: QuarterBrief[] }>(
+    `/admin/quarter-briefs?limit=${limit}` +
+      (symbols ? `&symbols=${encodeURIComponent(symbols)}` : ''),
+    { fresh: true })
+  return j?.briefs ?? []
+}
+
 export async function jobCatalog(): Promise<JobRow[]> {
   const j = await getRaw<{ jobs?: JobRow[] }>(
     '/api/v1/board/jobs/catalog', { fresh: true })

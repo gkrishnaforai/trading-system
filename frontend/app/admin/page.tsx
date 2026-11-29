@@ -1,11 +1,13 @@
 import { requireAdmin } from '@/lib/auth'
 import { jobCatalog, jobRuns, systemHealth, auditLog,
          jobQueueStatus, validationValidators, validationRuns,
-         openFindings, feedbackItems, type JobRow } from '@/lib/admin'
+         openFindings, feedbackItems, quarterBriefs,
+         type JobRow } from '@/lib/admin'
 import { JobActions, RunAll, RecoveryActions } from '@/components/admin-jobs'
 import { ValidationRuns, FindingRow, outcomeTone }
   from '@/components/validation-console'
 import { FeedbackRow } from '@/components/feedback-inbox'
+import { AiBrief } from '@/components/ai-brief'
 import AdminFv from '@/components/admin-fv'
 
 export const dynamic = 'force-dynamic'
@@ -113,10 +115,10 @@ export default async function AdminPage() {
   await requireAdmin()
 
   const [jobs, runs, health, audit, queue, validators, vruns,
-         findings, feedback] = await Promise.all([
+         findings, feedback, briefs] = await Promise.all([
     jobCatalog(), jobRuns(20), systemHealth(), auditLog(40),
     jobQueueStatus(), validationValidators(), validationRuns(20),
-    openFindings(100), feedbackItems('new'),
+    openFindings(100), feedbackItems('new'), quarterBriefs(),
   ])
 
   const criticalOpen =
@@ -394,6 +396,20 @@ export default async function AdminPage() {
             </div>
           ))}
         </div>
+      </section>
+
+      {/* AI quarterly brief — grounded packet → LLM → postcheck.
+          flag-gated (AI_QUARTER_BRIEF); results ledger below. */}
+      <section className="mt-6 rounded-xl border border-hairline bg-card px-5 py-4">
+        <div className="flex items-baseline justify-between">
+          <span className="text-[11px] uppercase tracking-[0.2em] text-faint">
+            AI quarterly brief
+          </span>
+          <span className="font-mono text-[11px] text-faint">
+            {briefs.length} briefs · grounded by packet
+          </span>
+        </div>
+        <AiBrief briefs={briefs} />
       </section>
 
       {/* feedback inbox — user-submitted bugs/feedback/features from

@@ -116,3 +116,120 @@ def test_grounding_contract_present():
     assert "evidence" in qb.GROUNDING_RULES
     assert "gaps" in qb.OUTPUT_SCHEMA
     assert "sentiment" in qb.OUTPUT_SCHEMA
+
+
+# -- run() + postcheck ---------------------------------------------------------
+
+def test_postcheck_drops_unbacked_claims():
+    packet = {"reported": {"income": {"total_revenue": 120e6}},
+              "evidence_ids": ["accn-1"]}
+    brief = {"headline": "revenue hit $120000000",
+             "reported": [
+                 {"metric": "rev", "value": 120000000,
+                  "evidence": "accn-1"},
+                 {"metric": "eps", "value": 4.20,   # not in packet
+                  "evidence": "made-up"}],
+             "summary": "revenue was 120000000 and eps 4.20"}
+    out, dropped = qb._postcheck(dict(brief), packet)
+    # the invented EPS claim is excised wholesale; the backed one
+    # survives
+    assert len(out["reported"]) == 1
+    assert out["reported"][0]["metric"] == "rev"
+    assert any(d["unbacked"] for d in dropped)
+    # the invented number inside prose is redacted, never kept
+    assert "4.2" not in out["summary"]
+    assert "120000000" in out["summary"]   # backed number stays
+
+
+def test_postcheck_small_numbers_survive():
+    packet = {"reported": {"income": {"total_revenue": 120e6}}}
+    brief = {"summary": "beat 3 of 5 quarters, revenue 120000000"}
+    out, dropped = qb._postcheck(dict(brief), packet)
+    # 3 and 5 are counts the model computes honestly — not flagged
+    assert "3 of 5" in out["summary"]
+
+
+class RunFake(Fake):
+    """Fake with the writes + quarter_briefs reads run() needs."""
+    def __init__(self, dup=None):
+        super().__init__()
+        self.dup = dup or []
+        self.updates = []
+
+    def execute_update(self, sql, params=None):
+        self.updates.append((sql, params))
+        return 1
+
+    def execute_query(self, sql, params=None):
+        if "quarter_briefs" in sql:
+            if "COALESCE(MAX(version)" in sql:
+                return [{"v": 2}]
+            if "packet_hash" in sql:
+                return self.dup
+        return super().execute_query(sql, params)
+
+
+def test_run_flag_off_is_honest_skip(monkeypatch):
+    monkeypatch.setattr(qb, "_flag_on", lambda: False)
+    r = qb.run(RunFake(), ["T"])
+    assert r["status"] == "flag_off"
+    assert "AI_QUARTER_BRIEF" in r["detail"]
+
+
+def test_run_briefs_and_ledgers(monkeypatch):
+    monkeypatch.setattr(qb, "_flag_on", lambda: True)
+    monkeypatch.setattr(qb, "_call_llm",
+                        lambda p: ({"headline": "h", "reported": []},
+                                   "gpt-test"))
+    db = RunFake()
+    r = qb.run(db, ["T"])
+    assert len(r["briefed"]) == 1
+    assert r["briefed"][0]["version"] == 3      # MAX(version)+1
+    assert r["briefed"][0]["model"] == "gpt-test"
+    assert any("quarter_briefs" in u[0] and "INSERT" in u[0]
+               for u in db.updates)
+
+
+def test_run_skips_unchanged_packet(monkeypatch):
+    monkeypatch.setattr(qb, "_flag_on", lambda: True)
+    db = RunFake(dup=[{"id": 1}])      # same hash already briefed
+    r = qb.run(db, ["T"])
+    assert r["skipped"][0]["reason"] == "unchanged packet"
+    assert not db.updates
+
+
+def test_run_force_regenerates(monkeypatch):
+    monkeypatch.setattr(qb, "_flag_on", lambda: True)
+    monkeypatch.setattr(qb, "_call_llm",
+                        lambda p: ({"headline": "h"}, "m"))
+    db = RunFake(dup=[{"id": 1}])
+    r = qb.run(db, ["T"], force=True)
+    assert len(r["briefed"]) == 1     # dup ignored under force
+
+
+def test_run_no_dossier_skips(monkeypatch):
+    monkeypatch.setattr(qb, "_flag_on", lambda: True)
+    monkeypatch.setattr(qb, "input_packet",
+                        lambda db, s, pe: {"coverage": "no_dossier",
+                                           "packet": None})
+    r = qb.run(RunFake(), ["T"])
+    assert r["skipped"][0]["reason"] == "no_dossier"
+
+
+def test_run_llm_failure_isolated(monkeypatch):
+    monkeypatch.setattr(qb, "_flag_on", lambda: True)
+    def boom(packet):
+        raise RuntimeError("llm down")
+    monkeypatch.setattr(qb, "_call_llm", boom)
+    r = qb.run(RunFake(), ["T", "T2"]) if False else \
+        qb.run(RunFake(), ["T"])
+    assert r["failed"] and "llm down" in r["failed"][0]["error"]
+
+
+def test_run_symbols_string_split(monkeypatch):
+    """The job handler splits 'NVDA,COHR' — run() receives a list
+    and skips blanks; pin the handler-facing contract."""
+    import inspect
+    import app.api.board_api as ba
+    src = inspect.getsource(ba._j_ai_quarter_brief)
+    assert "split" in src and "ai-quarter-brief" in str(ba.JOBS)

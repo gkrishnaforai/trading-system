@@ -791,6 +791,24 @@ async def _j_validate_test_suite(params: Optional[dict] = None
         validators.run, "test-suite", params)
 
 
+async def _j_ai_quarter_brief(params: Optional[dict] = None) -> dict:
+    """AI quarterly brief — packet → llm_completion → postcheck →
+    versioned quarter_briefs row. params.symbols: 'NVDA,COHR' or a
+    list; params.period_end optional; params.force regenerates even
+    when the packet hash is unchanged. Flag-gated on
+    AI_QUARTER_BRIEF — returns flag_off honestly, never silent."""
+    from app.database import db
+    from app.signals import quarterly_brief
+    p = params or {}
+    syms = p.get("symbols") or []
+    if isinstance(syms, str):
+        syms = [x.strip() for x in syms.split(",") if x.strip()]
+    pe = p.get("period_end")
+    pe = (date.fromisoformat(str(pe)[:10]) if pe else None)
+    return await asyncio.to_thread(
+        quarterly_brief.run, db, syms, pe, bool(p.get("force")))
+
+
 async def _j_filing_narrative() -> dict:
     """C — 10-Q/10-K MD&A + Risk Factors → verbatim-grounded claims
     + evidence + metric links + lineage (EDGAR text only)."""
@@ -1557,6 +1575,9 @@ JOBS: dict[str, tuple[str, Callable]] = {
                       _j_validate_all),
     "validate-test-suite": ("Pytest suite → findings ledger",
                             _j_validate_test_suite),
+    "ai-quarter-brief": ("AI quarterly summary — grounded packet"
+                         " → LLM → postcheck",
+                         _j_ai_quarter_brief),
     "filing-narrative": ("10-Q/K sections → grounded claims",
                          _j_filing_narrative),
     "sec-book-load": ("SEC history load — full EDGAR chain over book",
@@ -1653,6 +1674,7 @@ _JOB_TIMEOUT = {
     "fwd-eps-repair": 15 * 60,
     "universe-fill": 10 * 60,
     "validate-test-suite": 20 * 60,
+    "ai-quarter-brief": 25 * 60,
     "sector-timing": 5 * 60,
     "fragility":    5 * 60,
     "macro-snapshot": 3 * 60, "fund-snapshots": 120 * 60,
@@ -5752,6 +5774,16 @@ async def company_health_symbol(sym: SymPath, quarters: int = 8,
     dividends = await asyncio.to_thread(
         _dividend_card, db, s, growth["eps"]["quarters"])
     guidance = await asyncio.to_thread(_guidance_card, db, s)
+    brief = None
+    if quarters_j:
+        brief = await asyncio.to_thread(
+            _q,
+            "SELECT period_end, version, brief, model, status,"
+            " created_at FROM quarter_briefs"
+            " WHERE symbol=%s AND period_end=%s"
+            " ORDER BY version DESC LIMIT 1",
+            [s, quarters_j[0]["period_end"]])
+    brief = brief[0] if brief else None
     return {
         "symbol": s, "entity": ent[0] if ent else None,
         "health": quarters_j,
@@ -5759,5 +5791,5 @@ async def company_health_symbol(sym: SymPath, quarters: int = 8,
                        "cash_flow": cashflow, "ratios": ratios},
         "filings": filings,
         "growth": growth, "dividends": dividends,
-        "guidance": guidance,
+        "guidance": guidance, "brief": brief,
         "source": "SEC EDGAR (companyfacts + filing index)"}

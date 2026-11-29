@@ -31,6 +31,7 @@ LLM without this packet; do not hand-edit packet fields post-hoc.
 """
 from __future__ import annotations
 
+import json
 import logging
 from datetime import date, timedelta
 from typing import Any, Optional
@@ -261,3 +262,213 @@ def input_packet(db, symbol: str,
                       "output_schema": OUTPUT_SCHEMA},
         "sources": ["sec_edgar"],
     })
+
+
+# ------------------------------------------------------------------
+# the flag path — packet → llm_completion → postcheck → ledger
+# ------------------------------------------------------------------
+
+def _numbers(v, path=""):
+    """Walk output JSON → [(path, number)] — the postcheck's claim
+    ledger. Strings that carry numbers (e.g. '+5%') yield their
+    tokens so a prose claim is checked the same as a field."""
+    import re
+    out = []
+    if isinstance(v, bool):
+        return out
+    if isinstance(v, (int, float)):
+        out.append((path, v))
+    elif isinstance(v, str):
+        for m in re.finditer(r"[-+]?\$?\d[\d,]*\.?\d*", v):
+            try:
+                out.append((path,
+                            float(m.group(0)
+                                      .replace("$", "")
+                                      .replace(",", ""))))
+            except ValueError:
+                pass
+    elif isinstance(v, dict):
+        for k, x in v.items():
+            out += _numbers(x, f"{path}.{k}")
+    elif isinstance(v, list):
+        for i, x in enumerate(v):
+            out += _numbers(x, f"{path}[{i}]")
+    return out
+
+
+def _packet_numbers(packet: dict) -> set:
+    return {round(v, 4) for _, v in _numbers(packet)
+            if isinstance(v, (int, float)) and not isinstance(v, bool)}
+
+
+def _checkable(n: float) -> bool:
+    """Is this number a financial claim (check it) or an honest
+    count/index (skip it)? Whole numbers under 10 are '3 of 5'
+    style counts; decimals like 4.20 or magnitudes >= 10 are
+    figures that must trace to the packet."""
+    return abs(n) >= 10 or n != int(n)
+
+
+def _unbacked(v, known: set) -> list:
+    """Numbers inside v that don't exist in the packet."""
+    return [(p, n) for p, n in _numbers(v)
+            if _checkable(n) and round(n, 4) not in known]
+
+
+def _postcheck(brief: dict, packet: dict) -> tuple:
+    """Every numeric claim in the output must exist verbatim in the
+    packet — the anti-hallucination backcheck the contract requires.
+
+    Two enforcement shapes, both non-fabricating:
+      - structured claims (reported[]/guidance[] items) whose
+        numbers are unbacked get moved wholesale to dropped_claims
+      - unbacked numeric tokens inside prose (headline/summary/
+        sentiment strings) are redacted to '—' — excision, never
+        a "fix" into something plausible"""
+    known = _packet_numbers(packet)
+    dropped = []
+
+    for key in ("reported", "guidance"):
+        items = brief.get(key)
+        if not isinstance(items, list):
+            continue
+        keep = []
+        for item in items:
+            bad = _unbacked(item, known)
+            if bad:
+                dropped.append({"section": key, "claim": item,
+                                "unbacked": bad})
+            else:
+                keep.append(item)
+        brief[key] = keep
+
+    def _redact(v):
+        """Redact unbacked numeric tokens inside prose strings."""
+        if isinstance(v, str):
+            import re
+            def _sub(m):
+                tok = m.group(0)
+                try:
+                    n = float(tok.replace("$", "")
+                                 .replace(",", ""))
+                except ValueError:
+                    return tok
+                if _checkable(n) and round(n, 4) not in known:
+                    dropped.append({"section": "prose",
+                                    "token": tok,
+                                    "context": v[:120]})
+                    return "—"
+                return tok
+            return re.sub(r"[-+]?\$?\d[\d,]*\.?\d*", _sub, v)
+        if isinstance(v, dict):
+            return {k: _redact(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [_redact(x) for x in v]
+        return v
+
+    for key in ("headline", "summary", "sentiment", "dividend",
+                "gaps"):
+        if key in brief:
+            brief[key] = _redact(brief[key])
+    return brief, dropped
+
+
+def _flag_on() -> bool:
+    import os
+    return os.getenv("AI_QUARTER_BRIEF", "").strip().lower() in (
+        "1", "true", "yes", "on")
+
+
+def _prompt(packet: dict) -> list:
+    return [
+        {"role": "system", "content":
+         "You write a quarterly results brief for a stock-health "
+         "page, STRICT JSON only. " + GROUNDING_RULES +
+         " Output schema: " + json.dumps(OUTPUT_SCHEMA)},
+        {"role": "user", "content":
+         "Grounded input packet (your entire universe — nothing "
+         "outside this exists):\n" + json.dumps(packet)}]
+
+
+def _call_llm(packet: dict) -> tuple:
+    from app.config import settings
+    model = getattr(settings, "litellm_model", None) or "gpt-4o-mini"
+    resp = llm_completion(
+        model=model, temperature=0.1, max_tokens=2200,
+        response_format={"type": "json_object"},
+        messages=_prompt(packet))
+    raw = json.loads(resp.choices[0].message.content)
+    return raw, model
+
+
+def _packet_hash(packet: dict) -> str:
+    import hashlib
+    return hashlib.sha1(
+        json.dumps(packet, sort_keys=True).encode()).hexdigest()[:40]
+
+
+def _next_version(db, s: str, pe) -> int:
+    rows = db.execute_query(
+        "SELECT COALESCE(MAX(version), 0) v FROM quarter_briefs"
+        " WHERE symbol=%s AND period_end=%s", [s, pe])
+    return int(rows[0]["v"]) + 1 if rows else 1
+
+
+def run(db, symbols: list, period_end: Optional[date] = None,
+        force: bool = False) -> dict:
+    """The ai-quarter-brief job body. Per symbol: packet → LLM →
+    postcheck → versioned row. Flag-gated — AI_QUARTER_BRIEF unset
+    is an honest skip, never a silent no-op."""
+    if not _flag_on():
+        return {"status": "flag_off",
+                "detail": "AI_QUARTER_BRIEF env is not set — "
+                          "packet builder is live, the LLM leg is "
+                          "gated until you enable it"}
+    results = {"briefed": [], "skipped": [], "failed": []}
+    for raw_sym in symbols:
+        s = str(raw_sym).strip().upper()
+        if not s:
+            continue
+        try:
+            packet = input_packet(db, s, period_end)
+            if packet["coverage"] == "no_dossier":
+                results["skipped"].append(
+                    {"symbol": s, "reason": packet["coverage"]})
+                continue
+            ph = _packet_hash(packet)
+            if not force:
+                dup = db.execute_query(
+                    "SELECT id FROM quarter_briefs WHERE symbol=%s"
+                    " AND period_end=%s AND packet_hash=%s",
+                    [s, packet["period_end"], ph])
+                if dup:
+                    results["skipped"].append(
+                        {"symbol": s, "reason": "unchanged packet"})
+                    continue
+            brief, model = _call_llm(packet)
+            brief, dropped = _postcheck(brief, packet)
+            ver = _next_version(db, s, packet["period_end"])
+            db.execute_update(
+                "INSERT INTO quarter_briefs (symbol, period_end,"
+                " version, brief, packet_hash, model, status,"
+                " dropped_claims) VALUES"
+                " (:s,:pe,:v,:b,:ph,:m,:st,:dc)"
+                " ON CONFLICT (symbol, period_end, version)"
+                " DO NOTHING",
+                {"s": s, "pe": packet["period_end"], "v": ver,
+                 "b": json.dumps(brief), "ph": ph,
+                 "m": model,
+                 "st": "flagged" if dropped else "ok",
+                 "dc": json.dumps(dropped) if dropped else None})
+            results["briefed"].append(
+                {"symbol": s, "period_end": packet["period_end"],
+                 "version": ver, "dropped": len(dropped),
+                 "model": model})
+        except Exception as exc:
+            logger.warning("ai-quarter-brief %s failed: %s", s, exc)
+            results["failed"].append(
+                {"symbol": s, "error": str(exc)[:200]})
+    return results
+
+
+from app.llm.client import llm_completion  # noqa: E402

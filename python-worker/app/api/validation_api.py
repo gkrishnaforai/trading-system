@@ -87,6 +87,26 @@ async def validation_runs(validator: Optional[str] = None,
     return {"runs": rows}
 
 
+@router.get("/quarter-briefs")
+async def quarter_briefs(symbols: Optional[str] = None,
+                         limit: int = 50):
+    """Latest AI quarterly briefs — newest version per (symbol,
+    period). The admin AI-summary console's result ledger."""
+    from app.database import db
+    limit = max(1, min(limit, 200))
+    sql = ("SELECT symbol, period_end, version, brief, model,"
+           " status, dropped_claims, created_at"
+           " FROM quarter_briefs")
+    params: dict = {"n": limit}
+    if symbols:
+        syms = [x.strip().upper() for x in symbols.split(",")
+                if x.strip()]
+        sql += " WHERE symbol = ANY(:syms)"
+        params["syms"] = syms
+    sql += " ORDER BY created_at DESC LIMIT :n"
+    return {"briefs": db.execute_query(sql, params)}
+
+
 @router.get("/validation/findings")
 async def validation_findings(open_only: bool = False,
                               run_id: Optional[str] = None,
