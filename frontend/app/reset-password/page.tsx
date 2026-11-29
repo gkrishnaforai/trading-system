@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { Logo } from '@/components/logo'
 import { Suspense, useState } from 'react'
 
 const input =
@@ -47,9 +48,7 @@ function ResetForm() {
 
   return (
     <div className="mx-auto flex min-h-[70vh] max-w-sm flex-col justify-center px-5 pb-20">
-      <div className="text-[11px] uppercase tracking-[0.2em] text-faint">
-        Osprey Desk
-      </div>
+      <Logo size={18} />
       <h1 className="pt-3 font-semibold text-display text-ink">
         New <span className="text-accent">password</span>
       </h1>

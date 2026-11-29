@@ -76,7 +76,7 @@ def send(to: str, subject: str, text: str) -> bool:
 def send_verification(email: str, link: str) -> bool:
     return send(
         email,
-        "Verify your email — Osprey Desk",
+        "Verify your email — EquityZoom",
         "Confirm this address to finish setting up your account:\n\n"
         f"    {link}\n\n"
         "The link expires in 24 hours. If you didn't create this "
@@ -87,7 +87,7 @@ def send_verification(email: str, link: str) -> bool:
 def send_password_reset(email: str, link: str) -> bool:
     return send(
         email,
-        "Reset your password — Osprey Desk",
+        "Reset your password — EquityZoom",
         "Someone asked to reset the password on this account. If it "
         "was you, use the link below:\n\n"
         f"    {link}\n\n"
@@ -99,7 +99,7 @@ def send_password_reset(email: str, link: str) -> bool:
 def send_username_recovery(email: str, username: str) -> bool:
     return send(
         email,
-        "Your username — Osprey Desk",
+        "Your username — EquityZoom",
         "Someone asked for the username on this account.\n\n"
         f"    username: {username}\n\n"
         "If it wasn't you, ignore this message — nothing changed.\n",

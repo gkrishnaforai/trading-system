@@ -1,0 +1,29 @@
+/** EquityZoom mark — a rising tape zigzag ending in an up-right arrow.
+    Ink strokes carry `currentColor`; the arrowhead is the accent. */
+export function LogoMark({ size = 20, className = '' }:
+    { size?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 36 36" fill="none"
+      className={className} aria-hidden="true">
+      <path d="M4 28 L12 11 L18 20 L29 9.5"
+        stroke="currentColor" strokeWidth="3.8"
+        strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M21 9.5 H30 V18.5"
+        stroke="#EA580C" strokeWidth="3.8"
+        strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+export function Logo({ size = 20, dark = false }:
+    { size?: number; dark?: boolean }) {
+  return (
+    <span className="inline-flex items-center gap-2">
+      <LogoMark size={size} className={dark ? 'text-white' : 'text-ink'} />
+      <span
+        className={`text-[15px] font-semibold tracking-tight ${dark ? 'text-white' : 'text-ink'}`}>
+        Equity<span className="text-accent">Zoom</span>
+      </span>
+    </span>
+  )
+}

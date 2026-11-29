@@ -4,9 +4,9 @@ import { Nav } from '@/components/nav'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'Osprey Desk — See everything. Decide yourself.',
+  title: 'EquityZoom — See everything. Decide yourself.',
   description:
-    'Market cockpit — regime, posture, receipts. The desk sees everything; the call is yours.',
+    'Company health, filing obligations and earnings quality — fundamentals research built from SEC EDGAR filings.',
 }
 
 export default function RootLayout({

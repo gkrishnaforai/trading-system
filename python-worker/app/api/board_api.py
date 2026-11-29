@@ -5324,10 +5324,47 @@ async def company_health_board(symbols: str | None = None,
                 "trends": ["improving", "stable", "deteriorating",
                            "new"],
                 "coverage_gate": ">=60% overall + cash_flow, leverage"
-                                 " and quality legs present",
+                 " and quality legs present",
                 "disclaimer": "Financial-condition research built only"
                               " on SEC EDGAR filings. Not an investment"
                               " recommendation."}}
+
+
+# the landing page's public teaser strip — a FIXED allowlist, so the
+# endpoint can't be turned into an arbitrary-symbol oracle. Scores only;
+# statements, drivers and the health journal stay behind the book scope.
+FEATURED_SYMBOLS = ["NVDA", "MSFT", "GOOGL", "AMZN", "META", "AAPL",
+                    "TSLA"]
+
+
+@router.get("/public/featured-health")
+async def public_featured_health():
+    """Latest health score per featured company for the signed-out
+    landing page. Deliberately thin: score, trend, delta — the full
+    dossier stays gated behind /equity for signed-in users."""
+    from app.database import db
+    rows = await asyncio.to_thread(
+        db.execute_query,
+        "SELECT DISTINCT ON (h.symbol) h.symbol, h.period_end,"
+        " h.score, h.verdict, h.trend, h.score_delta,"
+        " s.company_name, s.sector"
+        " FROM company_health_quarterly h"
+        " LEFT JOIN stocks s ON s.symbol = h.symbol"
+        " WHERE h.symbol = ANY(%s) AND NOT h.superseded"
+        " ORDER BY h.symbol, h.period_end DESC",
+        [FEATURED_SYMBOLS])
+    by_sym = {r["symbol"]: r for r in rows}
+    return {"featured": [
+        {"symbol": s,
+         "name": (by_sym.get(s) or {}).get("company_name"),
+         "sector": (by_sym.get(s) or {}).get("sector"),
+         "score": (by_sym.get(s) or {}).get("score"),
+         "verdict": (by_sym.get(s) or {}).get("verdict"),
+         "trend": (by_sym.get(s) or {}).get("trend"),
+         "score_delta": (by_sym.get(s) or {}).get("score_delta"),
+         "period_end": str((by_sym.get(s) or {}).get("period_end")
+                           or "") or None}
+        for s in FEATURED_SYMBOLS]}
 
 
 @router.get("/company-health/{sym}")

@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useState } from 'react'
+import { Logo } from '@/components/logo'
 
 const input =
   'w-full rounded-lg border border-hairline bg-canvas px-3 py-2.5 text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none transition-colors'
@@ -37,9 +38,7 @@ export default function ForgotPasswordPage() {
 
   return (
     <div className="mx-auto flex min-h-[70vh] max-w-sm flex-col justify-center px-5 pb-20">
-      <div className="text-[11px] uppercase tracking-[0.2em] text-faint">
-        Osprey Desk
-      </div>
+      <Logo size={18} />
       <h1 className="pt-3 font-semibold text-display text-ink">
         Reset <span className="text-accent">password</span>
       </h1>

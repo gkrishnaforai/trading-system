@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
+import { Logo } from '@/components/logo'
 
 const LINKS = [
   { href: '/', label: 'Regime' },
@@ -34,6 +35,7 @@ export function Nav() {
   const path = usePathname()
   const router = useRouter()
   const [role, setRole] = useState<string | null>(null)
+  const [loaded, setLoaded] = useState(false)
   const [verified, setVerified] = useState<boolean | null>(null)
   const [resent, setResent] = useState(false)
   const [dataMode, setDataMode] = useState<{
@@ -47,6 +49,7 @@ export function Nav() {
         setVerified(u?.emailVerified ?? null)
       })
       .catch(() => { })
+      .finally(() => setLoaded(true))
     fetch('/api/data-mode')
       .then((r) => r.json())
       .then(setDataMode)
@@ -84,11 +87,8 @@ export function Nav() {
   return (
     <nav className="sticky top-0 z-20 border-b border-hairline bg-canvas/85 backdrop-blur">
       <div className="mx-auto flex max-w-3xl items-center justify-between px-5 py-3.5">
-        <Link
-          href="/"
-          className="text-[13px] font-semibold tracking-[0.28em] text-ink"
-        >
-          OSPREY<span className="text-accent">DESK</span>
+        <Link href="/" aria-label="EquityZoom home">
+          <Logo size={18} />
         </Link>
         <div className="flex items-center gap-1">
           {links.map((l) => {
@@ -139,6 +139,22 @@ export function Nav() {
             >
               Sign out
             </button>
+          )}
+          {loaded && !role && (
+            <>
+              <Link
+                href="/login"
+                className="px-2 py-1.5 text-[12.5px] font-medium text-muted transition-colors hover:text-ink"
+              >
+                Sign in
+              </Link>
+              <Link
+                href="/signup"
+                className="ml-1 rounded-lg bg-accent px-3 py-1.5 text-[12.5px] font-semibold text-white transition-colors hover:bg-accent/90"
+              >
+                Get started
+              </Link>
+            </>
           )}
         </div>
       </div>

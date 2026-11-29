@@ -53,7 +53,10 @@ export function middleware(req: NextRequest) {
   const isPublicApi = PUBLIC_API.some((p) => path.startsWith(p))
 
   if (!valid) {
-    if (isPublicPage || isPublicApi) return NextResponse.next()
+    // '/' is the signed-out landing page — page.tsx renders the
+    // regime board for sessions and the landing for everyone else
+    if (path === '/' || isPublicPage || isPublicApi)
+      return NextResponse.next()
     // mutating/fetch calls must get an honest 401 — a 307 sends the
     // client POSTing into /login (a page route → 405), which masks a
     // dead session as a server error
@@ -63,7 +66,7 @@ export function middleware(req: NextRequest) {
     }
     const url = req.nextUrl.clone()
     url.pathname = '/login'
-    url.search = path === '/' ? '' : `?next=${encodeURIComponent(path)}`
+    url.search = `?next=${encodeURIComponent(path + req.nextUrl.search)}`
     return NextResponse.redirect(url)
   }
 

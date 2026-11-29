@@ -44,7 +44,7 @@ export default function TermsPage() {
           Terms &amp; <span className="text-accent">disclosures</span>
         </h1>
         <p className="pt-3 max-w-xl text-[13px] leading-relaxed text-muted">
-          Osprey Desk is an independent financial research and education
+          EquityZoom is an independent financial research and education
           platform. Please read these terms carefully — they describe what
           the service is, what it is not, and the risks you accept by
           using it.
@@ -71,7 +71,7 @@ export default function TermsPage() {
 
       <Section id="terms" title="1. Terms of Use">
         <p>
-          By accessing or using Osprey Desk (&quot;the Service&quot;), you
+          By accessing or using EquityZoom (&quot;the Service&quot;), you
           agree to these Terms of Use. If you do not agree, do not use the
           Service.
         </p>
@@ -107,7 +107,7 @@ export default function TermsPage() {
       <Section id="educational" title="2. Educational Purpose — No Investment Advice">
         <p>
           <span className="text-ink font-medium">
-            Osprey Desk is a research and education platform. Nothing on
+            EquityZoom is a research and education platform. Nothing on
             the Service is investment advice, a recommendation, or an
             offer or solicitation to buy or sell any security.
           </span>
@@ -297,7 +297,7 @@ export default function TermsPage() {
 
       <Section id="regulatory" title="12. Regulatory Status">
         <p>
-          Osprey Desk is{' '}
+          EquityZoom is{' '}
           <span className="text-ink font-medium">
             not registered as an investment adviser or broker-dealer
           </span>{' '}

@@ -118,7 +118,7 @@ export const localProvider: AuthProvider = {
       if (res.status === 400 || res.status === 401) {
         await postJson('/api/v2/portfolio/users/register', {
           username: USERNAME, email: EMAIL,
-          password: PASSWORD, full_name: 'Osprey Desk',
+          password: PASSWORD, full_name: 'EquityZoom',
         })
         res = await postJson('/api/v2/portfolio/users/login',
           { username: USERNAME, password: PASSWORD })

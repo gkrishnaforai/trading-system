@@ -29,7 +29,7 @@ import os
 # SEC rejects UAs with placeholder contacts (admin@localhost → 403)
 # — the address doesn't need to be yours, but it must parse like one.
 _UA = os.getenv("SEC_USER_AGENT",
-                "OspreyDesk/1.0 research@ospreydesk.dev")
+                "EquityZoom/1.0 research@equityzoom.io")
 _TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 _FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
 _SUBS_URL = "https://data.sec.gov/submissions/CIK{cik}.json"

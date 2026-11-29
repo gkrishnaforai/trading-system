@@ -1,4 +1,6 @@
 import { api, type HorizonScenario, type RegimeVerdict } from '@/lib/api'
+import { getUser } from '@/lib/auth'
+import { Landing } from '@/components/landing'
 import { glossed } from '@/lib/terms'
 import { Chip, Kv, Section, Stat, fmtShort } from '@/components/regime'
 import { VolChips } from '@/components/vol-chips'
@@ -50,7 +52,15 @@ function fmtDateTimeEt(d?: string) {
   }
 }
 
-export default async function RegimePage() {
+export default async function Page() {
+  // signed-out visitors get the landing page; sessions get the regime
+  // board (middleware guarantees basic-role users never reach '/')
+  const user = await getUser()
+  if (user.role === 'anonymous') return <Landing />
+  return <RegimeBoard />
+}
+
+async function RegimeBoard() {
   const [posture, morning, tape, alarms, metals, fwd, irec] =
     await Promise.all([
       api.posture(),
