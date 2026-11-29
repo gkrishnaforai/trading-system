@@ -3,7 +3,7 @@ import {
   api, type HealthRow, type StatementRow, type FilingRow,
   type CompanyHealthDetail, type ObligationRow,
 } from '@/lib/api'
-import { Deck, DeckStat, scoreHealthTone } from '@/components/deck'
+import { Deck, DeckSection, DeckStat, scoreHealthTone } from '@/components/deck'
 import { getUser, getToken } from '@/lib/auth'
 import { listPortfolios, listHoldings } from '@/lib/portfolio'
 
@@ -35,22 +35,6 @@ const TREND_TONE: Record<string, string> = {
   deteriorating:
     'text-defensive border-defensive/30 bg-defensive/10',
   new: 'text-muted border-hairline bg-elevated/60',
-}
-
-function Section({ title, right, children }: {
-  title: string; right?: React.ReactNode; children: React.ReactNode
-}) {
-  return (
-    <section className="rounded-xl border border-hairline bg-card px-5 py-4">
-      <div className="flex items-baseline justify-between">
-        <span className="text-[11px] uppercase tracking-[0.2em] text-faint">
-          {title}
-        </span>
-        <span className="font-mono text-[11px] text-faint">{right}</span>
-      </div>
-      <div className="pt-3">{children}</div>
-    </section>
-  )
 }
 
 /** quarterly score spine — newest left, read as a strip not a chart */
@@ -507,11 +491,11 @@ export default async function EquityPage({
 
           <div className="mt-5 grid gap-5 lg:grid-cols-3">
             <div className="lg:col-span-2 space-y-4">
-              <Section title="Quarterly journal"
+              <DeckSection title="Quarterly journal"
                 right="versioned — amendments rescore, never overwrite">
                 <QuarterJournal rows={detail.health ?? []} />
-              </Section>
-              <Section title="Income statement"
+              </DeckSection>
+              <DeckSection title="Income statement"
                 right="quarterly · sec_edgar">
                 <StatementTable
                   rows={detail.statements?.income ?? []}
@@ -522,8 +506,8 @@ export default async function EquityPage({
                     { key: 'net_income', label: 'Net', money: true },
                     { key: 'research_and_development', label: 'R&D', money: true },
                   ]} />
-              </Section>
-              <Section title="Balance sheet"
+              </DeckSection>
+              <DeckSection title="Balance sheet"
                 right="quarterly · sec_edgar">
                 <StatementTable
                   rows={detail.statements?.balance ?? []}
@@ -534,8 +518,8 @@ export default async function EquityPage({
                     { key: 'long_term_debt', label: 'LT debt', money: true },
                     { key: 'total_shareholder_equity', label: 'Equity', money: true },
                   ]} />
-              </Section>
-              <Section title="Cash flow"
+              </DeckSection>
+              <DeckSection title="Cash flow"
                 right="quarterly · sec_edgar">
                 <StatementTable
                   rows={detail.statements?.cash_flow ?? []}
@@ -546,14 +530,14 @@ export default async function EquityPage({
                     { key: 'capital_expenditures', label: 'CapEx', money: true },
                     { key: 'free_cash_flow', label: 'FCF', money: true },
                   ]} />
-              </Section>
+              </DeckSection>
             </div>
             <div className="space-y-4">
-              <Section title="Categories"
+              <DeckSection title="Categories"
                 right={detail.health?.[0]?.period_end ?? ''}>
                 <Categories row={detail.health?.[0] ?? {}} />
-              </Section>
-              <Section title="Ratios" right="sec_edgar">
+              </DeckSection>
+              <DeckSection title="Ratios" right="sec_edgar">
                 <StatementTable
                   rows={detail.statements?.ratios ?? []}
                   cols={[
@@ -563,12 +547,12 @@ export default async function EquityPage({
                     { key: 'net_profit_margin', label: 'Net mgn' },
                     { key: 'debt_to_equity', label: 'D/E' },
                   ]} />
-              </Section>
-              <Section title="Filings" right="EDGAR">
+              </DeckSection>
+              <DeckSection title="Filings" right="EDGAR">
                 <Obligations
                   rows={status?.items?.[sym] ?? []} />
                 <Filings rows={detail.filings ?? []} />
-              </Section>
+              </DeckSection>
               <div className="rounded-xl border border-hairline bg-elevated/50 px-5 py-4 text-[11px] leading-relaxed text-faint">
                 {detail.source ?? 'SEC EDGAR'} — consolidated facts as
                 filed, amendments supersede by versioned journal. Scores

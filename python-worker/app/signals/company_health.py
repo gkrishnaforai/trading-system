@@ -321,7 +321,7 @@ def score_quarter(db, symbol: str, cik: Optional[str],
                   else "medium" if coverage >= 0.6 else "low")
     return {"score": score,
             "verdict": "scored" if publishable else "insufficient_data",
-            "coverage_pct": round(coverage, 4),
+            "coverage_pct": round(coverage * 100, 1),
             "confidence": confidence,
             "available_legs": available, "missing_legs": missing,
             "category_scores": cat_scores,

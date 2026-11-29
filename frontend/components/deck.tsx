@@ -90,3 +90,22 @@ export function DeckStat({ label, value, toneCls }: {
     </div>
   )
 }
+
+/** Standard content section — the card every page section uses:
+    uppercase faint label, optional mono right annotation, hairline
+    card shell. Reference shape: app/equity/page.tsx. */
+export function DeckSection({ title, right, children }: {
+  title: string; right?: React.ReactNode; children: React.ReactNode
+}) {
+  return (
+    <section className="rounded-xl border border-hairline bg-card px-5 py-4">
+      <div className="flex items-baseline justify-between">
+        <span className="text-[11px] uppercase tracking-[0.2em] text-faint">
+          {title}
+        </span>
+        <span className="font-mono text-[11px] text-faint">{right}</span>
+      </div>
+      <div className="pt-3">{children}</div>
+    </section>
+  )
+}

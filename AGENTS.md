@@ -13,7 +13,7 @@ rules → engineering charter → compliance rules.
   signal engines in `app/signals/`, scheduled jobs registered in the
   `JOBS` dict (auto-synced to `job_definitions` at boot).
 - `supabase/migrations/` + `db/migrations_postgres/` — SAME numbered
-  SQL files kept in sync; add a migration to BOTH (latest: 243).
+  SQL files kept in sync; add a migration to BOTH (latest: 254).
   Auto-applies at worker boot.
 - `temp-custodian/` — extracted custodian source; NOT part of the app,
   do not wire it back in.
@@ -113,6 +113,29 @@ rules → engineering charter → compliance rules.
 - Postgres backups run via the `backup` service (pg_dump cron →
   postgres_backups volume, BACKUP_CRON/BACKUP_KEEP_DAYS knobs).
   On-box only — host-loss recovery needs an off-box copy.
+
+## Page layout standard
+- The deck system in `frontend/components/deck.tsx` is the house
+  shell — reference implementation: `app/equity/page.tsx`. New pages
+  compose: `Deck` hero (kicker eyebrow + mono right annotation) →
+  `DeckStat` tile grid → `DeckSection` cards (uppercase faint label +
+  optional mono right slot) → footer disclaimer line.
+- Use the shared formatters (`money`, `pct`, `num`, `mm`, `tone`,
+  `scoreHealthTone`). Numerals render `font-mono`; missing values
+  render `—`, never blank or a fake zero.
+- Tone semantics are fixed: `aggressive` = positive/green,
+  `defensive` = negative/red, `caution` = yellow, `constructive` =
+  teal. 0–100 score bands go through `scoreHealthTone`. Never invent
+  raw green/red classes or new palette tokens.
+- No ad-hoc page shells: if the deck primitives can't express a
+  surface, extend `deck.tsx` — don't fork the card classes per page.
+- `*_pct` columns and API fields always store 0–100 (percent), never
+  0–1 ratios — renderers append `%` without scaling. 0–1 ratios use
+  plain names (`coverage`, `weight`). Bug precedent:
+  `company_health_quarterly.coverage_pct` stored a fraction and
+  rendered "1%" — healed by migration 254. Same latent mismatch
+  exists in agentic_infra/competitive_risk/cycle_tracker
+  `coverage_pct` — fix each only after auditing its readers.
 
 ## Architecture lanes (ARCHITECTURE.md is canonical)
 - go-api owns UI data reads; python-worker owns compute/ML/analysis.
