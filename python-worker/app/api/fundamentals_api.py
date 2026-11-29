@@ -4,6 +4,7 @@ Endpoints for fair value analysis and fundamental signal integration
 """
 
 from fastapi import APIRouter, HTTPException
+from app.api.params import SymQ, SymBody
 from pydantic import BaseModel
 from typing import Dict, Any, Optional
 from datetime import datetime
@@ -27,7 +28,7 @@ ENABLE_FAIR_VALUE_V2 = os.getenv("ENABLE_FAIR_VALUE_V2", "true").strip().lower()
 
 # Request models
 class FairValueRequest(BaseModel):
-    symbol: str
+    symbol: SymBody
     date: Optional[str] = None  # For historical analysis
     force_refresh: bool = False  # bypass stored v2 run reuse
     # recompute can't heal stale fundamentals — this refetches the
@@ -41,7 +42,7 @@ class FundamentalScreenRequest(BaseModel):
     limit: Optional[int] = 20
 
 class EnhancedSignalRequest(BaseModel):
-    symbol: str
+    symbol: SymBody
     date: Optional[str] = None
     asset_type: Optional[str] = "stock"
 
@@ -91,7 +92,7 @@ def _apply_v2_override(fair_value_result, v2) -> None:
 
 
 @router.get("/fair-value", response_model=FairValueResponse)
-async def get_fair_value_analysis_query(symbol: str, method_key: Optional[str] = None):
+async def get_fair_value_analysis_query(symbol: SymQ, method_key: Optional[str] = None):
     """Get fair value analysis for a symbol.
 
     If `method_key` is provided, this forces a single Fair Value v2 method to run for the symbol.

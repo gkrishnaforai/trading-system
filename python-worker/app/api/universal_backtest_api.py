@@ -2,6 +2,7 @@
 # Integrates with existing API server on port 8001
 
 from fastapi import APIRouter, HTTPException
+from app.api.params import SymPath, SymBody
 from pydantic import BaseModel
 from typing import Optional, Dict, Any, List
 from functools import lru_cache
@@ -97,18 +98,18 @@ def _get_volume_history(symbol: str, target_date: str, db_url: str, limit: int =
 
 # Request models
 class HistoricalDataRequest(BaseModel):
-    symbol: str
+    symbol: SymBody
     start_date: Optional[str] = None
     end_date: Optional[str] = None
     limit: Optional[int] = None
 
 class SignalRequest(BaseModel):
-    symbol: str
+    symbol: SymBody
     date: str
     asset_type: str = "3x_etf"  # 3x_etf, regular_etf, stock
 
 class BacktestRequest(BaseModel):
-    symbol: str
+    symbol: SymBody
     start_date: str
     end_date: str
     asset_type: str = "3x_etf"
@@ -141,7 +142,7 @@ data_loader = ComprehensiveDataLoader()
 
 @router.get("/historical-data/{symbol}")
 async def get_historical_data_endpoint(
-    symbol: str,
+    symbol: SymPath,
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     limit: Optional[int] = None
@@ -746,7 +747,7 @@ async def get_supported_assets():
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/data/availability/{symbol}")
-async def check_data_availability(symbol: str):
+async def check_data_availability(symbol: SymPath):
     """
     Check data availability for a symbol
     Reuses existing database infrastructure

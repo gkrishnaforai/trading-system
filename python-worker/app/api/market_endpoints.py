@@ -4,6 +4,7 @@ Industry-standard market movers and sector analysis
 """
 
 from fastapi import APIRouter, HTTPException
+from app.api.params import SymPath, SymQ, SymQOpt, SymBody
 from pydantic import BaseModel
 from typing import List, Dict, Any, Optional
 import asyncio
@@ -25,7 +26,7 @@ router = APIRouter(tags=["market"])
 logger = get_logger(__name__)
 
 class MarketMover(BaseModel):
-    symbol: str
+    symbol: SymBody
     company: str
     price: float
     change: float
@@ -362,7 +363,7 @@ async def options_ideas():
 
 
 class WheelPositionIn(BaseModel):
-    symbol: str
+    symbol: SymBody
     kind: str                      # 'csp' | 'cc'
     strike: float
     expiry: str                    # ISO date
@@ -402,7 +403,7 @@ async def analyst_tape_board_ep(hours: int = 48):
 
 
 @router.post("/movers/analyst-tape/run")
-async def analyst_tape_run(symbol: Optional[str] = None):
+async def analyst_tape_run(symbol: SymQOpt = None):
     from app.screener.analyst_tape import run_analyst_tape, analyst_tape_status
     if analyst_tape_status()["running"]:
         return {"status": "already_running"}
@@ -447,13 +448,13 @@ async def daily_edge_scorecard(horizon: int = 5):
 
 
 class RBMemberBody(BaseModel):
-    symbol: str
+    symbol: SymBody
     tier: str = "watchlist"
     checklist: dict = {}
 
 
 class CyclicalityBody(BaseModel):
-    symbol: str
+    symbol: SymBody
     cyclical: bool
 
 
@@ -481,7 +482,7 @@ async def rule_breakers_status_ep():
 
 
 @router.post("/movers/rule-breakers/research-ai")
-async def rule_breakers_research_ai(symbol: str = "", force: bool = False):
+async def rule_breakers_research_ai(symbol: SymQ = "", force: bool = False):
     """LLM researches AI exposure for one member (or all missing
     ai_rev_pct) and writes the checklist — agent values carry provenance
     and never overwrite human-set fields."""
@@ -498,7 +499,7 @@ async def rule_breakers_upsert(body: RBMemberBody):
 
 
 @router.delete("/movers/rule-breakers/member/{symbol}")
-async def rule_breakers_delete(symbol: str):
+async def rule_breakers_delete(symbol: SymPath):
     from app.screener.rule_breakers import remove_member
     return remove_member(symbol)
 
@@ -529,7 +530,7 @@ async def smallcap_status_ep():
 
 
 @router.post("/movers/smallcap/research")
-async def smallcap_research(symbol: str = "", force: bool = False):
+async def smallcap_research(symbol: SymQ = "", force: bool = False):
     from app.screener import ai_research
     if symbol:
         return await ai_research.research_symbol(
@@ -544,7 +545,7 @@ async def smallcap_upsert(body: RBMemberBody):
 
 
 @router.delete("/movers/smallcap/member/{symbol}")
-async def smallcap_delete(symbol: str):
+async def smallcap_delete(symbol: SymPath):
     from app.screener.smallcap import remove_member
     return remove_member(symbol)
 
@@ -552,7 +553,7 @@ async def smallcap_delete(symbol: str):
 # --- Options / LEAPS -------------------------------------------------------
 
 @router.get("/options/leaps")
-async def options_leaps(symbol: str, beta: Optional[float] = None,
+async def options_leaps(symbol: SymQ, beta: Optional[float] = None,
                         risk_free: float = 0.045):
     """LEAPS screen — technicals + direction verdict + ranked
     calls/puts per >400d expiry. Chain via yfinance; greeks computed
@@ -572,7 +573,7 @@ async def options_phase_scan():
 
 
 class LeapsPositionBody(BaseModel):
-    symbol: str
+    symbol: SymBody
     side: str                          # CALL | PUT
     expiry: str                        # ISO date
     strike: float
@@ -637,7 +638,7 @@ async def options_cyclicality(body: CyclicalityBody):
 
 
 @router.delete("/options/cyclicality/{symbol}")
-async def options_cyclicality_clear(symbol: str):
+async def options_cyclicality_clear(symbol: SymPath):
     """Clear the classification — next consumer re-classifies via
     the agent."""
     from app.symbol_classification import clear_cyclicality
@@ -645,7 +646,7 @@ async def options_cyclicality_clear(symbol: str):
 
 
 @router.get("/stock/{symbol}/cyclicality")
-async def stock_cyclicality(symbol: str):
+async def stock_cyclicality(symbol: SymPath):
     """Read the stored cyclical/structural classification (no agent
     call — returns classification only if already resolved)."""
     from app.database import db
@@ -804,7 +805,7 @@ async def get_sector_performance():
         raise HTTPException(status_code=500, detail=f"Failed to fetch sector performance: {str(e)}")
 
 @router.get("/stock/{symbol}/info")
-async def get_stock_info(symbol: str):
+async def get_stock_info(symbol: SymPath):
     """
     Get basic stock information
     
@@ -839,7 +840,7 @@ async def get_stock_info(symbol: str):
         raise HTTPException(status_code=500, detail=f"Failed to fetch stock info: {str(e)}")
 
 @router.post("/stock/{symbol}/add-to-portfolio")
-async def add_stock_to_portfolio(symbol: str, portfolio_id: int, shares: float = 0):
+async def add_stock_to_portfolio(symbol: SymPath, portfolio_id: int, shares: float = 0):
     """
     Add stock to portfolio (simplified endpoint)
     
@@ -872,7 +873,7 @@ async def add_stock_to_portfolio(symbol: str, portfolio_id: int, shares: float =
 
 
 @router.post("/movers/watchlist/{symbol}")
-async def promote_to_watchlist(symbol: str):
+async def promote_to_watchlist(symbol: SymPath):
     """Spike → quality gate → watchlist. The promoted name lands in the
     'mover-candidates' watchlist, which puts it in the alert/pulse
     universe — readiness and stalk rules take it from there."""

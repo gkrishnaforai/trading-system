@@ -7,6 +7,7 @@ import asyncio
 from datetime import datetime
 from typing import Dict, Any, List, Optional
 from fastapi import APIRouter, HTTPException, BackgroundTasks
+from app.api.params import SymPath, SymQOpt, SymBody
 from pydantic import BaseModel
 import json
 import uuid
@@ -61,11 +62,11 @@ class ScreenerRequest(BaseModel):
     limit: int = 100
 
 class StockInsightsRequest(BaseModel):
-    symbol: str
+    symbol: SymBody
 
 
 class FairValueV2CategoryOverrideRequest(BaseModel):
-    symbol: str
+    symbol: SymBody
     category_override: str
     enabled: bool = True
     reason: Optional[str] = None
@@ -73,11 +74,11 @@ class FairValueV2CategoryOverrideRequest(BaseModel):
 
 
 class FairValueV2ClassifySuggestRequest(BaseModel):
-    symbol: str
+    symbol: SymBody
 
 
 class DemandEvidenceClaimRequest(BaseModel):
-    symbol: str
+    symbol: SymBody
     axis: str
     signal: str
     claim: str
@@ -96,7 +97,7 @@ class DemandEvidenceStatusRequest(BaseModel):
 
 
 class DemandExtractRequest(BaseModel):
-    symbol: str
+    symbol: SymBody
     text: str
     source: str = "filing"
     source_date: Optional[str] = None
@@ -110,7 +111,7 @@ class DemandIngestRequest(BaseModel):
 
 
 class FairValueOverrideRequest(BaseModel):
-    symbol: str
+    symbol: SymBody
     fair_value: float
     bear_fair_value: Optional[float] = None
     bull_fair_value: Optional[float] = None
@@ -675,7 +676,7 @@ async def get_strategy_insights():
 
 
 @router.get("/insights/{symbol}")
-async def get_stock_insights(symbol: str):
+async def get_stock_insights(symbol: SymPath):
     """Get comprehensive stock insights"""
     try:
         insights_service = StockInsightsService()
@@ -1646,7 +1647,7 @@ async def suggest_fair_value_v2_classification(req: FairValueV2ClassifySuggestRe
 
 
 @router.get("/demand-profile/{symbol}")
-async def get_demand_profile(symbol: str, fresh: bool = False):
+async def get_demand_profile(symbol: SymPath, fresh: bool = False):
     """Canonical demand/capital-cycle exposure profile for a symbol.
     fresh=true recomputes live (approved evidence + measured funding
     risk) instead of returning the last persisted run."""
@@ -1689,7 +1690,7 @@ async def get_demand_profile(symbol: str, fresh: bool = False):
 
 
 @router.get("/demand-evidence/{symbol}")
-async def list_demand_evidence(symbol: str, include_drafts: bool = True):
+async def list_demand_evidence(symbol: SymPath, include_drafts: bool = True):
     """Evidence claims feeding the demand profile — drafts included by
     default so the review queue is visible."""
     try:
@@ -1833,7 +1834,7 @@ async def recompute_ai_capex_regime():
 
 
 @router.get("/fair-value-v2/backtest")
-async def fair_value_v2_backtest(symbol: Optional[str] = None,
+async def fair_value_v2_backtest(symbol: SymQOpt = None,
                                  horizons: str = "90,180,365",
                                  refresh: bool = True,
                                  per_symbol: bool = False):
@@ -1875,7 +1876,7 @@ async def upsert_fair_value_v2_category_override(req: FairValueV2CategoryOverrid
 
 
 @router.post("/fair-value-v2/category-overrides/{symbol}/disable")
-async def disable_fair_value_v2_category_override(symbol: str, updated_by: Optional[str] = None):
+async def disable_fair_value_v2_category_override(symbol: SymPath, updated_by: Optional[str] = None):
     """Disable an override (soft delete)."""
     try:
         from app.fair_value_v2.feature_store.postgres_point_in_time import PostgresPointInTimeFeatureStore
@@ -1956,7 +1957,7 @@ async def upsert_fair_value_override(req: FairValueOverrideRequest):
 
 
 @router.post("/fair-value/overrides/{symbol}/disable")
-async def disable_fair_value_override(symbol: str, updated_by: Optional[str] = None):
+async def disable_fair_value_override(symbol: SymPath, updated_by: Optional[str] = None):
     """Disable a fair-value override (soft delete — engine value takes over)."""
     try:
         sym = symbol.strip().upper()
@@ -2123,7 +2124,7 @@ async def research_board(sector: str = "healthcare", limit: int = 300):
 
 
 @router.get("/research/{symbol}")
-async def research_report(symbol: str):
+async def research_report(symbol: SymPath):
     """Latest journaled research run — scores + component 'why' +
     products + challenge findings — plus the run-vs-run delta
     (what changed vs the previous pass) and the product-pipeline
@@ -2157,7 +2158,7 @@ async def research_report(symbol: str):
 
 
 @router.post("/research/{symbol}")
-async def run_research(symbol: str, sector: str = ""):
+async def run_research(symbol: SymPath, sector: str = ""):
     """Run the research engine for one symbol — deterministic
     evidence (quarters, products, commitments) → versioned scores →
     skeptical review → recommendation → journaled to research_runs.
@@ -2173,7 +2174,7 @@ async def run_research(symbol: str, sector: str = ""):
 
 
 @router.get("/research/{symbol}/latest")
-async def research_latest(symbol: str, days: int = 90):
+async def research_latest(symbol: SymPath, days: int = 90):
     """Recent research_runs rows for a symbol — the thesis trail."""
     try:
         rows = db.execute_query(
@@ -2665,7 +2666,7 @@ async def get_data_loading_summary(hours: int = 24):
 
 
 @router.post("/ensure-ema-data/{symbol}")
-async def ensure_ema_data_for_symbol(symbol: str):
+async def ensure_ema_data_for_symbol(symbol: SymPath):
     """Ensure sufficient EMA data exists for reliable calculations"""
     try:
         from app.utils.market_data_utils import ensure_sufficient_ema_data
@@ -2700,7 +2701,7 @@ async def ensure_ema_data_for_symbol(symbol: str):
 
 
 @router.get("/ema-data-health/{symbol}")
-async def get_ema_data_health(symbol: str):
+async def get_ema_data_health(symbol: SymPath):
     """Get comprehensive EMA data health assessment for a symbol"""
     try:
         from app.utils.market_data_utils import check_ema_data_health
@@ -2726,7 +2727,7 @@ async def get_ema_data_health(symbol: str):
 
 
 @router.post("/enrich-ema-data/{symbol}")
-async def enrich_ema_data_for_symbol(symbol: str):
+async def enrich_ema_data_for_symbol(symbol: SymPath):
     """Trigger comprehensive EMA data enrichment for a symbol"""
     try:
         from app.utils.market_data_utils import enrich_ema_data_for_symbol
@@ -3011,7 +3012,7 @@ async def get_system_metrics():
 
 
 @router.get("/data-summary/symbol/{symbol}")
-async def get_symbol_data_summary(symbol: str):
+async def get_symbol_data_summary(symbol: SymPath):
     """Get data summary for a specific symbol across all tables"""
     try:
         # Get data from all relevant tables for this symbol

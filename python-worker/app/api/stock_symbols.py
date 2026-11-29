@@ -8,6 +8,7 @@ from typing import Dict, Any, Optional, List
 from datetime import datetime
 import asyncio
 from fastapi import APIRouter, HTTPException, Query, Path
+from app.api.params import SYM_RE, SymBody
 from pydantic import BaseModel, Field
 
 from app.observability.logging import get_logger
@@ -19,7 +20,7 @@ from app.config import settings
 # Pydantic models for API responses
 class StockSymbolDetails(BaseModel):
     """Stock symbol details response model"""
-    symbol: str = Field(..., description="Stock symbol")
+    symbol: SymBody = Field(..., description="Stock symbol", pattern=SYM_RE)
     name: Optional[str] = Field(None, description="Company name")
     description: Optional[str] = Field(None, description="Company description")
     sector: Optional[str] = Field(None, description="Industry sector")
@@ -233,7 +234,7 @@ service = StockSymbolService()
 
 @router.get("/symbols/{symbol}/details", response_model=StockSymbolDetails)
 async def get_symbol_details(
-    symbol: str = Path(..., description="Stock symbol (e.g., AAPL, MSFT, GOOGL)")
+    symbol: str = Path(..., description="Stock symbol (e.g., AAPL, MSFT, GOOGL)", pattern=SYM_RE)
 ):
     """
     Get detailed information for a stock symbol
@@ -265,7 +266,7 @@ async def get_symbol_details(
 
 
 @router.get("/symbols/{symbol}", response_model=StockSymbolDetails)
-async def get_symbol(symbol: str = Path(..., description="Stock symbol")):
+async def get_symbol(symbol: str = Path(..., description="Stock symbol", pattern=SYM_RE)):
     """Alias for symbol details endpoint"""
     return await get_symbol_details(symbol)
 

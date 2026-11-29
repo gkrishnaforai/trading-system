@@ -4,6 +4,7 @@ Central stock symbols management with auto-population of company information
 """
 
 from fastapi import APIRouter, HTTPException
+from app.api.params import SymPath, SymBody
 from pydantic import BaseModel
 from typing import List, Optional
 import requests
@@ -20,7 +21,7 @@ from app.database import db
 router = APIRouter(tags=["stocks"])
 
 class StockInfo(BaseModel):
-    symbol: str
+    symbol: SymBody
     company_name: Optional[str] = None
     sector: Optional[str] = None
     industry: Optional[str] = None
@@ -31,7 +32,7 @@ class StockInfo(BaseModel):
     is_active: Optional[bool] = None
 
 class AddStockRequest(BaseModel):
-    symbol: str
+    symbol: SymBody
     company_name: Optional[str] = None
     sector: Optional[str] = None
     industry: Optional[str] = None
@@ -273,7 +274,7 @@ async def search_stocks(query: str):
         }
 
 @router.put("/update/{symbol}")
-async def update_stock(symbol: str, request: AddStockRequest):
+async def update_stock(symbol: SymPath, request: AddStockRequest):
     """Update existing stock information"""
     try:
         symbol = symbol.upper().strip()
@@ -338,7 +339,7 @@ async def update_stock(symbol: str, request: AddStockRequest):
         }
 
 @router.delete("/delete/{symbol}")
-async def delete_stock(symbol: str):
+async def delete_stock(symbol: SymPath):
     """Soft delete (deactivate) a stock symbol"""
     try:
         symbol = symbol.upper().strip()
@@ -374,7 +375,7 @@ async def delete_stock(symbol: str):
         }
 
 @router.get("/{symbol}/coverage")
-async def get_stock_coverage(symbol: str):
+async def get_stock_coverage(symbol: SymPath):
     """Get data coverage information for a specific stock"""
     try:
         symbol = symbol.upper().strip()
@@ -419,7 +420,7 @@ async def get_stock_coverage(symbol: str):
         }
 
 @router.get("/{symbol}")
-async def get_stock_info(symbol: str):
+async def get_stock_info(symbol: SymPath):
     """Get detailed information for a specific stock"""
     try:
         query = """
@@ -462,7 +463,7 @@ async def get_stock_info(symbol: str):
 
 
 @router.get("/{symbol}/alert-context")
-async def get_stock_alert_context(symbol: str):
+async def get_stock_alert_context(symbol: SymPath):
     """Get comprehensive stock data for alert context including news, ratings, and price targets"""
     try:
         # Get basic stock info

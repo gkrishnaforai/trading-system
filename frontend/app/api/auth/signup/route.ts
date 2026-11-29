@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { signUp, setSessionCookie } from '@/lib/auth'
+import { limitAuthIp } from '@/lib/ratelimit'
 
 export const dynamic = 'force-dynamic'
 
@@ -29,6 +30,8 @@ function passwordErrors(p: string): string[] {
     cookie. Email validated here (cheap) and again at the worker
     (EmailStr); every new account lands role 'basic' server-side. */
 export async function POST(req: NextRequest) {
+  const blocked = limitAuthIp(req, 'signup', 5, 3600)
+  if (blocked) return blocked
   const body = await req.json().catch(() => ({}))
   const first = String(body.first_name ?? '').trim()
   const last = String(body.last_name ?? '').trim()

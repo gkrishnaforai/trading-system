@@ -3,6 +3,7 @@ Enhanced FMP API Endpoints
 Exposes all the new FMP data types through REST API
 """
 from fastapi import APIRouter, HTTPException, Query, Path
+from app.api.params import SymBody, SYM_RE
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
 
@@ -16,7 +17,7 @@ router = APIRouter(tags=["market-data"])
 
 # Response Models
 class RealTimePriceResponse(BaseModel):
-    symbol: str
+    symbol: SymBody
     price: float
     change: Optional[float] = None
     change_percent: Optional[float] = None
@@ -24,7 +25,7 @@ class RealTimePriceResponse(BaseModel):
 
 
 class CompanyProfileResponse(BaseModel):
-    symbol: str
+    symbol: SymBody
     company_name: str
     sector: Optional[str] = None
     industry: Optional[str] = None
@@ -33,21 +34,21 @@ class CompanyProfileResponse(BaseModel):
 
 
 class FinancialStatementResponse(BaseModel):
-    symbol: str
+    symbol: SymBody
     period: str
     data: List[Dict[str, Any]]
     fetched_at: str
 
 
 class KeyMetricsResponse(BaseModel):
-    symbol: str
+    symbol: SymBody
     period: str
     metrics: List[Dict[str, Any]]
     fetched_at: str
 
 
 class AnalystDataResponse(BaseModel):
-    symbol: str
+    symbol: SymBody
     ratings: List[Dict[str, Any]]
     price_targets: List[Dict[str, Any]]
     grades: List[Dict[str, Any]]
@@ -61,7 +62,7 @@ class MarketNewsResponse(BaseModel):
 
 
 class ComprehensiveDataResponse(BaseModel):
-    symbol: str
+    symbol: SymBody
     real_time_price: Optional[Dict[str, Any]] = None
     company_profile: Optional[Dict[str, Any]] = None
     financials: Optional[Dict[str, Any]] = None
@@ -74,7 +75,7 @@ class ComprehensiveDataResponse(BaseModel):
 # === REAL-TIME DATA ===
 
 @router.get("/price/{symbol}", response_model=RealTimePriceResponse)
-async def get_real_time_price(symbol: str = Path(..., description="Stock symbol")):
+async def get_real_time_price(symbol: str = Path(..., description="Stock symbol", pattern=SYM_RE)):
     """Get real-time stock price"""
     try:
         price_data = optimized_fmp_loader.get_real_time_price(symbol)
@@ -123,7 +124,7 @@ async def get_batch_prices(symbols: str = Query(..., description="Comma-separate
 # === COMPANY INFORMATION ===
 
 @router.get("/profile/{symbol}", response_model=CompanyProfileResponse)
-async def get_company_profile(symbol: str = Path(..., description="Stock symbol")):
+async def get_company_profile(symbol: str = Path(..., description="Stock symbol", pattern=SYM_RE)):
     """Get company profile"""
     try:
         profile = optimized_fmp_loader.get_company_profile(symbol)
@@ -173,7 +174,7 @@ async def get_stock_list(limit: int = Query(100, description="Number of stocks t
 
 @router.get("/financials/income-statement/{symbol}", response_model=FinancialStatementResponse)
 async def get_income_statement(
-    symbol: str = Path(..., description="Stock symbol"),
+    symbol: str = Path(..., description="Stock symbol", pattern=SYM_RE),
     period: str = Query("quarter", description="Period (quarter/annual)")
 ):
     """Get income statement"""
@@ -194,7 +195,7 @@ async def get_income_statement(
 
 @router.get("/financials/balance-sheet/{symbol}", response_model=FinancialStatementResponse)
 async def get_balance_sheet(
-    symbol: str = Path(..., description="Stock symbol"),
+    symbol: str = Path(..., description="Stock symbol", pattern=SYM_RE),
     period: str = Query("quarter", description="Period (quarter/annual)")
 ):
     """Get balance sheet"""
@@ -215,7 +216,7 @@ async def get_balance_sheet(
 
 @router.get("/financials/cash-flow/{symbol}", response_model=FinancialStatementResponse)
 async def get_cash_flow(
-    symbol: str = Path(..., description="Stock symbol"),
+    symbol: str = Path(..., description="Stock symbol", pattern=SYM_RE),
     period: str = Query("quarter", description="Period (quarter/annual)")
 ):
     """Get cash flow statement"""
@@ -238,7 +239,7 @@ async def get_cash_flow(
 
 @router.get("/metrics/key-metrics/{symbol}", response_model=KeyMetricsResponse)
 async def get_key_metrics(
-    symbol: str = Path(..., description="Stock symbol"),
+    symbol: str = Path(..., description="Stock symbol", pattern=SYM_RE),
     period: str = Query("quarter", description="Period (quarter/annual)")
 ):
     """Get key financial metrics"""
@@ -259,7 +260,7 @@ async def get_key_metrics(
 
 @router.get("/metrics/financial-ratios/{symbol}", response_model=KeyMetricsResponse)
 async def get_financial_ratios(
-    symbol: str = Path(..., description="Stock symbol"),
+    symbol: str = Path(..., description="Stock symbol", pattern=SYM_RE),
     period: str = Query("quarter", description="Period (quarter/annual)")
 ):
     """Get financial ratios"""
@@ -279,7 +280,7 @@ async def get_financial_ratios(
 
 
 @router.get("/metrics/financial-scores/{symbol}", response_model=KeyMetricsResponse)
-async def get_financial_scores(symbol: str = Path(..., description="Stock symbol")):
+async def get_financial_scores(symbol: str = Path(..., description="Stock symbol", pattern=SYM_RE)):
     """Get financial health scores"""
     try:
         scores = optimized_fmp_loader.get_financial_scores(symbol)
@@ -324,7 +325,7 @@ async def get_market_news(limit: int = Query(20, description="Number of articles
 
 @router.get("/comprehensive/{symbol}", response_model=ComprehensiveDataResponse)
 async def get_comprehensive_data(
-    symbol: str = Path(..., description="Stock symbol"),
+    symbol: str = Path(..., description="Stock symbol", pattern=SYM_RE),
     include_analyst: bool = Query(True, description="Include analyst data"),
     include_news: bool = Query(False, description="Include market news")
 ):
@@ -406,7 +407,7 @@ class OnDemandRequest(BaseModel):
 @router.post("/bulk/on-demand/{symbol}", response_model=Dict[str, Any])
 async def get_on_demand_bulk(
     request: OnDemandRequest,
-    symbol: str = Path(..., description="Stock symbol")
+    symbol: str = Path(..., description="Stock symbol", pattern=SYM_RE)
 ):
     """Get multiple on-demand data types for a symbol"""
     try:

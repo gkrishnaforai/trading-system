@@ -15,6 +15,7 @@ from datetime import date, datetime, timezone
 from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
+from app.api.params import SymPath, SymQ, SymQOpt
 
 from app.utils.auth import get_current_user
 
@@ -2834,7 +2835,7 @@ async def hidden_gems_performance():
 
 
 @router.post("/research/{sym}")
-async def research_one(sym: str):
+async def research_one(sym: SymPath):
     """Run the research engine for one symbol — same path as the
     'research' job and POST /admin/research/{sym}; this route exists
     so the admin-proxied UI button can reach it."""
@@ -2870,7 +2871,7 @@ async def pilot_report():
 
 
 @router.get("/symbol/{sym}/technicals")
-async def symbol_technicals(sym: str):
+async def symbol_technicals(sym: SymPath):
     """On-demand technical read for one symbol — live bars, indicators,
     classification. Bypasses the cache; user-driven lookups want the
     freshest bar, not the last batch's."""
@@ -2924,7 +2925,7 @@ async def symbol_technicals(sym: str):
 
 
 @router.get("/symbol/{sym}/fundamentals")
-async def symbol_fundamentals(sym: str):
+async def symbol_fundamentals(sym: SymPath):
     """On-demand fundamental read — stored flags/snapshot + live
     yfinance profile when the DB has nothing on the symbol."""
     from app.database import db
@@ -2961,7 +2962,7 @@ async def symbol_fundamentals(sym: str):
 
 
 @router.get("/symbol/{sym}/fv-resolve")
-async def fv_resolve(sym: str, force: bool = False):
+async def fv_resolve(sym: SymPath, force: bool = False):
     """Resolve FV for one symbol — reuse-friendly by default;
     force=true skips the reuse check and recomputes under the
     current code. The escape hatch for 'engine changed, old cache'
@@ -3010,7 +3011,7 @@ async def sector_timing():
 
 
 @router.get("/guidance/{symbol}")
-async def guidance_one(symbol: str):
+async def guidance_one(symbol: SymPath):
     """Latest guidance card — normalized claims + outlook/quality."""
     import asyncio
     from app.signals.guidance_intel import latest
@@ -3042,7 +3043,7 @@ async def resilience_all():
 
 
 @router.get("/resilience/{symbol}")
-async def resilience_one(symbol: str):
+async def resilience_one(symbol: SymPath):
     """Full score card for one symbol — scores + checks + flags."""
     import asyncio
     from app.signals import resilience_engine as re_mod
@@ -3080,7 +3081,7 @@ async def universe_snapshot_stats():
 
 
 @router.get("/symbol/{sym}/health")
-async def symbol_health(sym: str):
+async def symbol_health(sym: SymPath):
     """The per-stock health card — fundamental state + tape state +
     growth/quality + conviction/gem/hedge reads + future themes,
     synthesized into a verdict that names conflicts (strong
@@ -3132,7 +3133,7 @@ async def symbol_health(sym: str):
 
 
 @router.get("/symbol/{sym}/thesis-history")
-async def symbol_thesis_history(sym: str, days: int = 180, limit: int = 50):
+async def symbol_thesis_history(sym: SymPath, days: int = 180, limit: int = 50):
     """The thesis timeline — every journaled coverage_start /
     status_transition / leg_change for a symbol, newest first, with
     the evidence snapshot that produced each change. Flat days are
@@ -3161,7 +3162,7 @@ async def readiness_board():
 
 
 @router.get("/symbol/{sym}/tailwinds")
-async def symbol_tailwinds(sym: str):
+async def symbol_tailwinds(sym: SymPath):
     """Pre-revenue channel journal for one symbol — extracted from the
     live alert_items catalyst flow, corroboration-promoted."""
     from app.signals import tailwinds as tw
@@ -3169,7 +3170,7 @@ async def symbol_tailwinds(sym: str):
 
 
 @router.post("/symbol/{sym}/analyze-doc")
-async def analyze_doc(sym: str, body: dict):
+async def analyze_doc(sym: SymPath, body: dict):
     """Curated-document extraction — paste an article/note, bounded
     LLM pass returns quote-grounded claims; channel/risk claims journal
     into tailwinds, watch items into thesis_watches. The LLM never
@@ -3182,7 +3183,7 @@ async def analyze_doc(sym: str, body: dict):
 
 
 @router.get("/symbol/{sym}/earnings-completion")
-async def symbol_earnings_completion(sym: str):
+async def symbol_earnings_completion(sym: SymPath):
     """Quarter-completion checklist — per recent print, what the
     engine has journaled (print, verdict, 8-K, 10-Q/10-K filing,
     XBRL facts, quarterly row, report, drivers) vs what's still
@@ -3193,7 +3194,7 @@ async def symbol_earnings_completion(sym: str):
 
 
 @router.get("/symbol/{sym}/swing-check")
-async def symbol_swing_check(sym: str):
+async def symbol_swing_check(sym: SymPath):
     """On-demand: run the real swing-screener evaluation for ONE
     symbol — fresh bars, setup detection, permission, score,
     entry/stop/target — same path the nightly screen uses."""
@@ -3238,7 +3239,7 @@ async def sector_rotation_replay(etf: str, start: str, end: str):
 
 
 @router.get("/symbol/{sym}/priced-in")
-async def symbol_priced_in(sym: str, days: int = 90):
+async def symbol_priced_in(sym: SymPath, days: int = 90):
     """Growth priced-in — the inverse read over the latest FV run:
     required CAGR under our exit multiple, forecast-vs-required gap,
     compression drag, bear/base/bull bands, 0-100 priced-in score."""
@@ -3251,7 +3252,7 @@ async def symbol_priced_in(sym: str, days: int = 90):
 
 
 @router.get("/symbol/{sym}/valuation-decision")
-async def symbol_valuation_decision(sym: str, days: int = 90):
+async def symbol_valuation_decision(sym: SymPath, days: int = 90):
     """Valuation decision — quality × priced-in matrix, thesis
     integrity, entry/trim/exit bands. Advisory, journaled daily."""
     from app.valuation import decision as vd
@@ -3263,7 +3264,7 @@ async def symbol_valuation_decision(sym: str, days: int = 90):
 
 
 @router.get("/symbol/{sym}/narrative-claims")
-async def symbol_narrative_claims(sym: str, history: bool = False):
+async def symbol_narrative_claims(sym: SymPath, history: bool = False):
     """What the market believes — provenance-typed claims (guidance,
     estimates, facts, hypotheses) with evidentiary status. Claims are
     collected from journaled engine outputs; LLM hypotheses never
@@ -3277,7 +3278,7 @@ async def symbol_narrative_claims(sym: str, history: bool = False):
 
 
 @router.get("/symbol/{sym}/expectations-report")
-async def symbol_expectations_report(sym: str):
+async def symbol_expectations_report(sym: SymPath):
     """The five answers, composed from journaled rows — what the
     market believes, evidence-backed drivers, priced-in, FV bands,
     and what would change the conclusion. None where a leg is
@@ -3363,7 +3364,7 @@ async def journal_grades_read(kind: Optional[str] = None):
 
 
 @router.get("/symbol/{sym}/recovery-verdict")
-async def symbol_recovery_verdict(sym: str):
+async def symbol_recovery_verdict(sym: SymPath):
     """Latest recovery verdict + 30d of journaled history — the
     composition layer's answer: state, advisory decision, gates,
     conflicts, required confirmation, invalidation."""
@@ -3385,7 +3386,7 @@ async def symbol_recovery_verdict(sym: str):
 
 
 @router.get("/symbol/{sym}/options-screen")
-async def symbol_options_screen(sym: str):
+async def symbol_options_screen(sym: SymPath):
     """On-demand: LEAPS screen for ONE symbol — direction verdict,
     contract candidates (delta/extrinsic/spread/OI scoring), IV +
     IV/HV, the iv_snapshots write."""
@@ -3394,7 +3395,7 @@ async def symbol_options_screen(sym: str):
 
 
 @router.post("/symbol/{sym}/refresh")
-async def symbol_refresh(sym: str):
+async def symbol_refresh(sym: SymPath):
     """On-demand: fetch this one symbol's bars now, store them, and
     recompute + persist its momentum flag — a single-stock refresh
     without running the whole batch."""
@@ -3420,7 +3421,7 @@ async def symbol_refresh(sym: str):
 
 
 @router.post("/symbol/{sym}/fv-refresh")
-async def symbol_fv_refresh(sym: str):
+async def symbol_fv_refresh(sym: SymPath):
     """Full one-symbol FV refresh: refetch the FMP fundamentals bundle
     (eps_forward, estimates, TTM actuals) then re-resolve — the
     post-print path on demand. The plain recompute only re-prices on
@@ -3430,7 +3431,7 @@ async def symbol_fv_refresh(sym: str):
 
 
 @router.post("/symbol/{sym}/fundamentals-refresh")
-async def symbol_fundamentals_refresh(sym: str):
+async def symbol_fundamentals_refresh(sym: SymPath):
     """On-demand: rebuild this symbol's flywheel from the provider
     (rev/eps growth, estimate revisions, margins — cascades the
     earnings calendar), then re-classify + persist the fundamental
@@ -4027,7 +4028,7 @@ async def focus_members():
 
 
 @router.post("/focus/{symbol}")
-async def focus_add(symbol: str, thesis: str = ""):
+async def focus_add(symbol: SymPath, thesis: str = ""):
     """Track a name you don't hold — writes a tracking unit into the
     `futureStocks` book, which makes the symbol canonical coverage
     (book_symbols → every job, incl. the deep watcher)."""
@@ -4045,7 +4046,7 @@ async def focus_add(symbol: str, thesis: str = ""):
 
 
 @router.delete("/focus/{symbol}")
-async def focus_remove(symbol: str):
+async def focus_remove(symbol: SymPath):
     """Stop tracking a name — removes its watchlist row or futureStocks
     tracking unit. Real positions stay: you can't unwatch a holding,
     its membership comes from the book itself."""
@@ -4547,7 +4548,7 @@ async def short_squeeze_board():
 
 
 @router.get("/short-squeeze/{symbol}")
-async def short_squeeze_symbol(symbol: str):
+async def short_squeeze_symbol(symbol: SymPath):
     """Live squeeze eval for one symbol + recent SI/SV series — the
     evidence behind the verdict."""
     from app.signals import short_squeeze
@@ -4652,7 +4653,7 @@ async def earnings_watch_latest(days: int = 7):
 
 
 @router.get("/forward-outlook")
-async def forward_outlook(sym: Optional[str] = None):
+async def forward_outlook(sym: SymQOpt = None):
     """Engine A+B output for the regime page — market analogs →
     forward outcome stats at 5d..252d, plus (when sym) the stock's
     unconditional forward distribution and the event study."""
@@ -4670,7 +4671,7 @@ async def forward_outlook(sym: Optional[str] = None):
 
 
 @router.get("/expected-option-pnl")
-async def expected_option_pnl(sym: str, strike: float, expiry: str,
+async def expected_option_pnl(sym: SymQ, strike: float, expiry: str,
                               premium: float, iv: Optional[float] = None):
     """Engine C — Σ p_i × (BS(S_i, IV_i) − premium) under the FV
     scenario distribution. Contract params come from the chain quote
@@ -4691,7 +4692,7 @@ async def fwd_eps_audit():
 
 
 @router.get("/earnings-report/{symbol}")
-async def earnings_report(symbol: str, date: str | None = None,
+async def earnings_report(symbol: SymPath, date: str | None = None,
                           version: int | None = None):
     """The versioned per-print earnings report — headline, vs-
     consensus highlights, growth, quality, guidance, verdict.
@@ -4714,7 +4715,7 @@ async def earnings_report(symbol: str, date: str | None = None,
 
 
 @router.get("/earnings-report/{symbol}/versions")
-async def earnings_report_versions(symbol: str):
+async def earnings_report_versions(symbol: SymPath):
     """Every journaled report version for a symbol — the audit list."""
     from app.signals import earnings_report as er
     return {"symbol": symbol.upper(),
@@ -4730,7 +4731,7 @@ async def earnings_reports_feed(days: int = 30):
 
 
 @router.post("/earnings-report/{symbol}/rebuild")
-async def earnings_report_rebuild(symbol: str, date: str | None = None):
+async def earnings_report_rebuild(symbol: SymPath, date: str | None = None):
     """Recompose + append a new version — e.g. after a surprise %
     backfill or a manual driver edit. Never overwrites history."""
     from app.signals import earnings_report as er
@@ -4773,7 +4774,7 @@ async def leveraged_swings(funds: float | None = None):
 
 
 @router.get("/trade-plans/suggest")
-async def tp_suggest(sym: str, uc: str = "swing",
+async def tp_suggest(sym: SymQ, uc: str = "swing",
                      px: float | None = None):
     """Engine-proposed plan for a symbol+use-case — structure stop,
     R-targets, trail rule, time stop computed from stored levels.
@@ -4970,7 +4971,7 @@ async def intraday_recovery_board():
 
 
 @router.get("/intraday-recovery/{symbol}/session")
-async def intraday_recovery_session(symbol: str):
+async def intraday_recovery_session(symbol: SymPath):
     """One symbol's session story — 5m bars + vwap path + journaled
     eval timeline + signal transitions + overnight gap. Read-only
     over stored rows; powers the expandable row on the regime page."""
@@ -5013,7 +5014,7 @@ async def competitive_board():
 
 
 @router.get("/competitive/{symbol}")
-async def competitive_detail(symbol: str):
+async def competitive_detail(symbol: SymPath):
     """One name's competitive picture — latest CRS plus every
     journaled threat claim (source, stage, status, share range)."""
     from app.signals import competitive_risk
@@ -5030,7 +5031,7 @@ async def agentic_infra_board():
 
 
 @router.get("/agentic-infra/{symbol}")
-async def agentic_infra_detail(symbol: str):
+async def agentic_infra_detail(symbol: SymPath):
     """One name's agentic-infrastructure picture — AIS, legs with
     notes, sublayers, seed status."""
     from app.signals import agentic_infra
@@ -5039,7 +5040,7 @@ async def agentic_infra_detail(symbol: str):
 
 
 @router.get("/cycle/{symbol}/history")
-async def cycle_history(symbol: str):
+async def cycle_history(symbol: SymPath):
     """Quarter-over-quarter snapshots for one name — composite, legs,
     decision, peak-window movement. The evidence behind 'pulled
     forward' / 'pushed out'."""
@@ -5164,7 +5165,7 @@ async def planner_books():
 
 @router.get("/posts")
 async def posts(kind: str | None = None, limit: int = 50,
-                sym: str | None = None):
+                sym: SymQOpt = None):
     """Published insights — daily briefs, receipts recaps, mover
     explainers. Lazy-publishes today's brief when missing so the
     insights page never waits on a cron."""
@@ -5201,7 +5202,7 @@ async def post(slug: str):
 
 
 @router.post("/posts/generate")
-async def posts_generate(sym: str | None = None):
+async def posts_generate(sym: SymQOpt = None):
     """Manual post generation — daily brief, receipts recap, and
     optionally a mover explainer for one symbol."""
     from app.signals import post_engine
@@ -5330,7 +5331,7 @@ async def company_health_board(symbols: str | None = None,
 
 
 @router.get("/company-health/{sym}")
-async def company_health_symbol(sym: str, quarters: int = 8,
+async def company_health_symbol(sym: SymPath, quarters: int = 8,
                                 user: dict = Depends(get_current_user)):
     """Per-symbol fundamentals dossier — health journal + canonical
     statements + ratios + filing events, all data_source='sec_edgar'.

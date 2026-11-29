@@ -4,6 +4,7 @@ Industry-standard portfolio management with user authentication, audit trails, a
 """
 
 from fastapi import APIRouter, Depends, HTTPException, status, Form
+from app.api.params import SymPath, SymBody
 from pydantic import BaseModel, EmailStr
 from typing import List, Optional, Dict, Any
 from datetime import datetime, date, time
@@ -76,7 +77,7 @@ class PortfolioResponse(BaseModel):
     holdings_count: int = 0
 
 class HoldingCreate(BaseModel):
-    symbol: str
+    symbol: SymBody
     asset_type: str
     shares_held: Decimal = Decimal("0")
     average_cost: Decimal = Decimal("0")
@@ -84,7 +85,7 @@ class HoldingCreate(BaseModel):
 
 class HoldingResponse(BaseModel):
     id: str  # UUID string
-    symbol: str
+    symbol: SymBody
     asset_type: str
     shares_held: Decimal
     average_cost: Decimal
@@ -119,7 +120,7 @@ class HoldingValuationResponse(BaseModel):
 
 
 class RebalanceSuggestion(BaseModel):
-    symbol: str
+    symbol: SymBody
     action: str
     reason: str
     current_allocation_pct: Optional[Decimal] = None
@@ -134,7 +135,7 @@ class PortfolioValuationResponse(BaseModel):
 
 class SignalHistoryResponse(BaseModel):
     id: int
-    symbol: str
+    symbol: SymBody
     signal_type: str
     confidence: Decimal
     price: Decimal
@@ -766,7 +767,7 @@ async def add_holding(
     )
 @router.get("/symbols/{symbol}/signals", response_model=List[SignalHistoryResponse])
 async def get_symbol_signal_history(
-    symbol: str,
+    symbol: SymPath,
     limit: int = 50,
     current_user: dict = Depends(get_current_user),
     db=Depends(get_db)

@@ -4,6 +4,7 @@ Industry-standard portfolio management with proper stocks table integration
 """
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from app.api.params import SymPath, SymBody
 from pydantic import BaseModel, EmailStr
 from typing import List, Optional, Dict, Any
 from datetime import datetime, date, time, timedelta
@@ -72,7 +73,7 @@ class PortfolioResponse(BaseModel):
     total_invested: Decimal = Decimal("0")
 
 class HoldingCreate(BaseModel):
-    symbol: str  # Stock symbol from stocks table
+    symbol: SymBody  # Stock symbol from stocks table
     asset_type: str = "stock"
     shares_held: Decimal = Decimal("0")
     average_cost: Decimal = Decimal("0")
@@ -81,7 +82,7 @@ class HoldingCreate(BaseModel):
 class HoldingResponse(BaseModel):
     id: str  # UUID
     portfolio_id: str  # UUID
-    symbol: str
+    symbol: SymBody
     asset_type: str
     shares_held: Decimal
     average_cost: Decimal
@@ -99,7 +100,7 @@ class HoldingResponse(BaseModel):
 
 class SignalHistoryResponse(BaseModel):
     id: str  # UUID
-    symbol: str
+    symbol: SymBody
     signal_type: str
     confidence: Decimal
     price: Decimal
@@ -801,7 +802,7 @@ async def add_holding(
 @router.put("/portfolios/{portfolio_id}/holdings/{symbol}", response_model=HoldingResponse)
 async def update_holding(
     portfolio_id: str,
-    symbol: str,
+    symbol: SymPath,
     holding_data: HoldingCreate,
     request: Request,
     current_user: dict = Depends(get_current_user),
@@ -900,7 +901,7 @@ async def update_holding(
 @router.delete("/portfolios/{portfolio_id}/holdings/{symbol}")
 async def delete_holding(
     portfolio_id: str,
-    symbol: str,
+    symbol: SymPath,
     request: Request,
     current_user: dict = Depends(get_current_user),
     db=Depends(get_db)
@@ -968,7 +969,7 @@ async def search_stocks(
 
 @router.get("/stocks/{symbol}", response_model=Dict[str, Any])
 async def get_stock_info(
-    symbol: str,
+    symbol: SymPath,
     current_user: dict = Depends(get_current_user),
     db=Depends(get_db)
 ):

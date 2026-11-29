@@ -4,6 +4,7 @@ Endpoints for managing automated data refresh scheduling
 """
 
 from fastapi import APIRouter, HTTPException, BackgroundTasks
+from app.api.params import SymPath, SymQOpt, SymBody, SYM_RE
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any
 from datetime import datetime
@@ -17,7 +18,7 @@ logger = get_logger("data_scheduler_api")
 router = APIRouter(tags=["data-scheduler"])
 
 class ScheduleRequest(BaseModel):
-    symbol: str = Field(..., description="Stock symbol to schedule")
+    symbol: SymBody = Field(..., description="Stock symbol to schedule", pattern=SYM_RE)
     data_types: Optional[List[str]] = Field(
         default=["price_historical", "indicators", "fundamentals", "earnings"],
         description="Data types to schedule for refresh"
@@ -26,7 +27,7 @@ class ScheduleRequest(BaseModel):
 class ScheduleResponse(BaseModel):
     success: bool
     message: str
-    symbol: str
+    symbol: SymBody
     scheduled_data_types: List[str]
 
 class SchedulerStatusResponse(BaseModel):
@@ -154,7 +155,7 @@ async def get_scheduler_status():
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.delete("/schedule/{symbol}")
-async def remove_symbol_schedule(symbol: str, data_type: Optional[str] = None):
+async def remove_symbol_schedule(symbol: SymPath, data_type: Optional[str] = None):
     """Remove a symbol from refresh schedule"""
     try:
         await scheduler.remove_symbol_schedule(symbol, data_type)
@@ -203,7 +204,7 @@ async def get_upcoming_refreshes(limit: int = 20):
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/history")
-async def get_refresh_history(symbol: Optional[str] = None, limit: int = 50):
+async def get_refresh_history(symbol: SymQOpt = None, limit: int = 50):
     """Get refresh history"""
     try:
         # This would require a separate history table

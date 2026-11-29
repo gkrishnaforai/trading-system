@@ -5,6 +5,7 @@ Generate signals for multiple symbols using swing engines
 """
 
 from fastapi import APIRouter, HTTPException
+from app.api.params import SymBody
 from pydantic import BaseModel
 from typing import Optional, Dict, Any, List
 import sys
@@ -23,7 +24,7 @@ from app.signal_engines.signal_calculator_core import SignalConfig, MarketCondit
 router = APIRouter()
 
 class SignalRequest(BaseModel):
-    symbol: str
+    symbol: SymBody
     date: Optional[str] = None  # Format: YYYY-MM-DD
 
 class SignalResponse(BaseModel):

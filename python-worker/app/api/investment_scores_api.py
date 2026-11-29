@@ -4,6 +4,7 @@ from datetime import date
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException
+from app.api.params import SymQ, SymBody
 from pydantic import BaseModel
 
 from app.services.investment_scoring_engine import investment_scoring_engine
@@ -13,7 +14,7 @@ router = APIRouter(tags=["investment-scores"])
 
 
 class ComputeInvestmentScoreRequest(BaseModel):
-    symbol: str
+    symbol: SymBody
     as_of_date: date
     scoring_version: str = "v1"
     persist: bool = True
@@ -94,7 +95,7 @@ async def compute_investment_scores_bulk(req: BulkComputeInvestmentScoresRequest
 
 
 @router.get("/investment-scores/latest")
-async def get_latest_investment_score(symbol: str, scoring_version: Optional[str] = None) -> Dict[str, Any]:
+async def get_latest_investment_score(symbol: SymQ, scoring_version: Optional[str] = None) -> Dict[str, Any]:
     sym = (symbol or "").strip().upper()
     if not sym:
         raise HTTPException(status_code=400, detail="symbol must be non-empty")
@@ -106,7 +107,7 @@ async def get_latest_investment_score(symbol: str, scoring_version: Optional[str
 
 
 @router.get("/investment-scores/history")
-async def get_investment_score_history(symbol: str, limit: int = 60) -> Dict[str, Any]:
+async def get_investment_score_history(symbol: SymQ, limit: int = 60) -> Dict[str, Any]:
     sym = (symbol or "").strip().upper()
     if not sym:
         raise HTTPException(status_code=400, detail="symbol must be non-empty")

@@ -4,6 +4,7 @@ Provides real-time audit data for FMP API integration and data loading monitorin
 """
 
 from fastapi import APIRouter, HTTPException, Query
+from app.api.params import SymBody, SymPath
 from typing import List, Dict, Any, Optional
 from datetime import datetime, date
 from pydantic import BaseModel
@@ -26,7 +27,7 @@ class FmpApiStatusResponse(BaseModel):
 
 class SymbolDataAvailability(BaseModel):
     """Model for symbol data availability"""
-    symbol: str
+    symbol: SymBody
     data_completeness: int
     uses_fmp_api: bool
     missing_data_types: List[str]
@@ -36,7 +37,7 @@ class AuditRecord(BaseModel):
     """Model for audit record"""
     timestamp: str
     level: str
-    symbol: str
+    symbol: SymBody
     operation: str
     provider: Optional[str] = None
     duration_ms: int
@@ -415,7 +416,7 @@ async def get_audit_records(
         raise HTTPException(status_code=500, detail=str(e))
 
 @audit_router.post("/reload-symbol/{symbol}")
-async def reload_symbol_data(symbol: str):
+async def reload_symbol_data(symbol: SymPath):
     """Trigger data reload for a specific symbol"""
     try:
         # Import here to avoid circular imports

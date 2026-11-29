@@ -4,6 +4,7 @@ from datetime import date
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, HTTPException
+from app.api.params import SymQ, SymBody
 from pydantic import BaseModel
 
 from app.services.company_profile_scores_auto_service import company_profile_scores_auto_service
@@ -13,7 +14,7 @@ router = APIRouter(tags=["company-profile-scores-auto"])
 
 
 class ComputeCompanyProfileAutoRequest(BaseModel):
-    symbol: str
+    symbol: SymBody
     as_of_date: date
     scoring_version: str = "v1"
     persist: bool = True
@@ -44,7 +45,7 @@ async def compute_company_profile_scores_auto(req: ComputeCompanyProfileAutoRequ
 
 @router.get("/company-profile-scores/auto/latest")
 async def get_company_profile_scores_auto_latest(
-    symbol: str,
+    symbol: SymQ,
     as_of_date: date,
     scoring_version: Optional[str] = None,
 ) -> Dict[str, Any]:
@@ -63,7 +64,7 @@ async def get_company_profile_scores_auto_latest(
 
 
 @router.get("/company-profile-scores/auto/history")
-async def get_company_profile_scores_auto_history(symbol: str, limit: int = 60) -> Dict[str, Any]:
+async def get_company_profile_scores_auto_history(symbol: SymQ, limit: int = 60) -> Dict[str, Any]:
     sym = (symbol or "").strip().upper()
     if not sym:
         raise HTTPException(status_code=400, detail="symbol must be non-empty")

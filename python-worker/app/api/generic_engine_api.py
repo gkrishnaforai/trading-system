@@ -5,6 +5,7 @@ Adaptable API for various ETFs and stocks using generic swing engine
 """
 
 from fastapi import APIRouter, HTTPException
+from app.api.params import SymBody
 from pydantic import BaseModel
 from typing import Optional, Dict, Any, List
 import sys
@@ -25,7 +26,7 @@ from app.observability.logging import get_logger
 router = APIRouter()
 
 class GenericSignalRequest(BaseModel):
-    symbol: str
+    symbol: SymBody
     date: Optional[str] = None  # Format: YYYY-MM-DD
 
 class GenericSignalResponse(BaseModel):

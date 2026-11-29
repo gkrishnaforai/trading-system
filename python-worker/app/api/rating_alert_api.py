@@ -6,6 +6,7 @@ REST API for rating updates, price targets, and alert management
 import logging
 from typing import Dict, List, Any, Optional
 from fastapi import APIRouter, HTTPException, Query, Body, Path
+from app.api.params import SYM_RE
 from pydantic import BaseModel, Field
 
 from app.services.rating_service import rating_service
@@ -47,7 +48,7 @@ class ApiResponse(BaseModel):
 
 # Rating Management Endpoints
 @router.get("/ratings/{symbol}", response_model=Dict[str, Any])
-async def get_rating_data(symbol: str = Path(..., description="Stock symbol")):
+async def get_rating_data(symbol: str = Path(..., description="Stock symbol", pattern=SYM_RE)):
     """Get current rating data and history for a symbol"""
     try:
         summary = await rating_service.get_rating_summary(symbol.upper())
@@ -69,7 +70,7 @@ async def get_rating_data(symbol: str = Path(..., description="Stock symbol")):
 
 
 @router.post("/ratings/update/{symbol}", response_model=Dict[str, Any])
-async def update_rating_data(symbol: str = Path(..., description="Stock symbol")):
+async def update_rating_data(symbol: str = Path(..., description="Stock symbol", pattern=SYM_RE)):
     """Update rating data for a specific symbol"""
     try:
         change = await rating_service.update_symbol_ratings(symbol.upper())
@@ -267,7 +268,7 @@ async def add_symbols_to_alert(
 @router.delete("/alerts/{alert_id}/symbols/{symbol}", response_model=Dict[str, Any])
 async def remove_symbol_from_alert(
     alert_id: str = Path(..., description="Alert ID"),
-    symbol: str = Path(..., description="Stock symbol to remove"),
+    symbol: str = Path(..., description="Stock symbol to remove", pattern=SYM_RE),
     user_id: str = Query(..., description="User ID")
 ):
     """Remove a stock symbol from an alert"""

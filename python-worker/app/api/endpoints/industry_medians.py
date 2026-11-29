@@ -3,6 +3,7 @@ Industry Medians API Endpoints
 """
 
 from fastapi import APIRouter, HTTPException
+from app.api.params import SymPath
 from typing import Dict, Any, Optional
 from app.services.industry_median_service import IndustryMedianService
 
@@ -46,7 +47,7 @@ async def get_all_industry_medians(industry: str):
     return result
 
 @router.get("/symbol/{symbol}/industry-comparison")
-async def get_symbol_industry_comparison(symbol: str):
+async def get_symbol_industry_comparison(symbol: SymPath):
     """Compare symbol's metrics against industry medians"""
     try:
         from sqlalchemy import text

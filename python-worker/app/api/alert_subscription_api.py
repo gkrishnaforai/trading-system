@@ -6,6 +6,7 @@ REST API for managing alert subscriptions
 import logging
 from typing import Dict, List, Any, Optional
 from fastapi import APIRouter, HTTPException, Query, Body
+from app.api.params import SymPath, SYM_RE, SymBody
 from pydantic import BaseModel, Field
 
 from app.services.alert_subscription_service import alert_subscription_service
@@ -18,7 +19,7 @@ router = APIRouter(prefix="/api/v1/alert-subscriptions", tags=["alert-subscripti
 
 # Pydantic models for API
 class SubscriptionRequest(BaseModel):
-    symbol: str = Field(..., description="Stock symbol")
+    symbol: SymBody = Field(..., description="Stock symbol", pattern=SYM_RE)
     alert_type: str = Field(..., description="Alert type")
     priority: int = Field(default=2, ge=1, le=5, description="Priority (1=High, 5=Low)")
     config: Dict[str, Any] = Field(default_factory=dict, description="Alert configuration")
@@ -62,7 +63,7 @@ async def get_alert_types():
 @router.get("/subscriptions", response_model=Dict[str, Any])
 async def get_subscriptions(
     alert_type: Optional[str] = Query(None, description="Filter by alert type"),
-    symbol: Optional[str] = Query(None, description="Filter by symbol")
+    symbol: Optional[str] = Query(None, description="Filter by symbol", pattern=SYM_RE)
 ):
     """Get active alert subscriptions"""
     try:
@@ -121,7 +122,7 @@ async def subscribe_symbol(request: SubscriptionRequest):
 
 
 @router.delete("/unsubscribe/{symbol}/{alert_type}", response_model=SubscriptionResponse)
-async def unsubscribe_symbol(symbol: str, alert_type: str):
+async def unsubscribe_symbol(symbol: SymPath, alert_type: str):
     """Unsubscribe a symbol from an alert type"""
     try:
         success = await alert_subscription_service.unsubscribe_symbol(

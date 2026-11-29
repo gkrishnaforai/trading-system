@@ -6,6 +6,7 @@ Provides institutional-grade growth quality assessment for portfolio management.
 """
 
 from fastapi import APIRouter, HTTPException, Depends
+from app.api.params import SymPath, SymBody
 from pydantic import BaseModel, Field
 from typing import Dict, Any, List, Optional
 from datetime import date, datetime
@@ -45,7 +46,7 @@ class DomainRiskResponse(BaseModel):
 
 class EarlyWarningResponse(BaseModel):
     """Early warning analysis response model"""
-    symbol: str
+    symbol: SymBody
     analysis_date: date
     overall_risk: str
     domain_risks: DomainRiskResponse
@@ -56,7 +57,7 @@ class EarlyWarningResponse(BaseModel):
 
 class GrowthQualitySignalResponse(BaseModel):
     """Growth quality signal response model"""
-    symbol: str
+    symbol: SymBody
     signal_type: str
     confidence: float
     technical_action: str
@@ -73,7 +74,7 @@ class GrowthQualitySignalResponse(BaseModel):
 
 class GrowthHealthStateResponse(BaseModel):
     """Institutional-grade growth health assessment"""
-    symbol: str
+    symbol: SymBody
     structural_risk: str  # LOW, MEDIUM, HIGH
     growth_phase: str  # HEALTHY_COMPOUNDER, MATURE_COMPOUNDER, GROWTH_DEGRADATION, GROWTH_BREAKDOWN
     investment_posture: str  # BUY, HOLD_SELECTIVE_ADD, TRIM_REDUCE, EXIT_AVOID
@@ -104,7 +105,7 @@ class PortfolioGrowthAnalysisResponse(BaseModel):
 
 @router.get("/early-warning/{symbol}", response_model=EarlyWarningResponse)
 async def get_early_warning_analysis(
-    symbol: str
+    symbol: SymPath
     # current_user: Dict = Depends(get_current_user)  # Temporarily removed for testing
 ):
     """
@@ -152,7 +153,7 @@ async def get_early_warning_analysis(
 
 @router.get("/signal/{symbol}", response_model=GrowthQualitySignalResponse)
 async def get_growth_quality_signal(
-    symbol: str,
+    symbol: SymPath,
     price: Optional[float] = None
     # current_user: Dict = Depends(get_current_user)  # Temporarily removed for testing
 ):
@@ -311,7 +312,7 @@ async def analyze_portfolio_growth_quality(
 
 @router.get("/risk-metrics/{symbol}")
 async def get_growth_risk_metrics(
-    symbol: str
+    symbol: SymPath
     # current_user: Dict = Depends(get_current_user)  # Temporarily removed for testing
 ):
     """
@@ -421,7 +422,7 @@ def _generate_portfolio_recommendations(risk_distribution: Dict[str, int],
 
 @router.get("/growth-health/{symbol}", response_model=GrowthHealthStateResponse)
 async def get_growth_health_classification(
-    symbol: str
+    symbol: SymPath
 ):
     """
     Get institutional-grade growth health classification

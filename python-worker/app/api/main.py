@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional
 import uuid
 from uuid import uuid4
 from fastapi import APIRouter, HTTPException, BackgroundTasks
+from app.api.params import SymPath
 from pydantic import BaseModel
 
 from app.database import db
@@ -429,7 +430,7 @@ async def run_trading_decisions_v2(req: TradingDecisionV2RunRequest) -> Dict[str
 
 
 @router.get("/trading-v2/decisions/latest/{symbol}")
-async def get_latest_trading_decision_v2(symbol: str) -> Dict[str, Any]:
+async def get_latest_trading_decision_v2(symbol: SymPath) -> Dict[str, Any]:
     """Fetch latest persisted trading decision v2 for a symbol."""
     try:
         from app.services.trading_decision_v2_service import TradingDecisionV2Service
@@ -443,7 +444,7 @@ async def get_latest_trading_decision_v2(symbol: str) -> Dict[str, Any]:
 
 
 @router.get("/trading-v3/decisions/latest/{symbol}")
-async def get_latest_trading_decision_v3(symbol: str) -> Dict[str, Any]:
+async def get_latest_trading_decision_v3(symbol: SymPath) -> Dict[str, Any]:
     """Fetch latest persisted trading decision v3 for a symbol."""
     try:
         from app.services.trading_decision_v3_service import TradingDecisionV3Service
@@ -751,7 +752,7 @@ async def get_screener_results(screener_id: str):
 
 
 @router.get("/data/{symbol}")
-async def get_symbol_data(symbol: str, limit: int = 10):
+async def get_symbol_data(symbol: SymPath, limit: int = 10):
     """Get basic market data for a symbol"""
     try:
         # Get latest intraday data

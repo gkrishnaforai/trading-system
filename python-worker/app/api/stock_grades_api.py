@@ -4,6 +4,7 @@ Follows SOLID: Single Responsibility Principle
 RESTful API for stock grades and consensus data
 """
 from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks, Query, Form
+from app.api.params import SymPath, SymBody, SYM_RE
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any
 from datetime import datetime, date
@@ -22,7 +23,7 @@ router = APIRouter(prefix="/grades", tags=["stock-grades"])
 # Pydantic models for request/response
 class StockGradeResponse(BaseModel):
     id: str
-    symbol: str
+    symbol: SymBody
     grade_date: str
     grading_company: str
     previous_grade: Optional[str]
@@ -32,7 +33,7 @@ class StockGradeResponse(BaseModel):
     data_source: str
 
 class AnalystDataResponse(BaseModel):
-    symbol: str
+    symbol: SymBody
     ratings: List[Dict[str, Any]]
     price_targets: List[Dict[str, Any]]
     grades: List[Dict[str, Any]]
@@ -41,7 +42,7 @@ class AnalystDataResponse(BaseModel):
 
 
 class ConsensusResponse(BaseModel):
-    symbol: str
+    symbol: SymBody
     strong_buy: int
     buy: int
     hold: int
@@ -97,7 +98,7 @@ async def get_consensus_service():
 # API Endpoints
 @router.get("/{symbol}/grades", response_model=List[StockGradeResponse])
 async def get_stock_grades(
-    symbol: str,
+    symbol: SymPath,
     limit: Optional[int] = Query(None, ge=1, le=1000, description="Maximum number of grades to return"),
     tier1_only: bool = Query(False, description="Only return Tier 1 firm grades"),
     service = Depends(get_grades_service)
@@ -122,7 +123,7 @@ async def get_stock_grades(
 
 @router.get("/{symbol}/consensus", response_model=ConsensusResponse)
 async def get_consensus(
-    symbol: str,
+    symbol: SymPath,
     service = Depends(get_grades_service)
 ):
     """Get consensus data for a symbol"""
@@ -145,7 +146,7 @@ async def get_consensus(
 
 @router.get("/{symbol}/recent-changes")
 async def get_recent_changes(
-    symbol: str,
+    symbol: SymPath,
     days: int = Query(7, ge=1, le=365, description="Number of days to look back"),
     service = Depends(get_grades_service)
 ):
@@ -169,7 +170,7 @@ async def get_recent_changes(
 
 @router.get("/{symbol}/recent-price-target-changes")
 async def get_recent_price_target_changes(
-    symbol: str,
+    symbol: SymPath,
     days: int = Query(30, ge=1, le=365, description="Number of days to look back"),
     service = Depends(get_grades_service)
 ):
@@ -193,7 +194,7 @@ async def get_recent_price_target_changes(
 
 @router.get("/{symbol}/consensus-history")
 async def get_consensus_history(
-    symbol: str,
+    symbol: SymPath,
     days: int = Query(30, ge=1, le=365, description="Number of days to look back"),
     service = Depends(get_grades_service)
 ):
@@ -216,7 +217,7 @@ async def get_consensus_history(
 
 
 @router.get("/{symbol}/analyst-ratings", response_model=AnalystDataResponse)
-async def get_analyst_ratings(symbol: str):
+async def get_analyst_ratings(symbol: SymPath):
     """Get analyst ratings and recommendations for a symbol"""
     try:
         logger.info(f"📊 Getting analyst ratings for {symbol}")
@@ -245,7 +246,7 @@ async def get_analyst_ratings(symbol: str):
 
 @router.get("/latest", response_model=Dict[str, Any])
 async def get_latest_grades(
-    symbol: Optional[str] = Query(None, description="Filter by symbol"),
+    symbol: Optional[str] = Query(None, description="Filter by symbol", pattern=SYM_RE),
     days: int = Query(7, description="Number of days to look back"),
     service = Depends(get_grades_service)
 ):
@@ -326,7 +327,7 @@ async def refresh_symbol_data(
 
 @router.post("/refresh/{symbol}", response_model=RefreshResponse)
 async def refresh_single_symbol(
-    symbol: str,
+    symbol: SymPath,
     background_tasks: BackgroundTasks,
     data_source: str = Query(default="fmp"),
     include_consensus: bool = Query(default=True),
@@ -556,7 +557,7 @@ async def refresh_single_symbol(
 
 @router.post("/update-consensus/{symbol}")
 async def update_consensus(
-    symbol: str,
+    symbol: SymPath,
     background_tasks: BackgroundTasks,
     consensus_service = Depends(get_consensus_service)
 ):

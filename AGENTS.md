@@ -87,6 +87,15 @@ rules → engineering charter → compliance rules.
   Authorization gates live server-side (`_health_scope`, role maps
   in middleware). Never put secrets/tokens/user-ids in query strings;
   symbol names and filters are fine.
+- Symbol params must be validated: `sym: SymPath` on `{sym}`/`{symbol}`
+  route segments, `SymQ`/`SymQOpt` on query params, `SymBody` on
+  pydantic bodies — all from `app/api/params.py` (`SYM_RE` charset:
+  alnum + `.` `-` `^` `=`, ≤15 chars). For params declared
+  `= Path(...)`/`= Query(...)`/`= Field(...)`, add `pattern=SYM_RE`
+  to the existing call instead of swapping the type.
+- Auth routes (`frontend/app/api/auth/*`) are rate-limited via
+  `lib/ratelimit.ts` — per-IP AND per-identity buckets. Keep new
+  public POSTs behind `limitAuthIp`/`limitAuthKey`.
 - Redirect params must be allowlisted (`next.startsWith('/')`).
 
 ## External calls

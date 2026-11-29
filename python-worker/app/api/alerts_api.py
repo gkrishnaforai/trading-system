@@ -5,6 +5,7 @@ import asyncio
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query
+from app.api.params import SYM_RE
 from pydantic import BaseModel
 
 from app.alerts import models, scanner, service
@@ -29,7 +30,7 @@ async def alerts_regime():
 @router.get("")
 async def list_alerts(
     status: Optional[str] = Query(default=None),
-    symbol: Optional[str] = Query(default=None),
+    symbol: Optional[str] = Query(default=None, pattern=SYM_RE),
     hours: int = Query(default=72, ge=1, le=24 * 30),
     limit: int = Query(default=100, ge=1, le=500),
 ):

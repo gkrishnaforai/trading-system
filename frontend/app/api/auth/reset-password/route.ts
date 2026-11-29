@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { resetPassword } from '@/lib/auth'
+import { limitAuthIp } from '@/lib/ratelimit'
 
 export const dynamic = 'force-dynamic'
 
 /** POST { token, password } → consume the emailed reset token.
     Strength rules are rechecked here (cheap) and at the worker. */
 export async function POST(req: NextRequest) {
+  const blocked = limitAuthIp(req, 'reset-password', 10, 900)
+  if (blocked) return blocked
   const body = await req.json().catch(() => ({}))
   const token = String(body.token ?? '')
   const password = String(body.password ?? '')

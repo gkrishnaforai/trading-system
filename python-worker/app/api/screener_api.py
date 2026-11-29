@@ -6,6 +6,7 @@ import uuid
 from typing import List, Optional
 
 from fastapi import APIRouter, HTTPException
+from app.api.params import SymPath
 from pydantic import BaseModel
 
 from app.alerts import scanner as alert_scanner
@@ -96,7 +97,7 @@ async def breakout_watch_refresh():
 
 
 @router.post("/review/{symbol}")
-async def review_symbol(symbol: str):
+async def review_symbol(symbol: SymPath):
     """Full swing review for one symbol — returns the trade-card payload."""
     from app.alerts.service import run_swing_review
     run_id = uuid.uuid4().hex[:12]

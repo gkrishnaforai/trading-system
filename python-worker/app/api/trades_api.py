@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Optional
 
 from fastapi import APIRouter
+from app.api.params import SymBody
 from pydantic import BaseModel
 
 from app.trades import service
@@ -12,7 +13,7 @@ router = APIRouter()
 
 
 class TradeIn(BaseModel):
-    symbol: str
+    symbol: SymBody
     trade_type: str = "swing"          # investment | swing | day
     entry_price: float
     shares: float
