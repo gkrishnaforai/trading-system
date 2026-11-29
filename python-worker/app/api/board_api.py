@@ -11,7 +11,7 @@ import logging
 import time
 import traceback
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -5479,6 +5479,85 @@ async def public_featured_health():
         for s in FEATURED_SYMBOLS]}
 
 
+_EPS_TAGS = ("EarningsPerShareDiluted",
+             "EarningsPerShareBasicAndDiluted",
+             "EarningsPerShareBasic")
+_EPS_TAG_RANK = {t: i for i, t in enumerate(_EPS_TAGS)}
+
+
+def _growth_streaks(db, s: str, n: int = 10) -> dict:
+    """Strict-SEC "beat last year" streaks — no estimate data, no
+    licensed sources. For each resolved quarter, did the metric beat
+    its same quarter last fiscal year?
+
+    Revenue reads the canonical quarterly income_statement rows
+    (the resolver already derived YTD/Q4 into them). EPS reads
+    verbatim EarningsPerShare* observations — standalone-quarter
+    durations only (~75-105 day spans; YTD/annual EPS can't be
+    compared quarter-over-quarter and EPS is not additive, so Q4 is
+    never derived). Only quarters with BOTH values in hand count —
+    a missing prior-year comparator shrinks the denominator rather
+    than pretending a miss."""
+    def yoy(rows, n):
+        """rows: [{pe: date, v: float}] newest-first → streak dict."""
+        quarters = []
+        for r in rows:
+            target = r["pe"] - timedelta(days=365)
+            prior = min(
+                (p for p in rows if abs((p["pe"] - target).days) <= 21),
+                key=lambda p: abs((p["pe"] - target).days),
+                default=None)
+            if prior is None or prior["v"] is None or r["v"] is None:
+                continue
+            quarters.append({"period": str(r["pe"]),
+                             "value": float(r["v"]),
+                             "prior_year_value": float(prior["v"]),
+                             "beat": r["v"] > prior["v"]})
+            if len(quarters) >= n:
+                break
+        return {"beats": sum(1 for q in quarters if q["beat"]),
+                "total": len(quarters),
+                "quarters": quarters}
+
+    income = db.execute_query(
+        "SELECT fiscal_date_ending pe, total_revenue v"
+        " FROM income_statements WHERE symbol=%s"
+        " AND data_source='sec_edgar'"
+        " ORDER BY fiscal_date_ending DESC LIMIT %s",
+        [s, n + 5])
+    revenue = yoy(
+        [{"pe": r["pe"].date() if hasattr(r["pe"], "date") else
+          date.fromisoformat(str(r["pe"])), "v": r["v"]}
+         for r in income if r["v"] is not None], n)
+
+    # EPS — standalone-quarter observations only, diluted preferred,
+    # newest filing vintage wins per period (restatements supersede)
+    obs = db.execute_query(
+        "SELECT fo.period_end pe, fo.period_start ps, fo.value v,"
+        " fo.tag, fo.filed_at"
+        " FROM fact_observations fo"
+        " JOIN edgar_entities e ON e.cik = fo.cik"
+        " WHERE e.symbol=%s AND fo.taxonomy='us-gaap'"
+        "   AND fo.tag = ANY(%s) AND NOT fo.is_derived"
+        "   AND fo.period_start IS NOT NULL"
+        "   AND fo.period_end - fo.period_start BETWEEN 75 AND 105"
+        " ORDER BY fo.period_end DESC, fo.filed_at DESC", [s, _EPS_TAGS])
+    best: dict = {}
+    for r in obs:
+        pe = (r["pe"].date() if hasattr(r["pe"], "date")
+              else date.fromisoformat(str(r["pe"])))
+        cur = best.get(pe)
+        if cur is None or _EPS_TAG_RANK.get(r["tag"], 9) < cur["rank"]:
+            best[pe] = {"pe": pe, "v": r["v"],
+                        "rank": _EPS_TAG_RANK.get(r["tag"], 9)}
+    eps = yoy(sorted(best.values(), key=lambda r: r["pe"],
+                     reverse=True), n)
+    return {"revenue": revenue, "eps": eps,
+            "definition": "beat = metric exceeded the same quarter "
+                          "of the prior fiscal year; SEC EDGAR "
+                          "only — no analyst estimates"}
+
+
 @router.get("/company-health/{sym}")
 async def company_health_symbol(sym: SymPath, quarters: int = 8,
                                 user: dict = Depends(get_current_user)):
@@ -5563,10 +5642,12 @@ async def company_health_symbol(sym: SymPath, quarters: int = 8,
             " AND form IN ('10-Q','10-K','10-Q/A','10-K/A','8-K')"
             " ORDER BY filing_date DESC LIMIT %s",
             [ent[0]["cik"], n * 3])
+    growth = await asyncio.to_thread(_growth_streaks, db, s, 10)
     return {
         "symbol": s, "entity": ent[0] if ent else None,
         "health": quarters_j,
         "statements": {"income": income, "balance": balance,
                        "cash_flow": cashflow, "ratios": ratios},
         "filings": filings,
+        "growth": growth,
         "source": "SEC EDGAR (companyfacts + filing index)"}

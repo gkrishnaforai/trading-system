@@ -183,6 +183,12 @@ rules → engineering charter → compliance rules.
 - Feedback: `/feedback` submits to `POST /api/v1/board/feedback`
   (authed, capped); triage on /admin — `feedback_items` status
   never deletes rows.
+- User-facing pages are strict-SEC: no FMP/licensed rows. "Beat
+  last year" streaks on /equity come from `_growth_streaks` —
+  revenue off canonical `income_statements`, EPS off verbatim
+  `EarningsPerShare*` observations (75-105d spans only; EPS isn't
+  additive so Q4 is never derived). Missing comparators shrink the
+  denominator — never a fake miss.
 - `test-suite` validator runs pytest via subprocess + JUnit XML —
   every executed test is an entity (nodeid), so a fixed test
   auto-resolves its finding on the next run. Skipped tests are

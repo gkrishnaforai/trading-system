@@ -1873,5 +1873,19 @@ export type CompanyHealthDetail = {
     ratios?: StatementRow[]
   }
   filings?: FilingRow[]
+  growth?: {
+    revenue?: GrowthStreak
+    eps?: GrowthStreak
+    definition?: string
+  }
   source?: string
+}
+
+export type GrowthStreak = {
+  beats?: number
+  total?: number
+  quarters?: {
+    period: string; value: number
+    prior_year_value: number; beat: boolean
+  }[]
 }

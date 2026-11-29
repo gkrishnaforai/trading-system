@@ -122,6 +122,56 @@ function Categories({ row }: { row: HealthRow }) {
   )
 }
 
+/** YoY "beat last year" streaks — strict SEC: each quarter vs its
+    same quarter last fiscal year. No estimates, no licensed data. */
+function GrowthStreaks({ growth }: {
+  growth?: CompanyHealthDetail['growth']
+}) {
+  const rows = [
+    { label: 'Revenue', s: growth?.revenue, fmt: mm },
+    { label: 'EPS', s: growth?.eps, fmt: (v?: number | string | null) => num(v, 2) },
+  ].filter((r) => (r.s?.total ?? 0) > 0)
+  if (!rows.length) return null
+  return (
+    <div className="rounded-xl border border-hairline bg-card px-5 py-4">
+      <div className="text-[11px] uppercase tracking-[0.2em] text-faint">
+        Beat last year — same quarter, prior fiscal year
+      </div>
+      <div className="mt-3 space-y-2.5">
+        {rows.map(({ label, s, fmt }) => {
+          const streak = s!
+          const tone = (streak.beats ?? 0) >= (streak.total ?? 1) * 0.6
+            ? 'text-aggressive'
+            : (streak.beats ?? 0) > 0 ? 'text-caution' : 'text-defensive'
+          return (
+            <div key={label}
+              className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="w-16 text-xs font-medium text-ink">
+                {label}
+              </span>
+              <span className={`font-mono text-sm font-semibold ${tone}`}>
+                beat {streak.beats} of {streak.total} quarters
+              </span>
+              <div className="flex gap-1">
+                {(streak.quarters ?? []).map((q) => (
+                  <span key={q.period}
+                    title={`${q.period}: ${fmt(q.value)} vs ${fmt(q.prior_year_value)} last year`}
+                    className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                      q.beat
+                        ? 'bg-aggressive/10 text-aggressive'
+                        : 'bg-defensive/10 text-defensive'}`}>
+                    {q.beat ? '▲' : '▼'}{String(q.period).slice(2, 7)}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 function QuarterJournal({ rows }: { rows: HealthRow[] }) {
   return (
     <div className="space-y-4">
@@ -488,6 +538,8 @@ export default async function EquityPage({
       {detail?.health?.length ? (
         <>
           <div className="pt-6"><Hero d={detail} /></div>
+
+          <div className="pt-5"><GrowthStreaks growth={detail.growth} /></div>
 
           <div className="mt-5 grid gap-5 lg:grid-cols-3">
             <div className="lg:col-span-2 space-y-4">
