@@ -68,10 +68,12 @@ function EarningsLine({
   r,
   cap,
   pending,
+  detailBase = '/equity',
 }: {
   r: EarningsRow
   cap?: { verdict?: string | null; drivers?: any[]; detail?: any } | null
   pending?: boolean
+  detailBase?: string
 }) {
   const verdict = cap?.verdict
   // the scheduled job's review of this print — thesis transition,
@@ -101,7 +103,7 @@ function EarningsLine({
     <div className="flex flex-wrap items-baseline justify-between gap-4 text-sm">
       <span className="min-w-0 truncate">
         <Link
-          href={`/stock?sym=${encodeURIComponent(sym)}`}
+          href={`${detailBase}?sym=${encodeURIComponent(sym)}`}
           className="font-semibold text-ink hover:text-accent transition-colors"
         >
           {sym}
@@ -449,6 +451,7 @@ export default async function CalendarPage({
             {selMacro.map((e, i) => <MacroLine key={i} e={macroFor(e)} detailed />)}
             {selEarn.map((r, i) => (
               <EarningsLine key={i} r={r} cap={verdictFor(r)}
+                        detailBase={role === 'admin' ? '/stock' : '/equity'}
                         pending={String(r.earnings_date ?? '').slice(0, 10) === todayStr} />
             ))}
           </div>
@@ -485,6 +488,7 @@ export default async function CalendarPage({
                     {macros.map((e, i) => <MacroLine key={i} e={macroFor(e)} detailed />)}
                     {earns.map((r, i) => (
                       <EarningsLine key={i} r={r} cap={verdictFor(r)}
+                        detailBase={role === 'admin' ? '/stock' : '/equity'}
                         pending={String(r.earnings_date ?? '').slice(0, 10) === todayStr} />
                     ))}
                   </div>
@@ -519,6 +523,7 @@ export default async function CalendarPage({
                 <div className="space-y-1">
                   {(earnByDay.get(day) ?? []).map((r, i) => (
                     <EarningsLine key={i} r={r} cap={verdictFor(r)}
+                        detailBase={role === 'admin' ? '/stock' : '/equity'}
                         pending={String(r.earnings_date ?? '').slice(0, 10) === todayStr} />
                   ))}
                 </div>

@@ -1,6 +1,7 @@
 import { api } from '@/lib/api'
 import { ReserveTracker, CrashPlaybook } from '@/components/hold'
 import Link from 'next/link'
+import { requireAdmin } from '@/lib/auth'
 
 export const dynamic = 'force-dynamic'
 
@@ -33,6 +34,7 @@ function WRow({ k, base, tilt }: { k: string; base: number; tilt: number }) {
 }
 
 export default async function HoldPage() {
+  await requireAdmin()
   const d = await api.passive()
   const v = d?.verdict ?? {}
   const t = TONE[v.tone ?? 'caution'] ?? TONE.caution

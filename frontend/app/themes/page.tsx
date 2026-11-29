@@ -1,5 +1,6 @@
 import { api, type ThemeCard } from '@/lib/api'
 import { SectorRefreshButton } from './sector-refresh'
+import { requireAdmin } from '@/lib/auth'
 
 export const dynamic = 'force-dynamic'
 
@@ -185,6 +186,7 @@ function ThemeRow({ k, t }: { k: string; t: ThemeCard }) {
 }
 
 export default async function ThemesPage() {
+  await requireAdmin()
   const data = await api.themeIntelligence()
   const st = await api.sectorTiming()
   const today = data?.today

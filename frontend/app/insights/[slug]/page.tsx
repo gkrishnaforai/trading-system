@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { api } from '@/lib/api'
 import { Md } from '@/components/markdown'
+import { requireAdmin } from '@/lib/auth'
 
 export const dynamic = 'force-dynamic'
 
@@ -10,6 +11,7 @@ export default async function PostPage({
 }: {
   params: Promise<{ slug: string }>
 }) {
+  await requireAdmin()
   const { slug } = await params
   const post = await api.post(slug)
   if (!post) notFound()

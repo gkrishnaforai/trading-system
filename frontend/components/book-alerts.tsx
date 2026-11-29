@@ -26,8 +26,11 @@ function fmtDetail(d?: Record<string, unknown>): string[] {
 /** Today's alerts for a book's symbols — calendar day in ET so the
  *  morning check shows everything since midnight, not rolling 24h.
  *  History lives on /alerts; this strip is the daily triage. */
-export function BookAlerts({ items, symbols }: {
+export function BookAlerts({ items, symbols, detailBase = '/equity' }: {
   items?: AlertItem[]; symbols: Set<string>
+  // symbol link target — /stock is the admin deep-dive, /equity the
+  // user research page; default is the safe one
+  detailBase?: string
 }) {
   const todayET = new Date().toLocaleDateString('en-CA', {
     timeZone: 'America/New_York',
@@ -55,7 +58,7 @@ export function BookAlerts({ items, symbols }: {
           <details key={a.id ?? i} className="group py-2">
             <summary className="flex cursor-pointer items-baseline gap-3 list-none">
               <Link
-                href={`/stock?sym=${encodeURIComponent(a.symbol!)}`}
+                href={`${detailBase}?sym=${encodeURIComponent(a.symbol!)}`}
                 className="w-14 shrink-0 font-mono text-[12px] font-semibold text-accent hover:underline"
               >
                 {a.symbol}
@@ -86,7 +89,7 @@ export function BookAlerts({ items, symbols }: {
                 </p>
               ))}
               <Link
-                href={`/stock?sym=${encodeURIComponent(a.symbol!)}`}
+                href={`${detailBase}?sym=${encodeURIComponent(a.symbol!)}`}
                 className="inline-block pt-1 text-[11px] text-accent hover:underline"
               >
                 open {a.symbol} detail →

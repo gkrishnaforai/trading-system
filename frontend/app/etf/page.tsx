@@ -1,5 +1,6 @@
 import { api, type ThemeCard } from '@/lib/api'
 import Link from 'next/link'
+import { requireAdmin } from '@/lib/auth'
 
 export const dynamic = 'force-dynamic'
 
@@ -148,6 +149,7 @@ function EtfBlock({ k, t }: { k: string; t: ThemeCard }) {
 }
 
 export default async function EtfPage() {
+  await requireAdmin()
   const data = await api.themeIntelligence()
   const today = data?.today
   const themes = today?.themes ?? {}

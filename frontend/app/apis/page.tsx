@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { Section } from '@/components/regime'
 import { ApiRunner } from '@/components/api-playground'
+import { requireAdmin } from '@/lib/auth'
 
 type Entry = {
   method: 'GET' | 'POST'
@@ -77,7 +78,8 @@ const TONE: Record<string, string> = {
   POST: 'border-caution/40 text-caution',
 }
 
-export default function ApisPage() {
+export default async function ApisPage() {
+  await requireAdmin()
   return (
     <main className="mx-auto max-w-4xl px-4 pb-16">
       <div className="pt-8 pb-2">

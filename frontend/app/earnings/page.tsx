@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { api, type EarningsHighlight } from '@/lib/api'
 import { Suspense } from 'react'
 import { Section } from '@/components/regime'
+import { requireAdmin } from '@/lib/auth'
 
 function num(v: unknown) {
   const x = Number(v)
@@ -555,6 +556,7 @@ export default async function EarningsPage({
 }: {
   searchParams: Promise<{ sym?: string; date?: string; version?: string }>
 }) {
+  await requireAdmin()
   const sp = await searchParams
   const sym = (sp.sym || '').toUpperCase()
   const version = sp.version ? Number(sp.version) : undefined

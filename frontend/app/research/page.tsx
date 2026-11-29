@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { api, type ResearchRow } from '@/lib/api'
 import { ResearchControls } from './controls'
+import { requireAdmin } from '@/lib/auth'
 
 export const dynamic = 'force-dynamic'
 
@@ -125,6 +126,7 @@ export default async function ResearchPage({
 }: {
   searchParams: Promise<{ sector?: string }>
 }) {
+  await requireAdmin()
   const { sector = 'healthcare' } = await searchParams
   const sec = SECTORS[sector] ? sector : 'healthcare'
   const isFdce = sec === 'fdce'

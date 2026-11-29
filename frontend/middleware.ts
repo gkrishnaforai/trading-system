@@ -81,6 +81,14 @@ export function middleware(req: NextRequest) {
     return NextResponse.redirect(url)
   }
 
+  // /stock is the admin deep-dive — other roles get the same symbol
+  // on the user research page instead of a dead bounce to home
+  if (path === '/stock' && role !== 'admin') {
+    const url = req.nextUrl.clone()
+    url.pathname = '/equity'
+    return NextResponse.redirect(url)
+  }
+
   const allowed = ROLE_ALLOWED[role] ?? (
     role === 'admin' ? null : BASIC_ALLOWED)
   if (allowed &&

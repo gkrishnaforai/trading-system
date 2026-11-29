@@ -6,6 +6,7 @@ import {
 import { Gate } from '@/components/regime'
 import { toneOf } from '@/components/signal-strip'
 import { OpenPlanButton, ClosePlanButton } from '@/components/plan-entry'
+import { requireAdmin } from '@/lib/auth'
 
 const DOT: Record<string, string> = {
   ok: 'bg-aggressive', warn: 'bg-caution',
@@ -647,6 +648,7 @@ export default async function PlanPage({
 }: {
   searchParams: { funds?: string }
 }) {
+  await requireAdmin()
   const funds = searchParams.funds ? Number(searchParams.funds) : undefined
   const [plan, open, so, bp, ls] = await Promise.all([
     api.incomePlan(funds),

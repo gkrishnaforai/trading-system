@@ -3,6 +3,7 @@ import { api, type BoardItem } from '@/lib/api'
 import { Chip, Gate, Stat } from '@/components/regime'
 import { VolChips } from '@/components/vol-chips'
 import { TapeChips } from '@/components/tape-chips'
+import { requireAdmin } from '@/lib/auth'
 
 const ACTION_TONE: Record<string, string> = {
   EXIT: 'border-defensive/40 text-defensive',
@@ -104,6 +105,7 @@ function BoardRow({ it }: { it: BoardItem }) {
 }
 
 export default async function BoardPage() {
+  await requireAdmin()
   const [board, posture, tape] = await Promise.all([
     api.daily(), api.posture(), api.intraday(),
   ])

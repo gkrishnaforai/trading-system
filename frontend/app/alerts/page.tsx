@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { api, type AlertItem } from '@/lib/api'
 import { fmtShort } from '@/components/regime'
 import { ScanButton } from '@/components/scan-button'
+import { requireAdmin } from '@/lib/auth'
 
 const DIR_TONE: Record<string, string> = {
   positive: 'text-aggressive', up: 'text-aggressive',
@@ -144,6 +145,7 @@ function AlertRow({ a }: { a: AlertItem }) {
 }
 
 export default async function AlertsPage() {
+  await requireAdmin()
   const data = await api.alerts({ hours: 168 })
   const items = data?.items ?? []
   const scan = (data as { scan?: { running?: boolean } } | null)?.scan

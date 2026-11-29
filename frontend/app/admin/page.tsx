@@ -1,4 +1,4 @@
-import { getUser } from '@/lib/auth'
+import { requireAdmin } from '@/lib/auth'
 import { jobCatalog, jobRuns, systemHealth, auditLog,
          type JobRow } from '@/lib/admin'
 import { JobActions, RunAll, RecoveryActions } from '@/components/admin-jobs'
@@ -106,28 +106,7 @@ function JobRowView({ j }: { j: JobRow }) {
 }
 
 export default async function AdminPage() {
-  const u = await getUser()
-  if (u.role !== 'admin') {
-    return (
-      <main className="mx-auto max-w-3xl px-5 pb-20">
-        <header className="pt-6 pb-8">
-          <div className="text-[11px] uppercase tracking-[0.2em] text-faint">
-            Ops
-          </div>
-          <h1 className="pt-3 font-semibold text-display text-ink">
-            Admin <span className="text-accent">desk</span>
-          </h1>
-        </header>
-        <section className="rounded-xl border border-hairline bg-card px-5 py-6 text-sm text-muted">
-          This surface is admin-only. The current session
-          {u.username ? ` (${u.username})` : ''} isn&apos;t an admin —
-          add the username to <span className="font-mono text-xs">MP_PLATFORM_ADMINS</span>{' '}
-          on the worker or set <span className="font-mono text-xs">role=admin</span>{' '}
-          on the user row, then reload.
-        </section>
-      </main>
-    )
-  }
+  await requireAdmin()
 
   const [jobs, runs, health, audit] = await Promise.all([
     jobCatalog(), jobRuns(20), systemHealth(), auditLog(40),

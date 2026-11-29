@@ -59,8 +59,12 @@ export function WatchToggle({ sym }: { sym: string }) {
   )
 }
 
-/** The watchlist section — rendered inside the portfolio page. */
-export function WatchlistCard() {
+/** The watchlist section — rendered inside the portfolio pages.
+    detailBase picks the symbol link target: /stock on the admin
+    portfolio, /equity (the default) for user surfaces. */
+export function WatchlistCard({ detailBase = '/equity' }: {
+  detailBase?: string
+}) {
   const list = useWatchlist()
   return (
     <div className="rounded-xl border border-hairline bg-card px-5 py-4">
@@ -77,7 +81,7 @@ export function WatchlistCard() {
       </div>
       {list.length === 0 ? (
         <p className="pt-3 text-sm text-muted">
-          Empty — search above or open any stock page and tap{' '}
+          Empty — search above or open a company page and tap{' '}
           <span className="text-accent">☆ watch</span>.
         </p>
       ) : (
@@ -88,7 +92,7 @@ export function WatchlistCard() {
               className="inline-flex items-center gap-1 rounded-full border border-hairline pl-3 pr-1.5 py-1 text-sm"
             >
               <Link
-                href={`/stock?sym=${encodeURIComponent(s)}`}
+                href={`${detailBase}?sym=${encodeURIComponent(s)}`}
                 className="font-medium text-ink hover:text-accent"
               >
                 {s}

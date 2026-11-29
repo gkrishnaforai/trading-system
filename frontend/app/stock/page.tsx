@@ -13,6 +13,7 @@ import { SignalStrip, toneOf } from '@/components/signal-strip'
 import FvRecompute from '@/components/fv-recompute'
 import { SyncFundamentals } from '@/components/sync-fundamentals'
 import { getUser } from '@/lib/auth'
+import { redirect } from 'next/navigation'
 
 function num(v: unknown) {
   if (v === null || v === undefined || v === '') return null
@@ -980,7 +981,7 @@ function CompanyScoreCard({ r }: { r: import('@/lib/api').ResilienceCard }) {
   )
 }
 
-export default function StockPage({
+export default async function StockPage({
   searchParams,
 }: {
   searchParams: { sym?: string | string[] }
@@ -988,6 +989,12 @@ export default function StockPage({
   const raw = searchParams.sym
   const sym = (Array.isArray(raw) ? raw[0] : raw ?? '')
     .toUpperCase().trim()
+
+  // admin-only deep-dive — middleware redirects non-admins up front;
+  // this is the backstop: land them on the same symbol's user page
+  const u = await getUser().catch(() => null)
+  if (u?.role !== 'admin')
+    redirect(sym ? `/equity?sym=${encodeURIComponent(sym)}` : '/portfolio-equity')
 
   if (!sym) {
     return (

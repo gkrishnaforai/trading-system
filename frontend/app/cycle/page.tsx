@@ -1,5 +1,6 @@
 import { api } from '@/lib/api'
 import { CycleTable } from '@/components/cycle-table'
+import { requireAdmin } from '@/lib/auth'
 
 export const dynamic = 'force-dynamic'
 
@@ -67,6 +68,7 @@ function PeakBar({ lo, hi, conf }: {
 }
 
 export default async function CyclePage() {
+  await requireAdmin()
   const d = await api.cycle()
   const ladder = await api.aiCycleLadder()
   if (!d) {

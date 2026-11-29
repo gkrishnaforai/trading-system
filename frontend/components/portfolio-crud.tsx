@@ -365,12 +365,13 @@ export function DeleteBookButton({ id, name }: { id: string; name: string }) {
   )
 }
 
-export function HoldingRow({ p, h }: {
+export function HoldingRow({ p, h, detailBase = '/equity' }: {
   p: string
   h: {
     symbol: string; shares_held?: number; average_cost?: number
     notes?: string | null; company_name?: string | null
   }
+  detailBase?: string
 }) {
   const [edit, setEdit] = useState(false)
   const [arm, setArm] = useState(false)
@@ -392,7 +393,7 @@ export function HoldingRow({ p, h }: {
     <div className="flex items-center justify-between gap-3 py-2.5 text-sm">
       <div className="flex items-center gap-3 min-w-0">
         <Link
-          href={`/stock?sym=${encodeURIComponent(sym)}`}
+          href={`${detailBase}?sym=${encodeURIComponent(sym)}`}
           className="font-mono text-sm font-semibold text-ink hover:text-accent"
         >
           {sym}

@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { api } from '@/lib/api'
 import { Section } from '@/components/regime'
+import { requireAdmin } from '@/lib/auth'
 
 export const dynamic = 'force-dynamic'
 
@@ -21,6 +22,7 @@ const KIND_LABEL: Record<string, string> = {
 }
 
 export default async function InsightsPage() {
+  await requireAdmin()
   const res = await api.posts({ limit: 60 })
   const posts = res?.posts ?? []
   return (

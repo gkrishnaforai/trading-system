@@ -3,7 +3,7 @@ import { api, type PulseBook, type PulseRow } from '@/lib/api'
 import { WatchlistCard } from '@/components/watchlist'
 import { TIER_LIMITS, currentTier } from '@/lib/tier'
 import { listPortfolios, listHoldings } from '@/lib/portfolio'
-import { getUser } from '@/lib/auth'
+import { getUser, requireAdmin } from '@/lib/auth'
 import {
   AddHoldingForm, AddPositionDock, BookSelect, DeleteBookButton,
   HoldingRow as UserHoldingRow, NewPortfolioForm,
@@ -228,6 +228,7 @@ export default async function PortfolioPage({
 }: {
   searchParams: { p?: string }
 }) {
+  await requireAdmin()
   const user = await getUser().catch(() => null)
   // non-admin sees only their own books — pass user_id so the
   // aggregate 'book' view unions THEIR holdings, not everyone's
@@ -269,7 +270,7 @@ export default async function PortfolioPage({
   return (
     <main className="mx-auto max-w-5xl px-5 pb-20">
       <BookAlerts items={alerts?.items ?? []}
-        symbols={bookSyms} />
+        symbols={bookSyms} detailBase="/stock" />
       {selected ? (
         /* ---- a user book: same cockpit, scoped to the book ---- */
         <>
@@ -320,7 +321,7 @@ export default async function PortfolioPage({
               </section>
             </div>
             <div className="space-y-4">
-              <WatchlistCard />
+              <WatchlistCard detailBase="/stock" />
               <section className="rounded-xl border border-hairline bg-card px-5 py-4">
                 <div className="flex items-baseline justify-between">
                   <span className="text-[11px] uppercase tracking-[0.2em] text-faint">
@@ -332,7 +333,7 @@ export default async function PortfolioPage({
                 </div>
                 <div className="mt-2 divide-y divide-hairline/60">
                   {(holdings ?? []).map((h) => (
-                    <UserHoldingRow key={h.symbol} p={selected.id} h={h} />
+                    <UserHoldingRow key={h.symbol} p={selected.id} h={h} detailBase="/stock" />
                   ))}
                 </div>
                 <div className="mt-3 flex justify-end border-t border-hairline/60 pt-3">
@@ -391,7 +392,7 @@ export default async function PortfolioPage({
             </section>
             <div className="space-y-4">
               <AddPositionDock books={portfolios} />
-              <WatchlistCard />
+              <WatchlistCard detailBase="/stock" />
               <div className="rounded-xl border border-hairline bg-elevated/50 px-5 py-4 text-[11px] leading-relaxed text-faint">
                 Advisory — the action hints are deterministic evals;
                 the trade is yours. This view is read-only: open a

@@ -6,6 +6,7 @@
     worker mints a ~7d JWT held in the mp_token cookie. getToken()
     serves that session to worker-bound calls so data is per-user. */
 import { cookies } from 'next/headers'
+import { notFound } from 'next/navigation'
 import { BASE } from '../api'
 import { decodeClaims, expired } from './claims'
 import { provider, sessionUserFromToken, AUTH_PROVIDER } from './provider'
@@ -76,6 +77,19 @@ export async function getToken(): Promise<string | null> {
 export async function getUser(): Promise<SessionUser> {
   const token = cookies().get('mp_token')?.value ?? null
   return sessionUserFromToken(token) ?? { role: 'anonymous' }
+}
+
+/** In-page gate for admin surfaces — middleware redirects
+    non-admins up front, but it is a routing convenience, not the
+    security boundary: a guessed URL or a role-map miss must still
+    never render the page. A non-admin gets the app's 404 ("this
+    page doesn't exist") — the same treatment the platform gives a
+    URL that was never there, so nothing confirms the surface
+    exists. Call as the first line of an admin page component. */
+export async function requireAdmin(): Promise<SessionUser> {
+  const u = await getUser()
+  if (u.role !== 'admin') notFound()
+  return u
 }
 
 /** Authed fetch against the worker portfolio v2 API. */

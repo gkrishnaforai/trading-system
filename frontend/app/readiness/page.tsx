@@ -1,12 +1,14 @@
 import { api, type ReadinessRow } from '@/lib/api'
 import { ResilienceTable } from '@/components/resilience-table'
 import { ReadinessBoard } from '@/components/readiness-board'
+import { requireAdmin } from '@/lib/auth'
 
 // how much of each state bucket ships to the client — 'ready' never
 // truncates; 'no' is context-only
 const CAP: Record<string, number> = { ready: 999, close: 40, no: 15 }
 
 export default async function ReadinessPage() {
+  await requireAdmin()
   const [d, states, pulse, tr, irec] = await Promise.all([
     api.readiness(),
     api.readinessStates().catch(() => null),
@@ -96,7 +98,7 @@ export default async function ReadinessPage() {
                   {rows.map((r) => (
                     <a
                       key={r.symbol}
-                      href={`/stock?symbol=${r.symbol}`}
+                      href={`/stock?sym=${r.symbol}`}
                       title={(Array.isArray(r.why)
                         ? r.why.join('; ') : r.why) ?? ''}
                       className={`rounded border px-1.5 py-px font-mono text-[11px] ${cls}`}
@@ -117,7 +119,7 @@ export default async function ReadinessPage() {
                 {tr!.readiness!.map((r, i) => (
                   <a
                     key={`${r.symbol}-${r.use_case}-${i}`}
-                    href={`/stock?symbol=${r.symbol}`}
+                    href={`/stock?sym=${r.symbol}`}
                     title={`${r.use_case.replace(/_/g, ' ')}: ${r.prev_state} → ${r.state}`}
                     className={`rounded border px-1.5 py-px font-mono text-[11px] ${
                       r.state === 'ready'
@@ -168,7 +170,7 @@ export default async function ReadinessPage() {
                   return (
                     <tr key={r.symbol} className="border-t border-line/30">
                       <td className="py-1 pr-3 font-medium">
-                        <a href={`/stock?symbol=${r.symbol}`}>{r.symbol}</a>
+                        <a href={`/stock?sym=${r.symbol}`}>{r.symbol}</a>
                       </td>
                       <td className={`py-1 pr-3 font-mono ${cls}`}>
                         {sig.replace(/_/g, ' ').toLowerCase()}
@@ -230,7 +232,7 @@ export default async function ReadinessPage() {
                       <div className="flex flex-wrap gap-1 pt-1">
                         {items.map((it) => (
                           <a key={it.symbol}
-                             href={`/stock?symbol=${it.symbol}`}
+                             href={`/stock?sym=${it.symbol}`}
                              className={`rounded border px-1.5 py-px font-mono text-[11px] ${
                                st === 'ready'
                                  ? 'border-aggressive/40 text-aggressive'

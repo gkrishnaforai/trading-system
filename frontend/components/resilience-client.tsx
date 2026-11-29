@@ -180,7 +180,7 @@ export function ResilienceClient({ rows }: { rows: ResilienceRow[] }) {
               return (
                 <tr key={r.symbol} className="border-t border-line/40">
                   <td className="py-1.5 pr-3 font-medium text-ink">
-                    <a href={`/stock?symbol=${r.symbol}`}>{r.symbol}</a>
+                    <a href={`/stock?sym=${r.symbol}`}>{r.symbol}</a>
                   </td>
                   <td className="py-1.5 pr-3 font-medium">
                     {sc.ai_opportunity ?? '—'}<Delta d={r.delta?.ai_opportunity} />

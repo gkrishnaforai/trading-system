@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { api, type Receipt, type RegimeReceipt } from '@/lib/api'
 import { Section, Stat } from '@/components/regime'
+import { requireAdmin } from '@/lib/auth'
 
 const ACTION_TONE: Record<string, string> = {
   EXIT: 'border-defensive/40 text-defensive',
@@ -86,6 +87,7 @@ function RegimeRow({ r }: { r: RegimeReceipt }) {
 }
 
 export default async function ReceiptsPage() {
+  await requireAdmin()
   const data = await api.receipts(150)
   const decisions = data?.decisions ?? []
   const regime = data?.regime ?? []

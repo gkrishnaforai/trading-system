@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { api } from '@/lib/api'
 import { Chip, Section, Stat, Val, fmtShort } from '@/components/regime'
 import { Gate } from '@/components/regime'
+import { requireAdmin } from '@/lib/auth'
 
 function obj(v: unknown): Record<string, unknown> | null {
   return v && typeof v === 'object' && !Array.isArray(v)
@@ -408,6 +409,7 @@ function ExpressionsSection({ sheet }: { sheet: Record<string, unknown> | null }
 }
 
 export default async function DeskPage() {
+  await requireAdmin()
   const [strategy, conviction, gems, cats, sheet] = await Promise.all([
     api.strategy(),
     api.conviction(),

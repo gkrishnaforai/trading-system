@@ -1,5 +1,6 @@
 import { api, type HorizonScenario, type RegimeVerdict } from '@/lib/api'
 import { getUser } from '@/lib/auth'
+import { redirect } from 'next/navigation'
 import { Landing } from '@/components/landing'
 import { glossed } from '@/lib/terms'
 import { Chip, Kv, Section, Stat, fmtShort } from '@/components/regime'
@@ -53,10 +54,12 @@ function fmtDateTimeEt(d?: string) {
 }
 
 export default async function Page() {
-  // signed-out visitors get the landing page; sessions get the regime
-  // board (middleware guarantees basic-role users never reach '/')
+  // signed-out visitors get the landing page; admin sessions get the
+  // regime board (middleware redirects other roles — this is the
+  // in-page backstop for that same rule)
   const user = await getUser()
   if (user.role === 'anonymous') return <Landing />
+  if (user.role !== 'admin') redirect('/portfolio-equity')
   return <RegimeBoard />
 }
 
