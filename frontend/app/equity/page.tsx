@@ -172,6 +172,138 @@ function GrowthStreaks({ growth }: {
   )
 }
 
+const DELTA_TONE: Record<string, string> = {
+  raised: 'text-aggressive border-aggressive/30 bg-aggressive/10',
+  cut: 'text-defensive border-defensive/30 bg-defensive/10',
+  reaffirmed:
+    'text-constructive border-constructive/30 bg-constructive/10',
+  new: 'text-muted border-hairline bg-elevated/60',
+}
+
+/** Guidance — verbatim commitments from filed docs + whether
+    management delivered. The accumulate/trim read. */
+function Guidance({ g }: { g?: CompanyHealthDetail['guidance'] }) {
+  const open = g?.open ?? []
+  const sc = g?.scorecard
+  if (!open.length && !(sc?.scored)) {
+    return (
+      <p className="text-sm text-muted">
+        No filed guidance captured yet — commitments are extracted
+        verbatim when 8-K/10-Q docs mention forward targets.
+      </p>
+    )
+  }
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {g?.latest_direction && (
+          <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${DELTA_TONE[g.latest_direction] ?? 'text-muted border-hairline'}`}>
+            latest guide {g.latest_direction}
+          </span>
+        )}
+        {sc?.scored ? (
+          <span className="font-mono text-xs text-muted">
+            delivered {sc.confirmed} of {sc.scored} scored guides
+            {sc.credibility_pct != null && ` · ${sc.credibility_pct}%`}
+          </span>
+        ) : null}
+      </div>
+      <div className="space-y-1.5">
+        {open.map((c, i) => (
+          <div key={i}
+            className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[11px]">
+            <span className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${DELTA_TONE[c.delta_dir ?? 'new'] ?? 'text-muted border-hairline'}`}>
+              {c.delta_dir ?? 'new'}
+            </span>
+            <span className="font-medium text-ink">
+              {c.metric?.replace(/_/g, ' ')}
+            </span>
+            <span className="text-faint">{c.period}</span>
+            {c.value_text && (
+              <span className="font-mono text-muted">{c.value_text}</span>
+            )}
+            {c.consensus_pct != null && (
+              <span className={`font-mono text-[10px] ${
+                c.consensus_pct >= 0 ? 'text-aggressive' : 'text-defensive'}`}>
+                {c.consensus_pct >= 0 ? '+' : ''}
+                {(c.consensus_pct * 100).toFixed(0)}% vs street
+              </span>
+            )}
+            {c.quote && (
+              <span className="basis-full pl-0.5 text-faint italic"
+                title={c.source ? `filed: ${c.source}` : undefined}>
+                “{c.quote.slice(0, 140)}
+                {(c.quote.length > 140) ? '…' : ''}”
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
+      {(g?.resolved ?? []).length > 0 && (
+        <div className="flex flex-wrap gap-1.5 border-t border-hairline pt-2.5">
+          {(g?.resolved ?? []).map((r, i) => (
+            <span key={i}
+              title={r.check_note ?? r.threshold ?? ''}
+              className={`rounded-full border px-2 py-0.5 text-[10px] ${
+                r.status === 'confirmed'
+                  ? 'border-aggressive/30 bg-aggressive/10 text-aggressive'
+                  : 'border-defensive/30 bg-defensive/10 text-defensive'}`}>
+              {r.status === 'confirmed' ? '✓' : '✗'} {r.metric}
+              {r.period ? ` · ${r.period}` : ''}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Dividends — declared $/share per quarter, verbatim XBRL. */
+function Dividends({ d }: { d?: CompanyHealthDetail['dividends'] }) {
+  const qs = d?.quarters ?? []
+  const pr = d?.payout_ratio
+  const [raised, flat, cut] = [d?.raised, d?.flat, d?.cut]
+  if (!qs.length) {
+    return (
+      <p className="text-sm text-muted">
+        No quarterly declared dividend tagged — either a non-payer
+        or the issuer only tags annual totals.
+      </p>
+    )
+  }
+  return (
+    <div className="space-y-2.5">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+        <span className="font-mono text-sm font-semibold text-ink">
+          ${qs[0].per_share.toFixed(3)}/sh
+        </span>
+        {(raised ?? 0) > 0 && (
+          <span className="text-aggressive">▲ {raised} raised</span>)}
+        {(flat ?? 0) > 0 && (
+          <span className="text-muted">= {flat} flat</span>)}
+        {(cut ?? 0) > 0 && (
+          <span className="text-defensive">▼ {cut} cut</span>)}
+        {pr != null && (
+          <span className={`font-mono ${
+            pr > 1 ? 'text-defensive'
+            : pr > 0.75 ? 'text-caution' : 'text-muted'}`}>
+            payout {(pr * 100).toFixed(0)}% of EPS
+          </span>
+        )}
+      </div>
+      <div className="flex flex-wrap gap-1">
+        {qs.map((q) => (
+          <span key={q.period}
+            title={`${q.period}: $${q.per_share.toFixed(3)}/sh declared`}
+            className="rounded bg-elevated/70 px-1.5 py-0.5 font-mono text-[10px] text-muted">
+            {String(q.period).slice(2, 7)}&nbsp;{q.per_share.toFixed(2)}
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function QuarterJournal({ rows }: { rows: HealthRow[] }) {
   return (
     <div className="space-y-4">
@@ -543,6 +675,10 @@ export default async function EquityPage({
 
           <div className="mt-5 grid gap-5 lg:grid-cols-3">
             <div className="lg:col-span-2 space-y-4">
+              <DeckSection title="Guidance"
+                right="management commitments · verbatim">
+                <Guidance g={detail.guidance} />
+              </DeckSection>
               <DeckSection title="Quarterly journal"
                 right="versioned — amendments rescore, never overwrite">
                 <QuarterJournal rows={detail.health ?? []} />
@@ -588,6 +724,9 @@ export default async function EquityPage({
               <DeckSection title="Categories"
                 right={detail.health?.[0]?.period_end ?? ''}>
                 <Categories row={detail.health?.[0] ?? {}} />
+              </DeckSection>
+              <DeckSection title="Dividends" right="XBRL declared/sh">
+                <Dividends d={detail.dividends} />
               </DeckSection>
               <DeckSection title="Ratios" right="sec_edgar">
                 <StatementTable

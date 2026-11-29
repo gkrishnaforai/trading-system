@@ -1878,6 +1878,8 @@ export type CompanyHealthDetail = {
     eps?: GrowthStreak
     definition?: string
   }
+  dividends?: DividendCard
+  guidance?: HealthGuidance
   source?: string
 }
 
@@ -1888,4 +1890,34 @@ export type GrowthStreak = {
     period: string; value: number
     prior_year_value: number; beat: boolean
   }[]
+}
+
+export type DividendCard = {
+  quarters?: { period: string; per_share: number }[]
+  raised?: number; cut?: number; flat?: number
+  payout_ratio?: number | null
+  definition?: string
+}
+
+export type HealthGuidance = {
+  open?: {
+    metric?: string; period?: string
+    value?: number | null; value_text?: string
+    direction?: string; delta_dir?: string
+    delta_pct?: number | null
+    consensus_value?: number | null
+    consensus_pct?: number | null
+    quote?: string; source?: string
+    created_at?: string | null
+  }[]
+  resolved?: {
+    metric?: string; period?: string; threshold?: string
+    status?: string; check_note?: string; source?: string
+  }[]
+  scorecard?: {
+    scored?: number; confirmed?: number; refuted?: number
+    credibility_pct?: number | null
+  }
+  latest_direction?: string | null
+  definition?: string
 }

@@ -189,6 +189,12 @@ rules → engineering charter → compliance rules.
   `EarningsPerShare*` observations (75-105d spans only; EPS isn't
   additive so Q4 is never derived). Missing comparators shrink the
   denominator — never a fake miss.
+- Same strict-SEC rule for guidance + dividends: dividends read
+  `CommonStockDividendsPerShare*` quarterly facts (75-105d spans);
+  guidance surfaces `driver_commitments` (verbatim-extracted,
+  never re-derived from prose) with delivery scored via the
+  `driver:*` thesis_watches mirrors — credibility is arithmetic,
+  not a vibe.
 - `test-suite` validator runs pytest via subprocess + JUnit XML —
   every executed test is an entity (nodeid), so a fixed test
   auto-resolves its finding on the next run. Skipped tests are

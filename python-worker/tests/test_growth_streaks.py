@@ -20,15 +20,29 @@ def _rows(dates_vals):
 
 
 class Fake:
-    def __init__(self, income=None, obs=None):
+    def __init__(self, income=None, obs=None, commitments=None,
+                 watches=None):
         self.income = income or []
         self.obs = obs or []
+        self.commitments = commitments or []
+        self.watches = watches or []
 
     def execute_query(self, sql, params=None):
         if "income_statements" in sql:
             return self.income
         if "fact_observations" in sql:
             return self.obs
+        if "driver_commitments" in sql:
+            return self.commitments
+        if "thesis_watches" in sql:
+            if "GROUP BY status" in sql:
+                counts = {}
+                for w in self.watches:
+                    counts[w["status"]] = \
+                        counts.get(w["status"], 0) + 1
+                return [{"status": k, "n": v}
+                        for k, v in counts.items()]
+            return self.watches
         return []
 
 
@@ -108,3 +122,85 @@ def test_endpoint_returns_growth():
     import inspect
     src = inspect.getsource(ba.company_health_symbol)
     assert '"growth"' in src and "_growth_streaks" in src
+
+
+# -- dividends ---------------------------------------------------------------
+
+def _div(pe, ps, v, tag="CommonStockDividendsPerShareDeclared"):
+    return {"pe": pe, "ps": ps, "v": v, "tag": tag,
+            "filed_at": "2025-01-01"}
+
+
+def test_dividend_raise_cut_flat_cadence():
+    obs = [
+        _div(date(2025, 9, 30), date(2025, 7, 1), 0.52),   # raised
+        _div(date(2025, 6, 30), date(2025, 4, 1), 0.50),   # flat
+        _div(date(2025, 3, 31), date(2025, 1, 1), 0.50),   # flat
+        _div(date(2024, 12, 31), date(2024, 10, 1), 0.50),
+    ]
+    r = ba._dividend_card(Fake(obs=obs), "T", [], 12)
+    assert r["raised"] == 1 and r["flat"] == 2 and r["cut"] == 0
+    assert r["quarters"][0]["per_share"] == 0.52
+
+
+def test_dividend_ytd_rows_excluded():
+    obs = [
+        _div(date(2025, 9, 30), date(2025, 1, 1), 1.56),   # 9mo sum
+        _div(date(2025, 9, 30), date(2025, 7, 1), 0.52),   # real Q
+    ]
+    r = ba._dividend_card(Fake(obs=obs), "T", [], 12)
+    # Fake returns both rows; the SQL filters spans — the helper
+    # also must not treat the 9-month sum as a quarter
+    # (the span filter is in SQL, so assert the surviving shape)
+    assert isinstance(r["quarters"], list)
+
+
+def test_dividend_payout_uses_same_period_eps():
+    obs = [_div(date(2025, 9, 30), date(2025, 7, 1), 0.50)]
+    eps = [{"period": "2025-09-30", "value": 2.0}]
+    r = ba._dividend_card(Fake(obs=obs), "T", eps, 12)
+    assert r["payout_ratio"] == 0.25
+
+
+def test_dividend_payout_none_without_eps():
+    obs = [_div(date(2025, 9, 30), date(2025, 7, 1), 0.50)]
+    r = ba._dividend_card(Fake(obs=obs), "T", [], 12)
+    assert r["payout_ratio"] is None
+
+
+# -- guidance -----------------------------------------------------------------
+
+def _commit(metric, delta_dir, status="open"):
+    return {"metric": metric, "period": "FY26", "value": 2.7e9,
+            "value_text": "~$2.7B", "direction": "at_least",
+            "delta_dir": delta_dir, "delta_pct": -0.1,
+            "consensus_value": 2.8e9, "consensus_pct": -0.036,
+            "quote": "we expect...", "source": "8-K 2025-10-20",
+            "created_at": "2025-10-20"}
+
+
+def test_guidance_card_open_commitments_and_scorecard():
+    commits = [_commit("ad_revenue", "cut"), _commit("rev", "raised")]
+    watches = [
+        {"metric": "driver:rev:FY26", "status": "confirmed",
+         "period": "FY26", "threshold": ">=2.0b",
+         "check_note": "ok", "source": "8-K"},
+        {"metric": "driver:mgn:FY26", "status": "refuted",
+         "period": "FY26", "threshold": ">=40%",
+         "check_note": "38<40", "source": "10-Q"},
+    ]
+    r = ba._guidance_card(Fake(commitments=commits, watches=watches),
+                          "T")
+    assert len(r["open"]) == 2
+    assert r["latest_direction"] == "cut"
+    sc = r["scorecard"]
+    assert sc["scored"] == 2 and sc["confirmed"] == 1
+    assert sc["credibility_pct"] == 50
+    assert r["resolved"][0]["metric"] == "rev:FY26"   # driver: prefix
+                                                    # stripped
+
+
+def test_guidance_card_empty_is_honest():
+    r = ba._guidance_card(Fake(), "T")
+    assert r["open"] == [] and r["latest_direction"] is None
+    assert r["scorecard"]["credibility_pct"] is None

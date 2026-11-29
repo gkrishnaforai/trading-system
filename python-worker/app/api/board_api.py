@@ -5558,6 +5558,112 @@ def _growth_streaks(db, s: str, n: int = 10) -> dict:
                           "only — no analyst estimates"}
 
 
+_DIV_TAGS = ("CommonStockDividendsPerShareDeclared",
+             "CommonStockDividendsPerShareCashPaid")
+
+
+def _dividend_card(db, s: str, eps_quarters: list,
+                   n: int = 12) -> dict:
+    """Dividend history a decision needs, verbatim XBRL only —
+    declared $/share per quarter, raise/cut/flat direction YoY,
+    and a coverage read vs the GAAP EPS series.
+
+    Only standalone-quarter observations count — YTD/annual
+    declared amounts are period sums, not quarterly rates; EPS
+    payout uses the same quarter where both exist."""
+    obs = db.execute_query(
+        "SELECT fo.period_end pe, fo.period_start ps, fo.value v,"
+        " fo.tag, fo.filed_at"
+        " FROM fact_observations fo"
+        " JOIN edgar_entities e ON e.cik = fo.cik"
+        " WHERE e.symbol=%s AND fo.taxonomy='us-gaap'"
+        "   AND fo.tag = ANY(%s) AND NOT fo.is_derived"
+        "   AND fo.period_start IS NOT NULL"
+        "   AND fo.period_end - fo.period_start BETWEEN 75 AND 105"
+        " ORDER BY fo.period_end DESC, fo.filed_at DESC",
+        [s, _DIV_TAGS])
+    best: dict = {}
+    for r in obs:
+        pe = (r["pe"].date() if hasattr(r["pe"], "date")
+              else date.fromisoformat(str(r["pe"])))
+        if pe not in best:
+            best[pe] = float(r["v"])
+    quarters = [{"period": str(pe), "per_share": v}
+                for pe, v in sorted(best.items(), reverse=True)][:n]
+    # direction vs prior dividend — quarter-over-quarter is the
+    # raise/cut cadence most boards follow
+    directions = []
+    for i, q in enumerate(quarters):
+        if i + 1 >= len(quarters):
+            break
+        prev = quarters[i + 1]["per_share"]
+        if prev <= 0:
+            continue
+        d = q["per_share"] - prev
+        directions.append("raised" if d > 0.0005
+                          else "cut" if d < -0.0005 else "flat")
+    payout = None
+    if quarters and eps_quarters:
+        by_period = {q["period"]: q["value"] for q in eps_quarters}
+        latest_eps = next(
+            (by_period[q["period"]] for q in quarters
+             if q["period"] in by_period), None)
+        if latest_eps and latest_eps > 0:
+            payout = round(quarters[0]["per_share"] / latest_eps, 3)
+    return {"quarters": quarters,
+            "raised": sum(1 for d in directions if d == "raised"),
+            "cut": sum(1 for d in directions if d == "cut"),
+            "flat": sum(1 for d in directions if d == "flat"),
+            "payout_ratio": payout,
+            "definition": "declared $/share per quarter, XBRL "
+                          "verbatim; payout = latest quarter's "
+                          "dividend ÷ GAAP EPS (same period)"}
+
+
+def _guidance_card(db, s: str) -> dict:
+    """Accumulate/trim evidence: what management committed to —
+    verbatim, filing-sourced — and whether they delivered.
+
+    Forward picture: open driver_commitments (metric · period ·
+    value · raised/cut delta vs their prior guide + verbatim quote
+    and source). Track record: their driver:* thesis_watch mirrors
+    scored by check_watches — confirmed|refuted is arithmetic on
+    stored fundamentals, never a guess."""
+    open_c = db.execute_query(
+        "SELECT metric, period, value, value_text, direction,"
+        " delta_dir, delta_pct, consensus_value, consensus_pct,"
+        " quote, source, created_at"
+        " FROM driver_commitments WHERE symbol=%s AND status='open'"
+        " ORDER BY created_at DESC LIMIT 12", [s])
+    for r in open_c:
+        r["created_at"] = str(r.get("created_at") or "") or None
+    scored = {r["status"]: r["n"] for r in db.execute_query(
+        "SELECT status, COUNT(*) n FROM thesis_watches"
+        " WHERE symbol=%s AND metric LIKE 'driver:%%'"
+        " AND status IN ('confirmed','refuted')"
+        " GROUP BY status", [s])}
+    resolved = db.execute_query(
+        "SELECT metric, period, threshold, status, check_note,"
+        " source FROM thesis_watches"
+        " WHERE symbol=%s AND metric LIKE 'driver:%%'"
+        " AND status IN ('confirmed','refuted')"
+        " ORDER BY checked_at DESC LIMIT 8", [s])
+    for r in resolved:
+        r["metric"] = (r.get("metric") or "").removeprefix("driver:")
+    conf, refut = scored.get("confirmed", 0), scored.get("refuted", 0)
+    return {"open": open_c, "resolved": resolved,
+            "scorecard": {
+                "scored": conf + refut, "confirmed": conf,
+                "refuted": refut,
+                "credibility_pct": (round(100 * conf / (conf + refut))
+                                    if conf + refut else None)},
+            "latest_direction": (open_c[0]["delta_dir"]
+                                 if open_c else None),
+            "definition": "verbatim commitments from filed docs; "
+                          "scored = delivered or not when the "
+                          "metric later printed"}
+
+
 @router.get("/company-health/{sym}")
 async def company_health_symbol(sym: SymPath, quarters: int = 8,
                                 user: dict = Depends(get_current_user)):
@@ -5643,11 +5749,15 @@ async def company_health_symbol(sym: SymPath, quarters: int = 8,
             " ORDER BY filing_date DESC LIMIT %s",
             [ent[0]["cik"], n * 3])
     growth = await asyncio.to_thread(_growth_streaks, db, s, 10)
+    dividends = await asyncio.to_thread(
+        _dividend_card, db, s, growth["eps"]["quarters"])
+    guidance = await asyncio.to_thread(_guidance_card, db, s)
     return {
         "symbol": s, "entity": ent[0] if ent else None,
         "health": quarters_j,
         "statements": {"income": income, "balance": balance,
                        "cash_flow": cashflow, "ratios": ratios},
         "filings": filings,
-        "growth": growth,
+        "growth": growth, "dividends": dividends,
+        "guidance": guidance,
         "source": "SEC EDGAR (companyfacts + filing index)"}
