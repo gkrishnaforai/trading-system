@@ -764,6 +764,14 @@ async def _j_company_health() -> dict:
     return await asyncio.to_thread(company_health.run, symbols)
 
 
+async def _j_health_verify() -> dict:
+    """Health-row verification — invariant + staleness sweep, bounded
+    rescore on violations, data_quality alert if still bad. Nothing
+    swallowed."""
+    from app.signals import health_verify
+    return await asyncio.to_thread(health_verify.run)
+
+
 async def _j_filing_narrative() -> dict:
     """C — 10-Q/10-K MD&A + Risk Factors → verbatim-grounded claims
     + evidence + metric links + lineage (EDGAR text only)."""
@@ -1524,6 +1532,8 @@ JOBS: dict[str, tuple[str, Callable]] = {
                       _j_edgar_resolve),
     "company-health": ("Quarterly company health scores",
                        _j_company_health),
+    "health-verify": ("Health-row verify + bounded rescore",
+                      _j_health_verify),
     "filing-narrative": ("10-Q/K sections → grounded claims",
                          _j_filing_narrative),
     "sec-book-load": ("SEC history load — full EDGAR chain over book",

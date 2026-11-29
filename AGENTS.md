@@ -19,9 +19,20 @@ rules → engineering charter → compliance rules.
   do not wire it back in.
 
 ## Verify before committing
-- Python: `cd python-worker && python -m py_compile <file>`
+- Python: `cd python-worker && python -m py_compile <file>` AND
+  `venv/bin/python -m pytest tests/test_company_health_integrity.py
+  tests/test_edgar_spine.py -q -m 'not live'` — the health surface is
+  the core product claim; any change under `app/signals/company_health.py`,
+  `health_verify.py`, `edgar_resolver.py`, or the statement loaders
+  must keep this suite green. Add a test for every new leg or fix.
 - Frontend: `cd frontend && npx tsc --noEmit`
 - Jobs UI changes: both of the above (they're cheap — run them).
+- Live validation (run where DATABASE_URL reaches real data):
+  `HEALTH_LIVE=1 venv/bin/python -m pytest -m live
+  tests/test_company_health_integrity.py` — invariant sweep +
+  source spot-recompute on 10 issuers. The same checks run in prod
+  via the `health-verify` job (kick from /admin → refresh) which
+  rescores violations once and alerts on anything still bad.
 - File deletions MUST be staged (`git rm` or `git add -A`), then
   confirmed in `git status`. A plain `rm` leaves the file in HEAD, so
   fresh clones get BOTH the old file and its replacement — and TS

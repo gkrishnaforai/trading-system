@@ -55,6 +55,18 @@ _CATEGORIES: dict[str, float] = {
     "leverage": 0.20, "efficiency": 0.15, "quality": 0.10,
 }
 
+# leg weights — persisted rows don't carry them, so the verifier
+# (health_verify) recomputes category scores from THIS map; every
+# Leg() declaration below must use it, never a literal
+_LEG_WEIGHTS: dict[str, float] = {
+    "operating_margin": 0.5, "roe": 0.5,
+    "revenue_yoy": 1.0,
+    "fcf_conversion": 0.6, "fcf_level": 0.4,
+    "debt_to_equity": 0.6, "current_ratio": 0.4,
+    "roic": 0.6,
+    "dilution_yoy": 0.5, "recv_rev_ratio": 0.5,
+}
+
 
 @dataclass
 class Leg:
@@ -202,27 +214,27 @@ def _legs(db, symbol: str, cik: Optional[str], period_end) -> dict[str, list[Leg
         accn = None  # canonical rows don't carry accn — statement_row
                      # lineage edges resolve the evidence accession
         legs["profitability"] = [
-            Leg("operating_margin", 0.5,
+            Leg("operating_margin", _LEG_WEIGHTS["operating_margin"],
                 _margin_score(_f(r_.get("operating_margin"))),
                 r_.get("operating_margin"), accn),
-            Leg("roe", 0.5,
+            Leg("roe", _LEG_WEIGHTS["roe"],
                 _piece(_f(r_.get("roe")),
                        [(0.20, 90), (0.12, 75), (0.06, 55), (0.0, 30)]),
                 r_.get("roe"), accn)]
         legs["leverage"] = [
-            Leg("debt_to_equity", 0.6,
+            Leg("debt_to_equity", _LEG_WEIGHTS["debt_to_equity"],
                 _de_score(_f(r_.get("debt_to_equity"))),
                 r_.get("debt_to_equity"), accn),
-            Leg("current_ratio", 0.4,
+            Leg("current_ratio", _LEG_WEIGHTS["current_ratio"],
                 _piece(_f(r_.get("current_ratio")),
                        [(2.0, 90), (1.4, 70), (1.0, 50), (0.7, 30)]),
                 r_.get("current_ratio"), accn)]
         legs["efficiency"] = [
-            Leg("roic", 0.6, _roic_score(_f(r_.get("roic"))),
+            Leg("roic", _LEG_WEIGHTS["roic"], _roic_score(_f(r_.get("roic"))),
                 r_.get("roic"), accn)]
     if rev_yoy is not None:
         legs["growth"].append(
-            Leg("revenue_yoy", 1.0, _growth_score(rev_yoy),
+            Leg("revenue_yoy", _LEG_WEIGHTS["revenue_yoy"], _growth_score(rev_yoy),
                 round(rev_yoy, 4), None))
     if c:
         conv = None
@@ -231,9 +243,9 @@ def _legs(db, symbol: str, cik: Optional[str], period_end) -> dict[str, list[Leg
             if ni:
                 conv = float(c["free_cash_flow"]) / ni
         legs["cash_flow"] = [
-            Leg("fcf_conversion", 0.6, _fcf_conv_score(conv),
+            Leg("fcf_conversion", _LEG_WEIGHTS["fcf_conversion"], _fcf_conv_score(conv),
                 conv, None),
-            Leg("fcf_level", 0.4,
+            Leg("fcf_level", _LEG_WEIGHTS["fcf_level"],
                 _piece(_f(c.get("free_cash_flow")),
                        [(1e9, 80), (1e8, 65), (0, 50), (-1e9, 30)]),
                 c.get("free_cash_flow"), None)]
@@ -243,17 +255,17 @@ def _legs(db, symbol: str, cik: Optional[str], period_end) -> dict[str, list[Leg
             tl, eq = b.get("total_liabilities"), b.get("total_shareholder_equity")
             de = float(tl) / float(eq) if tl is not None and eq else None
             legs["leverage"].append(
-                Leg("debt_to_equity", 1.0, _de_score(de), de, None))
+                Leg("debt_to_equity", _LEG_WEIGHTS["debt_to_equity"], _de_score(de), de, None))
     if cik:
         dil = _shares_yoy(db, cik, period_end)
         legs["quality"].append(
-            Leg("dilution_yoy", 0.5, _dilution_score(dil), dil, None))
+            Leg("dilution_yoy", _LEG_WEIGHTS["dilution_yoy"], _dilution_score(dil), dil, None))
         if i:
             recv, rev = b and b.get("net_receivables"), i.get("total_revenue")
             if recv and rev:
                 rr = float(recv) / float(rev)
                 legs["quality"].append(
-                    Leg("recv_rev_ratio", 0.5,
+                    Leg("recv_rev_ratio", _LEG_WEIGHTS["recv_rev_ratio"],
                         _piece(-rr, [(-0.15, 85), (-0.35, 60), (-0.6, 40)]),
                         round(rr, 4), None))
     return legs
@@ -448,7 +460,10 @@ def score_symbol(db, symbol: str, quarters: int = 8) -> dict[str, Any]:
         from app.indicators.early_warning_flags import EarlyWarningEngine
         ewf = EarlyWarningEngine().analyze_growth_health(symbol).overall_risk.value
     except Exception as exc:
-        logger.debug("ewf %s: %s", symbol, exc)
+        # ewf is a leg input, not a blocking dependency — but its loss
+        # must be visible, not debug-only
+        logger.warning("ewf %s failed, scoring without it: %s",
+                       symbol, exc)
     scored_n = 0
     # oldest→newest: the journal is a chain — each row's delta,
     # trend and drivers compare against the prior quarter already
@@ -523,4 +538,12 @@ def run(symbols: list[str]) -> dict[str, Any]:
         except Exception as exc:
             logger.warning("health %s failed: %s", sym, exc)
             totals["errors"].append(f"{sym}: {exc}")
+            # no silent failures — the failure itself is a data-quality
+            # event the admin surface must show
+            try:
+                _alert(db, sym, "data_quality",
+                       f"{sym} health scoring failed",
+                       {"error": str(exc)[:200]})
+            except Exception:
+                pass
     return totals
