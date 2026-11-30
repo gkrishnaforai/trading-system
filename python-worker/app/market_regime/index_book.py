@@ -40,8 +40,8 @@ def _book_id() -> Optional[str]:
         return None
     pid = uuid.uuid4()
     _u("INSERT INTO portfolios (id,user_id,name,description,"
-       " portfolio_type,is_active)"
-       " VALUES (:i,:u,:n,:d,'custom',true)",
+       " portfolio_type,is_active,initial_capital,currency)"
+       " VALUES (:i,:u,:n,:d,'custom',true,0,'USD')",
        {"i": pid, "u": owner[0]["user_id"], "n": INDEX_BOOK,
         "d": "Regime index set — tracking units, not positions. "
              "Core US: SPY/QQQ/DIA/IWM/MDY/RSP. Global overlay: "

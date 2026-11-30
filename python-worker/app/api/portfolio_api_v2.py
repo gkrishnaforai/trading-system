@@ -600,12 +600,16 @@ async def get_user_portfolios(current_user: dict = Depends(get_current_user), db
         try:
             portfolio_responses.append(PortfolioResponse(
                 id=str(portfolio['id']),
-                name=portfolio['name'],
+                name=portfolio['name'] or 'book',
                 description=portfolio['description'],
-                portfolio_type=portfolio['portfolio_type'],
+                portfolio_type=portfolio['portfolio_type'] or 'custom',
                 initial_capital=float(portfolio['initial_capital'] or 0),
-                currency=portfolio['currency'],
-                is_active=portfolio['is_active'],
+                # prod had a book with currency=NULL — one NULL field
+                # used to 500 the entire list for anyone who can see it
+                currency=portfolio['currency'] or 'USD',
+                is_active=(portfolio['is_active']
+                           if portfolio['is_active'] is not None
+                           else True),
                 created_at=portfolio['created_at']
                            or portfolio['updated_at'] or datetime.now(),
                 updated_at=portfolio['updated_at']

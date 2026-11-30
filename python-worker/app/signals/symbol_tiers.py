@@ -141,8 +141,8 @@ def _futures_portfolio() -> Any:
         " GROUP BY p.user_id ORDER BY n DESC LIMIT 1",
         {"f": FUTURES_BOOK})
     _u("INSERT INTO portfolios (id,user_id,name,description,"
-       " portfolio_type,is_active)"
-       " VALUES (:i,:u,:n,:d,'custom',true)",
+       " portfolio_type,is_active,initial_capital,currency)"
+       " VALUES (:i,:u,:n,:d,'custom',true,0,'USD')",
        {"i": pid, "u": owner[0]["user_id"], "n": FUTURES_BOOK,
         "d": "Auto-promoted names — discovery scan found a trigger "
              "(growth >30%, accelerating fundamentals, A revisions, "
@@ -217,8 +217,8 @@ def _universe_portfolio() -> Optional[str]:
     import uuid
     pid = uuid.uuid4()
     _u("INSERT INTO portfolios (id,user_id,name,description,"
-       " portfolio_type,is_active)"
-       " VALUES (:i,:u,:n,:d,'custom',true)",
+       " portfolio_type,is_active,initial_capital,currency)"
+       " VALUES (:i,:u,:n,:d,'custom',true,0,'USD')",
        {"i": pid, "u": owner[0]["id"], "n": UNIVERSE_BOOK,
         "d": "Auto-maintained — every symbol added by any user lands "
              "here as a tracking row so ops can scan the full "
