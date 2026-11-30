@@ -284,6 +284,7 @@ services:
       - workers
     command: [ "python", "app/workers/redis_stream_job_worker.py" ]
     deploy:
+      replicas: ${JOB_WORKER_REPLICAS:-2}
       resources:
         limits:
           cpus: '0.75'

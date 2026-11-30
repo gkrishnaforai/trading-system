@@ -187,6 +187,31 @@ export function RecoveryActions({ pending }: { pending: number }) {
       >
         {busy === 'warm' ? 'warming…' : 'warm surfaces'}
       </button>
+      <button
+        onClick={async () => {
+          setBusy('heal')
+          setMsg(null)
+          try {
+            const res = await fetch('/api/admin/system/heal-jobs',
+              { method: 'POST' })
+            const j = await res.json().catch(() => ({}))
+            setMsg(!res.ok
+              ? (j?.error ?? j?.detail ?? `error ${res.status}`)
+              : j?.healed?.length
+                ? `healed: ${j.healed.join(', ')}`
+                : `nothing wedged · ${j?.stream_pending ?? 0} pending`)
+            router.refresh()
+          } catch {
+            setMsg('worker unreachable')
+          } finally {
+            setBusy(null)
+          }
+        }}
+        disabled={busy === 'heal'}
+        className={`${btn} border-hairline text-muted hover:text-ink hover:border-faint`}
+      >
+        {busy === 'heal' ? 'healing…' : 'heal jobs'}
+      </button>
       {msg && <span className="text-[10px] text-faint">{msg}</span>}
     </span>
   )

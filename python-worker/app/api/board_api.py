@@ -4073,6 +4073,69 @@ async def system_warm():
                                 if _jobs.get(j, {}).get("running")]}
 
 
+@router.post("/system/heal-jobs")
+async def system_heal_jobs(body: dict | None = None):
+    """Recovery lever — un-wedge jobs that claim 'running' but their
+    executor is gone.
+
+    A live run always clears its mark inside timeout (wait_for
+    enforces it and _mark writes the outcome), so a jobstate/_jobs
+    'running' mark older than timeout+slack means the process died
+    mid-run — the mark is stale, the kick gate is stuck on
+    'already_running', and the Redis lock is dead-or-dying. Sweep:
+    release the lock via the Lua compare-del (a fresh claim can
+    never be evicted by this stale read), clear the mark, journal
+    'healed' as the error so the job row says what happened.
+
+    Stream pendings are reported, not touched — the consumers'
+    XAUTOCLAIM net already reclaims them. body.job narrows to one
+    job; body.requeue refires healed jobs through the normal seam.
+    Idempotent: a second call with nothing wedged returns empty."""
+    from app.workers import job_producer as jp
+    b = body or {}
+    only = b.get("job")
+    requeue = bool(b.get("requeue"))
+    snap = await asyncio.to_thread(jp.jobstate_snapshot)
+    now = datetime.now(timezone.utc)
+    healed: list[str] = []
+    skipped: list[str] = []
+
+    def _age_s(st: dict) -> float | None:
+        raw = st.get("started_at") or st.get("at")
+        try:
+            return (now - datetime.fromisoformat(str(raw))
+                    ).total_seconds()
+        except (TypeError, ValueError):
+            return None
+
+    for name in JOBS:
+        if only and name != only:
+            continue
+        st = snap.get(name) or {}
+        local = _jobs.get(name) or {}
+        if not (st.get("running") or local.get("running")):
+            continue
+        age = _age_s(st) or _age_s(local)
+        limit = _JOB_TIMEOUT.get(name, 10 * 60) + 120
+        if age is not None and age <= limit:
+            skipped.append(name)
+            continue
+        token = st.get("claim") or await asyncio.to_thread(
+            jp.lock_token, name)
+        if token:
+            await asyncio.to_thread(jp.release_job_lock, name, token)
+        _mark(name, running=False,
+              error="healed: stale running mark cleared")
+        healed.append(name)
+        if requeue:
+            await dispatch_named_job(name, triggered_by="heal")
+    pending = await asyncio.to_thread(jp.stream_pending_summary)
+    return {"healed": healed, "still_running": skipped,
+            "requeued": healed if requeue else [],
+            "stream_pending": pending.get("pending"),
+            "stream_consumers": len(pending.get("consumers") or {})}
+
+
 @router.get("/refresh/status")
 async def refresh_status():
     """Last-run state per job — in-memory first, then the durable

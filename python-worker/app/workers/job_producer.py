@@ -177,6 +177,29 @@ def clear_jobstate(job: str) -> None:
         logger.debug(f"jobstate clear failed for {job}: {e}")
 
 
+def lock_token(name: str) -> Optional[str]:
+    """Current holder of ts:joblock:<name>, if any — read-side of
+    the heal path (release still goes through the Lua compare-del,
+    so a fresh claim can never be evicted by a stale read)."""
+    try:
+        return _get_client().get(f"{_LOCK_PREFIX}{name}")
+    except Exception:
+        return None
+
+
+def stream_pending_summary() -> dict:
+    """XPENDING summary for the job group — visibility into
+    un-ACKed entries the workers' XAUTOCLAIM net is chewing on.
+    Read-only; healing pendings stays the consumers' job."""
+    try:
+        return _get_client().xpending(
+            os.getenv("JOB_STREAM_KEY", "ts:jobs"),
+            os.getenv("JOB_STREAM_GROUP", "python-workers")) or {}
+    except Exception as e:
+        logger.debug(f"stream pending read failed: {e}")
+        return {}
+
+
 def jobstate_snapshot() -> Dict[str, dict]:
     """All live job states keyed by name — merged over _jobs by the
     status endpoint."""

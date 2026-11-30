@@ -181,6 +181,18 @@ rules → engineering charter → compliance rules.
 - `_mark` is the single job-state seam (in-memory + `ts:jobstate`
   hash + `job_runs` ledger). Status readers merge `ts:jobstate` so
   running state is correct regardless of executor.
+- Worker nodes scale horizontally: `python-worker-job-worker`
+  (compose `workers` profile) runs `deploy.replicas`
+  (`JOB_WORKER_REPLICAS`, default 2). The `python-workers` consumer
+  group hands each stream job to exactly one node; `ts:joblock`
+  dedupes names across replicas; consumer-side `XAUTOCLAIM`
+  reclaims dead-node pendings at ~60s idle. Scale that service,
+  never `python-worker` (the API).
+- Healing: `POST /admin/system/heal-jobs` (button in the System
+  strip) clears `running` marks older than timeout+slack — the
+  executor died mid-run; release goes through the Lua compare-del
+  so a fresh claim can't be evicted. `body.job` narrows to one;
+  `body.requeue` refires healed jobs through the normal seam.
 
 ## Data validation (app/validators)
 - Every validation flows through `validators.run()` — the single
