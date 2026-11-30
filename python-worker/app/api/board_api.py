@@ -2702,9 +2702,20 @@ async def portfolio_pulse(portfolio_id: str = None,
     try:
         out = []
         from app.market_regime.rotation import _SECTOR_TO_ETF
-        etf_ctx = _sector_flow_map()
-        from app.signals.spec_pulse import spec_symbols
-        spec_set = spec_symbols()
+        # enrichment prelude is optional context — a throw here used to
+        # leave out=[] so the book rendered 'No positions' while records
+        # existed. Each piece degrades alone; rows emit regardless.
+        try:
+            etf_ctx = _sector_flow_map()
+        except Exception:
+            logger.exception("portfolio-pulse: sector flow ctx failed")
+            etf_ctx = {}
+        try:
+            from app.signals.spec_pulse import spec_symbols
+            spec_set = spec_symbols()
+        except Exception:
+            logger.exception("portfolio-pulse: spec set failed")
+            spec_set = set()
         # market-credit axis — one block per board, journaled read;
         # missing journal → None → stage0 'unknown', never 'healthy'
         try:
@@ -2744,14 +2755,27 @@ async def portfolio_pulse(portfolio_id: str = None,
             _qs = _qmap.get(sym) or []
             _traj = _earn_traj(_qs)
             _eq = _eqmap.get(sym) or {}
-            ev = _pulse_action_eval(
-                {**r, "mom_state": r.get("momentum_state"),
-                 "prev_state": r.get("prev_state"),
-                 "fund_state": r.get("fundamental_state"),
-                 "fv_upside": fv_up,
-                 "earn_traj": _traj,
-                 "credit_state": _cr_state,
-                 "credit_confidence": _cr_conf}, det)
+            try:
+                ev = _pulse_action_eval(
+                    {**r, "mom_state": r.get("momentum_state"),
+                     "prev_state": r.get("prev_state"),
+                     "fund_state": r.get("fundamental_state"),
+                     "fv_upside": fv_up,
+                     "earn_traj": _traj,
+                     "credit_state": _cr_state,
+                     "credit_confidence": _cr_conf}, det)
+            except Exception:
+                # one symbol's poisoned detail row used to abort the
+                # loop — every name after it silently vanished from
+                # the book. degrade that row to hold/eval-error.
+                logger.exception("portfolio-pulse: eval failed %s", sym)
+                ev = {"action": "hold", "label": "eval error",
+                      "why": "signal eval failed — see worker log",
+                      "matched_rule": None, "confidence": None,
+                      "stage0": None, "annotations": None,
+                      "condition_log": None, "gate_results": None,
+                      "input_snapshot": None, "rules_version": None,
+                      "engine_version": None}
             act, why = ev["action"], ev["why"]
             kind = "position" if (r["status"] == "active"
                                   and shares > 0) else "watch"
