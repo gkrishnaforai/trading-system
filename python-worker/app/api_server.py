@@ -477,41 +477,17 @@ async def fetch_historical_data(request: HistoricalDataRequest):
     Returns:
         Status and details of data fetched
     """
-    import uuid
-    from app.workflows.data_frequency import DataFrequency
-    
-    workflow_id = None
     try:
         logger.info(f"Fetching historical data for {request.symbol} (period: {request.period})")
-        
-        # Create workflow execution record for audit trail
-        workflow_id = str(uuid.uuid4())
-        from app.workflows.orchestrator import WorkflowOrchestrator
-        orchestrator = WorkflowOrchestrator()
-        orchestrator._create_workflow_execution(
-            workflow_id=workflow_id,
-            workflow_type='on_demand',
-            symbols=[request.symbol.upper()],
-            data_frequency=DataFrequency.DAILY
-        )
-        
-        # Create stage execution records and symbol states for detailed tracking
         symbol = request.symbol.upper()
-        stage_errors = {}  # Track errors by stage
-        stage_results = {}  # Track results by stage
-        
-        # Stage 1: Data Ingestion (price_historical)
-        ingestion_stage_id = orchestrator._create_stage_execution(workflow_id, 'ingestion')
-        orchestrator._create_symbol_state(workflow_id, symbol, 'ingestion', 'running')
-        
-        # Use refresh manager for on-demand refresh
+
         data_types = [
             DataType.PRICE_HISTORICAL,
             DataType.FUNDAMENTALS,
             DataType.EARNINGS,
             DataType.INDUSTRY_PEERS
         ]
-        
+
         # Refresh data
         refresh_result = refresh_manager.refresh_data(
             symbol=symbol,
@@ -519,58 +495,10 @@ async def fetch_historical_data(request: HistoricalDataRequest):
             mode=RefreshMode.ON_DEMAND,
             force=True
         )
-        
-        # Track stage results and errors
-        for data_type, result in refresh_result.results.items():
-            stage_name = None
-            if data_type == 'price_historical':
-                stage_name = 'ingestion'
-            elif data_type == 'fundamentals':
-                stage_name = 'fundamentals'
-            elif data_type == 'earnings':
-                stage_name = 'earnings'
-            elif data_type == 'industry_peers':
-                stage_name = 'industry_peers'
-            
-            if stage_name:
-                stage_results[stage_name] = {
-                    'status': result.status.value if result else 'unknown',
-                    'success': result.status.value == 'success' if result else False,
-                    'error': result.error if result else None,
-                    'message': result.message if result else None
-                }
-                
-                if result and result.status.value != 'success':
-                    stage_errors[stage_name] = result.error or result.message or 'Unknown error'
-                    # Update symbol state to failed
-                    orchestrator._update_symbol_state(
-                        workflow_id, symbol, stage_name, 'failed',
-                        error=result.error or result.message
-                    )
-                else:
-                    # Update symbol state to completed
-                    orchestrator._update_symbol_state(workflow_id, symbol, stage_name, 'completed')
-        
-        # Update ingestion stage status
-        price_result = refresh_result.results.get('price_historical')
-        ingestion_succeeded = price_result.status.value == 'success' if price_result else False
-        orchestrator._update_stage_status(
-            ingestion_stage_id,
-            'completed' if ingestion_succeeded else 'failed',
-            {
-                'symbols_succeeded': 1 if ingestion_succeeded else 0,
-                'symbols_failed': 1 if not ingestion_succeeded else 0
-            }
-        )
-        
+
         # Indicators are auto-calculated after price data fetch
         indicators_status = None
-        indicators_stage_id = None
         if request.calculate_indicators:
-            # Stage 2: Indicator Calculation
-            indicators_stage_id = orchestrator._create_stage_execution(workflow_id, 'indicators')
-            orchestrator._create_symbol_state(workflow_id, symbol, 'indicators', 'running')
-            
             indicators_result = refresh_manager.refresh_data(
                 symbol=symbol,
                 data_types=[DataType.INDICATORS],
@@ -579,37 +507,10 @@ async def fetch_historical_data(request: HistoricalDataRequest):
             )
             indicators_result_obj = indicators_result.results.get('indicators')
             indicators_status = indicators_result_obj.status.value == 'success' if indicators_result_obj else False
-            
-            # Track indicators stage
-            stage_results['indicators'] = {
-                'status': indicators_result_obj.status.value if indicators_result_obj else 'failed',
-                'success': indicators_status,
-                'error': indicators_result_obj.error if indicators_result_obj else None,
-                'message': indicators_result_obj.message if indicators_result_obj else None
-            }
-            
-            if not indicators_status:
-                stage_errors['indicators'] = indicators_result_obj.error if indicators_result_obj else 'Indicator calculation failed'
-                orchestrator._update_symbol_state(
-                    workflow_id, symbol, 'indicators', 'failed',
-                    error=indicators_result_obj.error if indicators_result_obj else 'Indicator calculation failed'
-                )
-            else:
-                orchestrator._update_symbol_state(workflow_id, symbol, 'indicators', 'completed')
-            
-            # Update indicators stage status
-            orchestrator._update_stage_status(
-                indicators_stage_id,
-                'completed' if indicators_status else 'failed',
-                {
-                    'symbols_succeeded': 1 if indicators_status else 0,
-                    'symbols_failed': 1 if not indicators_status else 0
-                }
-            )
         else:
             price_result = refresh_result.results.get('price_historical')
             indicators_status = price_result.status.value == 'success' if price_result else False
-        
+
         # Get validation report if available
         validation_report = None
         try:
@@ -710,68 +611,12 @@ async def fetch_historical_data(request: HistoricalDataRequest):
                 }
             },
             "signal_readiness": signal_readiness,
-            "message": f"Refreshed {refresh_result.total_successful}/{refresh_result.total_requested} data types for {request.symbol.upper()} using {data_source_name}",
-            "workflow_id": workflow_id  # Include workflow ID for audit trail
+            "message": f"Refreshed {refresh_result.total_successful}/{refresh_result.total_requested} data types for {request.symbol.upper()} using {data_source_name}"
         }
-        
-        # Update workflow execution status with detailed error information
-        if workflow_id:
-            try:
-                workflow_success = refresh_result.total_failed == 0 and (indicators_status if request.calculate_indicators else True)
-                
-                # Build detailed metadata with stage errors
-                metadata = {
-                    'symbols_succeeded': 1 if workflow_success else 0,
-                    'symbols_failed': 1 if not workflow_success else 0,
-                    'total_requested': refresh_result.total_requested + (1 if request.calculate_indicators else 0),
-                    'total_successful': refresh_result.total_successful + (1 if (indicators_status if request.calculate_indicators else False) else 0),
-                    'total_failed': refresh_result.total_failed + (0 if (indicators_status if request.calculate_indicators else True) else 1),
-                    'failed_stages': list(stage_errors.keys()),
-                    'stage_errors': stage_errors,
-                    'stage_results': stage_results,
-                    'failed_data_types': [
-                        k for k, v in refresh_result.results.items() 
-                        if v and v.status.value != 'success'
-                    ]
-                }
-                
-                orchestrator._update_workflow_status(
-                    workflow_id=workflow_id,
-                    status='completed' if workflow_success else 'failed',
-                    metadata=metadata
-                )
-            except Exception as e:
-                logger.warning(f"Failed to update workflow status (non-critical): {e}")
-        
+
         return result
-        
+
     except Exception as e:
-        # Update workflow status to failed with detailed error
-        if workflow_id:
-            try:
-                from app.workflows.orchestrator import WorkflowOrchestrator
-                orchestrator = WorkflowOrchestrator()
-                
-                # Update any running symbol states to failed
-                try:
-                    orchestrator._update_symbol_state(workflow_id, request.symbol.upper(), 'ingestion', 'failed', error=str(e))
-                except:
-                    pass
-                
-                orchestrator._update_workflow_status(
-                    workflow_id=workflow_id,
-                    status='failed',
-                    metadata={
-                        'error': str(e),
-                        'error_type': type(e).__name__,
-                        'failed_stage': 'ingestion',  # Failed at the start
-                        'symbols_succeeded': 0,
-                        'symbols_failed': 1
-                    }
-                )
-            except:
-                pass  # Non-critical
-        
         logger.error(f"Error fetching historical data for {request.symbol}: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -1201,202 +1046,6 @@ async def execute_strategy(request: StrategyExecuteRequest):
         raise
     except Exception as e:
         logger.error(f"Error executing strategy for {request.symbol}: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-# Workflow audit endpoints
-@app.get("/api/v1/workflow/executions")
-async def get_workflow_executions(limit: int = 50, workflow_type: Optional[str] = None):
-    """Get workflow execution history"""
-    try:
-        query = """
-            SELECT 
-                workflow_id,
-                workflow_type,
-                status,
-                current_stage,
-                started_at,
-                completed_at,
-                metadata_json
-            FROM workflow_executions
-            WHERE 1=1
-        """
-        params = {}
-        
-        if workflow_type:
-            query += " AND workflow_type = :workflow_type"
-            params['workflow_type'] = workflow_type
-        
-        query += " ORDER BY started_at DESC LIMIT :limit"
-        params['limit'] = limit
-        
-        results = db.execute_query(query, params)
-        
-        # Parse metadata JSON
-        for result in results:
-            if result.get('metadata_json'):
-                try:
-                    result['metadata'] = json.loads(result['metadata_json'])
-                except:
-                    result['metadata'] = {}
-            result.pop('metadata_json', None)
-        
-        return {"executions": results, "count": len(results)}
-    except Exception as e:
-        logger.error(f"Error fetching workflow executions: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.get("/api/v1/workflow/executions/{workflow_id}/stages")
-async def get_workflow_stages(workflow_id: str):
-    """Get stage execution history for a workflow"""
-    try:
-        query = """
-            SELECT 
-                stage_execution_id,
-                workflow_id,
-                stage_name,
-                status,
-                started_at,
-                completed_at,
-                updated_at,
-                symbols_succeeded,
-                symbols_failed,
-                metadata_json
-            FROM workflow_stage_executions
-            WHERE workflow_id = :workflow_id
-            ORDER BY started_at ASC
-        """
-        
-        results = db.execute_query(query, {"workflow_id": workflow_id})
-        
-        # Parse metadata JSON
-        for result in results:
-            if result.get('metadata_json'):
-                try:
-                    result['metadata'] = json.loads(result['metadata_json'])
-                except:
-                    result['metadata'] = {}
-            result.pop('metadata_json', None)
-        
-        return {"stages": results, "count": len(results)}
-    except Exception as e:
-        logger.error(f"Error fetching workflow stages: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.get("/api/v1/workflow/executions/{workflow_id}/symbols")
-async def get_workflow_symbol_states(workflow_id: str, symbol: Optional[str] = None):
-    """Get symbol state history for a workflow"""
-    try:
-        query = """
-            SELECT 
-                workflow_id,
-                symbol,
-                stage,
-                status,
-                error_message,
-                retry_count,
-                started_at,
-                completed_at,
-                updated_at
-            FROM workflow_symbol_states
-            WHERE workflow_id = :workflow_id
-        """
-        params = {"workflow_id": workflow_id}
-        
-        if symbol:
-            query += " AND symbol = :symbol"
-            params['symbol'] = symbol.upper()
-        
-        query += " ORDER BY symbol, started_at ASC"
-        
-        results = db.execute_query(query, params)
-        
-        return {"symbol_states": results, "count": len(results)}
-    except Exception as e:
-        logger.error(f"Error fetching workflow symbol states: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.get("/api/v1/workflow/executions/{workflow_id}/summary")
-async def get_workflow_summary(workflow_id: str):
-    """Get complete workflow summary with all audit data"""
-    try:
-        # Get workflow execution
-        workflow_query = """
-            SELECT 
-                workflow_id,
-                workflow_type,
-                status,
-                current_stage,
-                started_at,
-                completed_at,
-                metadata_json
-            FROM workflow_executions
-            WHERE workflow_id = :workflow_id
-        """
-        workflow_result = db.execute_query(workflow_query, {"workflow_id": workflow_id})
-        
-        if not workflow_result:
-            raise HTTPException(status_code=404, detail=f"Workflow {workflow_id} not found")
-        
-        workflow = workflow_result[0]
-        if workflow.get('metadata_json'):
-            try:
-                workflow['metadata'] = json.loads(workflow['metadata_json'])
-            except:
-                workflow['metadata'] = {}
-        workflow.pop('metadata_json', None)
-        
-        # Get stages
-        stages_query = """
-            SELECT 
-                stage_execution_id,
-                stage_name,
-                status,
-                started_at,
-                completed_at,
-                symbols_succeeded,
-                symbols_failed
-            FROM workflow_stage_executions
-            WHERE workflow_id = :workflow_id
-            ORDER BY started_at ASC
-        """
-        stages = db.execute_query(stages_query, {"workflow_id": workflow_id})
-        
-        # Get symbol states
-        symbols_query = """
-            SELECT 
-                symbol,
-                stage,
-                status,
-                error_message,
-                retry_count,
-                started_at,
-                completed_at
-            FROM workflow_symbol_states
-            WHERE workflow_id = :workflow_id
-            ORDER BY symbol, started_at ASC
-        """
-        symbol_states = db.execute_query(symbols_query, {"workflow_id": workflow_id})
-        
-        return {
-            "workflow": workflow,
-            "stages": stages,
-            "symbol_states": symbol_states,
-            "summary": {
-                "total_stages": len(stages),
-                "total_symbols": len(set(s['symbol'] for s in symbol_states)),
-                "stages_completed": len([s for s in stages if s['status'] == 'completed']),
-                "symbols_succeeded": sum(s.get('symbols_succeeded', 0) for s in stages),
-                "symbols_failed": sum(s.get('symbols_failed', 0) for s in stages)
-            }
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Error fetching workflow summary: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
 
 
