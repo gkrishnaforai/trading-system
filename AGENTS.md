@@ -122,6 +122,13 @@ rules → engineering charter → compliance rules.
   query that appends `AND x = ANY(%s)` only when a filter exists
   must pass `params or None` when empty, else `ValueError` 500
   (the `/company-health` no-symbols 500).
+- Response-model rows are a fault boundary, not a guarantee — a
+  field required by a pydantic model (currency, created_at, names)
+  is NULL-unsafe by default. Required fields must be NOT NULL +
+  DEFAULT at the schema level (else auto-insert paths leave them
+  NULL — the /portfolios currency 500), and list endpoints build
+  each row under try/except with degrade-or-skip so one bad row
+  can't sink the list (see `get_user_portfolios`).
 - FakeDB never executes SQL — column names, JOIN shapes and ANY/IN
   semantics all pass untested. Before committing new endpoint SQL,
   run the helper once against the `trading-system-postgres`

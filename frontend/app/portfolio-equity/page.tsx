@@ -1,6 +1,6 @@
 import { api, type HealthRow } from '@/lib/api'
 import { WatchlistCard } from '@/components/watchlist'
-import { listPortfolios, listHoldings, portfolioLimits }
+import { listPortfoliosRes, listHoldingsRes, portfolioLimits }
   from '@/lib/portfolio'
 import { getUser, getToken } from '@/lib/auth'
 import {
@@ -97,8 +97,9 @@ export default async function PortfolioEquityPage({
   searchParams: { p?: string }
 }) {
   const user = await getUser().catch(() => null)
-  const [portfolios, limits] = await Promise.all([
-    listPortfolios(), portfolioLimits()])
+  const [booksRes, limits] = await Promise.all([
+    listPortfoliosRes(), portfolioLimits()])
+  const portfolios = booksRes.items
   const limit = limits?.max_portfolios ?? Number.POSITIVE_INFINITY
 
   const sel = searchParams.p ?? 'book'
@@ -110,10 +111,15 @@ export default async function PortfolioEquityPage({
   // holdings → the equity universe; health rows resolve per symbol.
   // Aggregate 'book' = union of every listed book's holdings.
   const books = selected ? [selected] : portfolios
-  const holdingsPerBook = await Promise.all(
-    books.map((b) => listHoldings(b.id).catch(() => [])),
+  const holdingRes = await Promise.all(
+    books.map((b) => listHoldingsRes(b.id)),
   )
+  const holdingsPerBook = holdingRes.map((r) => r.items)
   const selectedHoldings = selected ? holdingsPerBook[0] : null
+  // failed reads must not render as 'no positions' — same masked-
+  // error class that emptied /portfolio; the banner says which hop
+  const loadError = booksRes.error
+    ?? holdingRes.find((r) => r.error)?.error ?? null
   const shares: Record<string, number | undefined> = {}
   const symbols = new Set<string>()
   for (const hs of holdingsPerBook) {
@@ -153,6 +159,18 @@ export default async function PortfolioEquityPage({
   return (
     <main className="mx-auto max-w-5xl px-5 pb-20">
       <BookAlerts items={alerts?.items ?? []} symbols={symbols} />
+      {loadError && (
+        <div className="mt-4 rounded-xl border border-accent/30 bg-accent/5 px-5 py-3">
+          <p className="text-sm text-ink">
+            Books couldn't load right now — refresh to retry.
+            Your holdings are safe; this is a read issue, not a data
+            issue.
+          </p>
+          <p className="pt-1 font-mono text-[11px] text-faint">
+            {loadError}
+          </p>
+        </div>
+      )}
       <HealthHero
         kicker={selected
           ? `Equity health · ${selected.portfolio_type ?? 'book'}`
@@ -190,9 +208,9 @@ export default async function PortfolioEquityPage({
             </div>
             {rows.length === 0 ? (
               <p className="pt-4 text-sm text-muted">
-                No positions on the book. Add a symbol above — its
-                SEC-filing health shows up here once the EDGAR jobs
-                resolve and score it.
+                {loadError
+                  ? 'Unavailable — the load error above has the details.'
+                  : 'No positions on the book. Add a symbol above — its SEC-filing health shows up here once the EDGAR jobs resolve and score it.'}
               </p>
             ) : (
               <div className="pt-3">
