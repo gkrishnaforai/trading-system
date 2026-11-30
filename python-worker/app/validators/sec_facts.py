@@ -21,6 +21,12 @@ def validate(db, params: dict) -> dict[str, Any]:
         nonlocal checked
         checked += n
 
+    # checks_run counts the population EVALUATED — each rule below
+    # selects only violating rows, so counting those would report a
+    # perfectly clean table as insufficient_data instead of pass.
+    check(db.execute_query(
+        "SELECT count(*) AS c FROM fact_observations")[0]["c"])
+
     # instant facts must not carry a period_start — mixing instant
     # and duration semantics poisons every downstream aggregate
     rows = db.execute_query(
@@ -64,18 +70,25 @@ def validate(db, params: dict) -> dict[str, Any]:
         for r in rows]
 
     # dedupe — one issuer/tag/accession/period combination must not
-    # appear twice as reported facts
+    # appear twice as reported facts. The key MUST include
+    # period_start: a 10-Q legitimately reports both the quarter and
+    # the YTD window for the same tag ending the same date — those
+    # are different observations, not dupes. unit+taxonomy guard the
+    # same fact restated in different units/taxonomies.
     dupes = db.execute_query(
-        "SELECT cik, tag, accn, period_end, count(*) AS n"
+        "SELECT cik, taxonomy, tag, accn, unit, period_start,"
+        " period_end, count(*) AS n"
         " FROM fact_observations WHERE NOT is_derived"
-        " GROUP BY cik, tag, accn, period_end"
+        " GROUP BY cik, taxonomy, tag, accn, unit, period_start,"
+        " period_end"
         " HAVING count(*) > 1 LIMIT 300")
     check(len(dupes))
     failed += len(dupes)
     findings += [Finding(
         rule="duplicate_observation", severity="fail",
         entity_type="cik", entity_id=r["cik"],
-        detail={"tag": r["tag"], "accn": r["accn"],
+        detail={"tag": r["tag"], "accn": r["accn"], "unit": r["unit"],
+                "period_start": str(r["period_start"]),
                 "period_end": str(r["period_end"]), "n": r["n"]},
         suggested_action="dedupe fact backfill upsert")
         for r in dupes]
