@@ -597,20 +597,27 @@ async def get_user_portfolios(current_user: dict = Depends(get_current_user), db
     
     portfolio_responses = []
     for portfolio in portfolios:
-        portfolio_responses.append(PortfolioResponse(
-            id=str(portfolio['id']),
-            name=portfolio['name'],
-            description=portfolio['description'],
-            portfolio_type=portfolio['portfolio_type'],
-            initial_capital=float(portfolio['initial_capital']),
-            currency=portfolio['currency'],
-            is_active=portfolio['is_active'],
-            created_at=portfolio['created_at'],
-            updated_at=portfolio['updated_at'],
-            holdings_count=portfolio['holdings_count'],
-            total_invested=float(portfolio['total_invested'])
-        ))
-    
+        try:
+            portfolio_responses.append(PortfolioResponse(
+                id=str(portfolio['id']),
+                name=portfolio['name'],
+                description=portfolio['description'],
+                portfolio_type=portfolio['portfolio_type'],
+                initial_capital=float(portfolio['initial_capital'] or 0),
+                currency=portfolio['currency'],
+                is_active=portfolio['is_active'],
+                created_at=portfolio['created_at']
+                           or portfolio['updated_at'] or datetime.now(),
+                updated_at=portfolio['updated_at']
+                           or portfolio['created_at'] or datetime.now(),
+                holdings_count=portfolio['holdings_count'] or 0,
+                total_invested=float(portfolio['total_invested'] or 0)
+            ))
+        except Exception:
+            # one malformed book row used to 500 the entire list —
+            # degrade that row, don't take down the cockpit
+            logger.exception("portfolios list: bad row %s",
+                             portfolio.get('id'))
     return portfolio_responses
 
 @router.post("/portfolios", response_model=PortfolioResponse)
@@ -730,25 +737,30 @@ async def get_portfolio_holdings(
     
     holding_responses = []
     for holding in holdings:
-        holding_responses.append(HoldingResponse(
-            id=str(holding['id']),
-            portfolio_id=str(holding['portfolio_id']),
-            symbol=holding['symbol'],
-            asset_type=holding['asset_type'],
-            shares_held=float(holding['shares_held']),
-            average_cost=float(holding['average_cost']),
-            total_cost=float(holding['total_cost']),
-            status=holding['status'],
-            created_at=holding['created_at'],
-            updated_at=holding['updated_at'],
-            notes=holding['notes'],
-            company_name=holding['company_name'],
-            exchange=holding['exchange'],
-            sector=holding['sector'],
-            industry=holding['industry'],
-            stock_currency=holding['stock_currency']
-        ))
-    
+        try:
+            holding_responses.append(HoldingResponse(
+                id=str(holding['id']),
+                portfolio_id=str(holding['portfolio_id']),
+                symbol=holding['symbol'],
+                asset_type=holding['asset_type'],
+                shares_held=float(holding['shares_held'] or 0),
+                average_cost=float(holding['average_cost'] or 0),
+                total_cost=float(holding['total_cost'] or 0),
+                status=holding['status'],
+                created_at=holding['created_at']
+                           or holding['updated_at'] or datetime.now(),
+                updated_at=holding['updated_at']
+                           or holding['created_at'] or datetime.now(),
+                notes=holding['notes'],
+                company_name=holding['company_name'],
+                exchange=holding['exchange'],
+                sector=holding['sector'],
+                industry=holding['industry'],
+                stock_currency=holding['stock_currency']
+            ))
+        except Exception:
+            logger.exception("holdings list: bad row %s",
+                             holding.get('id'))
     return holding_responses
 
 @router.post("/portfolios/{portfolio_id}/holdings", response_model=HoldingResponse)
