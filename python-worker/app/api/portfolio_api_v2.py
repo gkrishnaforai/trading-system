@@ -391,11 +391,13 @@ async def verify_email(body: VerifyRequest, request: Request,
     try:
         import asyncio
         u = db.execute_query_positional(
-            "SELECT first_name, full_name FROM users WHERE id = $1",
+            "SELECT first_name, full_name, role FROM users"
+            " WHERE id = $1",
             [payload.get("sub")])[0]
         name = u.get("first_name") or u.get("full_name")
         asyncio.get_event_loop().run_in_executor(
-            None, mailer.send_welcome, payload.get("email"), name)
+            None, mailer.send_welcome, payload.get("email"), name,
+            u.get("role"))
     except Exception as e:                                  # noqa: BLE001
         logger.debug("welcome send skipped: %s", e)
     return {"verified": True}

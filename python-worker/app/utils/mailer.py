@@ -25,6 +25,70 @@ logger = logging.getLogger(__name__)
 
 _TEAM = "— The EquityZoom team"
 
+# Role → feature surface, mirroring the nav role map (nav.tsx /
+# middleware): every signed-in role gets the public EDGAR surfaces;
+# advanced/super-user add Calendar; admin gets the full licensed-data
+# advisory set. The welcome email renders only what the recipient's
+# role can actually reach — no overpromising.
+_FEATURE_BOARD = ("Board", "/board",
+                  "the tracked universe at a glance: health scores, "
+                  "thesis status, and what changed overnight")
+_FEATURE_INSIGHTS = ("Insights", "/insights",
+                     "research notes and quarterly briefs generated "
+                     "straight from the latest filings")
+_FEATURE_PORTFOLIO = ("Portfolio & Alerts", "/portfolio",
+                      "track what you own and get pinged when a filing, "
+                      "a signal, or the market regime shifts")
+_FEATURE_EARNINGS = ("Calendar & Earnings", "/earnings",
+                     "who's reporting, what they promised, and how it "
+                     "landed")
+
+_PUBLIC_FEATURES = [   # nav PUBLIC_LINKS — SEC-EDGAR surfaces
+    ("Equity", "/portfolio-equity",
+     "your holdings, scored — create a portfolio, see each position's "
+     "health, and get earnings alerts as filings land"),
+    ("Fundamentals", "/equity",
+     "per-company deep dives from SEC filings: guidance vs. delivery, "
+     "driver commitments, and what the evidence supports"),
+]
+_CALENDAR_FEATURE = ("Calendar", "/calendar",
+                     "who's reporting when, across the tracked universe")
+
+_ADVISORY_FEATURES = [  # nav LINKS — admin-only licensed surfaces
+    ("Regime", "/", "the market's current posture — risk-on/off, "
+                    "fragility, and what the tape is saying"),
+    _CALENDAR_FEATURE,
+    _FEATURE_BOARD,
+    ("Themes", "/themes", "cross-name thesis clusters and where "
+                          "capital is rotating"),
+    ("Cycle", "/cycle", "where we are in the market cycle and which "
+                        "phase the indicators point to"),
+    ("ETF", "/etf", "sector and factor views through the ETF lens"),
+    ("Ready", "/readiness", "which setups have the data and signal "
+                            "stack to trade"),
+    ("Plan", "/plan", "the playbook the current regime argues for"),
+    ("Receipts", "/receipts", "called shots scored — what the system "
+                              "said vs. what happened"),
+    _FEATURE_PORTFOLIO,
+    ("Desk", "/desk", "the working desk — deep dives and drill-downs"),
+    _FEATURE_INSIGHTS,
+    ("Alerts", "/alerts", "your signal and filing notifications"),
+    ("Hold", "/hold", "positions to sit on, and why"),
+    ("APIs", "/apis", "programmatic access to the same data"),
+    *_PUBLIC_FEATURES,
+]
+
+ROLE_FEATURES: dict[str, list] = {
+    "admin": _ADVISORY_FEATURES,
+    "advanced": _PUBLIC_FEATURES + [_CALENDAR_FEATURE],
+    "super-user": _PUBLIC_FEATURES + [_CALENDAR_FEATURE],
+    "basic": _PUBLIC_FEATURES,
+}
+
+
+def features_for_role(role: Optional[str]) -> list:
+    return ROLE_FEATURES.get(role or "basic", _PUBLIC_FEATURES)
+
 
 def _cfg() -> dict:
     # MP_SMTP_* preferred; unprefixed SMTP_* accepted (compose/.env
@@ -100,39 +164,36 @@ def send_verification(email: str, link: str,
     )
 
 
-def send_welcome(email: str, name: Optional[str] = None) -> bool:
+def _wrap_feature(label: str, href: str, blurb: str,
+                  app: str) -> str:
+    import textwrap
+    body = textwrap.fill(
+        f"* {label} — {blurb}.", width=66,
+        initial_indent="  ", subsequent_indent="    ")
+    return f"{body}\n    {app}{href}\n"
+
+
+def send_welcome(email: str, name: Optional[str] = None,
+                 role: Optional[str] = None) -> bool:
     """Fires when the verification link lands — the first real touch
-    after signup, so it carries the product tour + feedback ask."""
+    after signup, so it carries the product tour + feedback ask. The
+    tour is role-scoped: it lists only surfaces the recipient can
+    actually reach (ROLE_FEATURES mirrors the nav role map)."""
     app = app_url()
+    tour = "\n".join(
+        _wrap_feature(lbl, href, blurb, app)
+        for lbl, href, blurb in features_for_role(role))
     return send(
         email,
-        "You're in — here's your EquityZoom tour",
+        "You're in — here's what you can do on EquityZoom",
         f"{_hi(name)}\n\n"
         "Your email is verified and your account is live — welcome\n"
         "aboard.\n\n"
-        "What you can do here:\n\n"
-        "  * Board — the tracked universe at a glance: health scores,\n"
-        "    thesis status, and what changed overnight.\n"
-        f"    {app}/board\n\n"
-        "  * Fundamentals — per-company deep dives: guidance vs.\n"
-        "    delivery, driver commitments, and what the filings\n"
-        "    actually say.\n"
-        f"    {app}/equity\n\n"
-        "  * Insights — research notes and quarterly briefs generated\n"
-        "    straight from the latest filings.\n"
-        f"    {app}/insights\n\n"
-        "  * Portfolio & Alerts — track what you own and get pinged\n"
-        "    when a filing, a signal, or the market regime shifts.\n"
-        f"    {app}/portfolio\n\n"
-        "  * Calendar & Earnings — who's reporting, what they\n"
-        "    promised, and how it landed.\n"
-        f"    {app}/earnings\n\n"
-        "Good first stop: the Board. Pick a company you know well and\n"
-        "see whether our score matches your own read — that's the\n"
-        "fastest way to feel what the system does.\n\n"
+        "What your account can do:\n\n"
+        f"{tour}\n"
         "Something confusing, broken, or missing? The Feedback page\n"
-        f"({app}/feedback) lands directly on our desk — we read every\n"
-        "note, and honest criticism is the most useful kind.\n\n"
+        f"({app}/feedback) lands directly on our desk — we read\n"
+        "every note, and honest criticism is the most useful kind.\n\n"
         "If you didn't create this account, ignore this message —\n"
         "nothing further will happen.\n\n"
         f"{_TEAM}\n",
