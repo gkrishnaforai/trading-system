@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { resError } from '@/lib/admin'
 
 /** Row actions for the ops catalog — run-now, enable toggle, inline
     cron edit. All mutations go through the role-gated /api/admin
@@ -20,9 +21,10 @@ export function JobActions({
     setMsg(null)
     try {
       const res = await fn()
-      const j = await res.json().catch(() => ({}))
+      const j = res.ok ? await res.json().catch(() => ({})) : {}
       if (!res.ok || j?.ok === false) {
-        setMsg(j?.error ?? j?.detail ?? `error ${res.status}`)
+        setMsg(res.ok ? (j?.error ?? j?.detail ?? 'request failed')
+                      : await resError(res))
       }
       router.refresh()
     } catch {
@@ -146,9 +148,9 @@ export function RecoveryActions({ pending }: { pending: number }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body ?? {}),
       })
-      const j = await res.json().catch(() => ({}))
+      const j = res.ok ? await res.json().catch(() => ({})) : {}
       setMsg(!res.ok
-        ? (j?.error ?? j?.detail ?? `error ${res.status}`)
+        ? await resError(res)
         : j?.cancelled != null
           ? `cancelled ${j.cancelled.toLocaleString()} events`
           : j?.status ?? 'done')
@@ -194,9 +196,9 @@ export function RecoveryActions({ pending }: { pending: number }) {
           try {
             const res = await fetch('/api/admin/system/heal-jobs',
               { method: 'POST' })
-            const j = await res.json().catch(() => ({}))
+            const j = res.ok ? await res.json().catch(() => ({})) : {}
             setMsg(!res.ok
-              ? (j?.error ?? j?.detail ?? `error ${res.status}`)
+              ? await resError(res)
               : j?.healed?.length
                 ? `healed: ${j.healed.join(', ')}`
                 : `nothing wedged · ${j?.stream_pending ?? 0} pending`)

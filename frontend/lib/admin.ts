@@ -154,6 +154,21 @@ export async function quarterBriefs(symbols?: string,
   return j?.briefs ?? []
 }
 
+/** Error body for a failed kick — the worker/proxy may return JSON
+    ({error}/{detail}) or a bare body (a proxy HTML page, 'Internal
+    Server Error' text). Show the best available: parsed field,
+    else the raw snippet — 'error 500' alone tells the admin
+    nothing actionable. */
+export async function resError(res: Response): Promise<string> {
+  const text = await res.text().catch(() => '')
+  try {
+    const j = JSON.parse(text)
+    return String(j?.error ?? j?.detail ?? `error ${res.status}`)
+  } catch {
+    return `error ${res.status}: ${text.slice(0, 160) || 'empty response'}`
+  }
+}
+
 export async function jobCatalog(): Promise<JobRow[]> {
   const j = await getRaw<{ jobs?: JobRow[] }>(
     '/api/v1/board/jobs/catalog', { fresh: true })

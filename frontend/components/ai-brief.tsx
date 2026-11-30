@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import type { QuarterBrief } from '@/lib/admin'
+import { resError } from '@/lib/admin'
 
 /** AI quarterly brief — kick the grounded-summary job for one or
     more symbols, and the versioned result ledger. The kick is
@@ -31,9 +32,9 @@ export function AiBrief({ briefs }: { briefs: QuarterBrief[] }) {
       const res = await fetch(
         `/api/admin/refresh/ai-quarter-brief${qs}`,
         { method: 'POST' })
-      const j = await res.json().catch(() => ({}))
+      const j = res.ok ? await res.json().catch(() => ({})) : {}
       if (!res.ok) {
-        setMsg(j?.error ?? j?.detail ?? `error ${res.status}`)
+        setMsg(await resError(res))
       } else {
         // kick is async — the worker journals the result; briefs
         // land in the ledger below. flag_off/no_dossier outcomes

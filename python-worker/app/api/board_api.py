@@ -2999,7 +2999,16 @@ async def refresh(job: str, params: Optional[str] = None):
             raise HTTPException(400, "params must be a JSON object")
         if not isinstance(parsed, dict):
             raise HTTPException(400, "params must be a JSON object")
-    status = await dispatch_named_job(job, parsed)
+    try:
+        status = await dispatch_named_job(job, parsed)
+    except Exception as e:
+        # an opaque 'Internal Server Error' body gives the console
+        # nothing but 'error 500' — return the real exception in the
+        # detail field so the kick toast says what actually broke;
+        # the stack still lands in the log via logger.exception
+        logger.exception("refresh %s dispatch failed", job)
+        raise HTTPException(
+            502, f"dispatch failed: {type(e).__name__}: {e}")
     return {"status": status, "job": job}
 
 

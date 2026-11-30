@@ -1,6 +1,7 @@
 'use client'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { resError } from '@/lib/admin'
 
 /** Filed-guidance backfill — kicks sec-filings with params instead
     of its cron defaults: walk each symbol's 8-K item 2.02 releases
@@ -29,9 +30,9 @@ export function GuidanceBackfill() {
     try {
       const res = await fetch(
         `/api/admin/refresh/sec-filings${qs}`, { method: 'POST' })
-      const j = await res.json().catch(() => ({}))
+      const j = res.ok ? await res.json().catch(() => ({})) : {}
       if (!res.ok) {
-        setMsg(j?.error ?? j?.detail ?? `error ${res.status}`)
+        setMsg(await resError(res))
       } else {
         setMsg(`${j?.status ?? 'sent'} — commitments land on /equity `
                + 'as extraction finishes; blank symbols = tracked '

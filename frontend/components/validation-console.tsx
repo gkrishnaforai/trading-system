@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import type { ValidationFinding } from '@/lib/admin'
+import { resError } from '@/lib/admin'
 const SEV_TONE: Record<string, string> = {
   fail: 'bg-defensive',
   error: 'bg-defensive',
@@ -33,9 +34,8 @@ export function ValidationRuns({ validators }: { validators: string[] }) {
       const res = await fetch(
         `/api/admin/refresh/${encodeURIComponent(job)}${qs}`,
         { method: 'POST' })
-      const j = await res.json().catch(() => ({}))
       if (!res.ok)
-        setMsg(j?.error ?? j?.detail ?? `error ${res.status}`)
+        setMsg(await resError(res))
       router.refresh()
     } catch {
       setMsg('worker unreachable')

@@ -38,7 +38,8 @@ export function FeedbackForm() {
       })
       const j = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setErr(j?.error ?? j?.detail ?? `error ${res.status}`)
+        setErr(j?.error ?? j?.detail ??
+          `couldn't submit (${res.status}) — please try again`)
         setState('err')
         return
       }
