@@ -284,6 +284,29 @@ rules → engineering charter → compliance rules.
   (`sec_filings_processed`) — re-runs only spend on NEW releases;
   each unprocessed release is one LLM call.
 
+## Intelligence brain — extraction contract (migration 259+)
+- `filing_extractions` is THE canonical claim store. Every extractor
+  (filing_narrative today; 8-K/proxy/insider next) writes via
+  `filing_extractions.record()` — never INSERT the table directly.
+- Provenance is non-negotiable per row: accession + section +
+  verbatim source_span + source_hash (sha256 of source text) +
+  extraction_version. `reported_or_derived` separates what the filing
+  SAID from what an engine COMPUTED — never blur them.
+- Point-in-time: `first_observed_at` (server write time) is the
+  backtest filter, not filing_date — a backfilled filing is not
+  retroactive knowledge.
+- `normalized_claim` (stable topic slug) is the cross-filing diff
+  key. `filing_diff` turns deltas into `thesis_events`
+  (new_claim/dropped_claim/direction_flip) — pure set algebra, NO
+  LLM. Baseline rule: first topic-bearing filing per (cik, form)
+  emits nothing.
+- LLM extracts claims verbatim; deterministic code diffs, scores,
+  and forecasts. An LLM writing a score or a forecast number is an
+  architecture bug, not a style choice.
+- Brain data sources: SEC EDGAR only for company intelligence.
+  Prices enter solely through the declared market-data boundary for
+  valuation/outcome functions — fundamentals never touch them.
+
 ## AI quarterly summary (planned — contract is law)
 - The LLM receives ONLY `quarterly_brief.input_packet(symbol,
   period_end)` output — assembled deterministically from journaled

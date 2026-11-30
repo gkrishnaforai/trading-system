@@ -22,7 +22,7 @@ from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
-_PARSER = "filing_narrative_v1"
+_PARSER = "filing_narrative_v2"
 _MAX_SECTION_CHARS = 24000      # ~6k tokens — bound spend per section
 _MAX_CLAIMS = 8
 
@@ -81,6 +81,11 @@ def _llm_extract(symbol: str, form: str, section: str,
              "Schema: {\"claims\": [{\"type\": \"risk_factor\"|"
              "\"management_view\"|\"forward_looking\"|\"liquidity\"|"
              "\"critical_estimate\"|\"operating_trend\", "
+             "\"topic\": stable snake_case subject slug identifying "
+             "WHAT this claim is about (e.g. customer_concentration, "
+             "supply_constraints, pricing_power, demand_visibility, "
+             "capex_commitment, debt_maturity) — the same subject "
+             "must get the same slug across filings, "
              "\"text\": what is claimed (1-2 lines), \"quote\": "
              "verbatim substring, \"direction\": \"tailwind\"|"
              "\"headwind\"|\"neutral\", \"metric\": short_snake name "
@@ -134,6 +139,7 @@ def extract_filing(db, filing: dict) -> dict[str, Any]:
     """One 10-Q/10-K → sections → grounded claims → ledger +
     evidence + metric links + lineage. Idempotent on accession."""
     from app.providers import sec_edgar
+    from app.signals import filing_extractions as extractions
     from app.signals import narrative_ledger
     from app.utils import lineage as lin
 
@@ -173,6 +179,31 @@ def extract_filing(db, filing: dict) -> dict[str, Any]:
                     evidence_refs=[{"table": "edgar_filings",
                                     "accession": accn,
                                     "section": section}])
+                # brain contract — the extraction lands even when the
+                # claim deduped: a repeated claim in a NEW filing is
+                # itself an observation (continuing, not new)
+                extractions.record(
+                    db, cik=str(cik or ""), symbol=sym, accession=accn,
+                    filing_type=form,
+                    filing_date=filing.get("filing_date"),
+                    report_period=filing.get("report_period"),
+                    section=section,
+                    source_span=str(c.get("quote") or ""),
+                    claim_type=str(c["type"]),
+                    raw_claim=str(c["text"]),
+                    normalized_claim=extractions.topic_slug(
+                        c.get("topic")),
+                    confidence=0.8,
+                    metric=c.get("metric"),
+                    value=_num(c.get("value")),
+                    prior_value=_num(c.get("prior_value")),
+                    period=c.get("period"),
+                    direction=_DIRECTION.get(c.get("direction"),
+                                             "mixed"),
+                    extraction_version=_PARSER,
+                    src_hash=extractions.source_hash(body),
+                    effective_period=filing.get("report_period"),
+                    claim_id=cid)
                 if not cid:
                     continue          # deduped — already ledgered
                 emitted += 1

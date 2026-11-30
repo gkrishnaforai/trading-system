@@ -835,6 +835,14 @@ async def _j_filing_narrative() -> dict:
     return await asyncio.to_thread(filing_narrative.run, symbols)
 
 
+async def _j_filing_diff() -> dict:
+    """Brain P0 — deterministic filing-vs-predecessor diffs →
+    thesis_events (new/dropped/flipped claims). No LLM."""
+    from app.signals import filing_diff
+    symbols = await _tracked_symbols()
+    return await asyncio.to_thread(filing_diff.run, symbols)
+
+
 async def _j_sec_book_load() -> dict:
     """SEC history loader — the full EDGAR chain over the tracked
     universe (book ∪ watchlist ∪ promoted) in one pass:
@@ -844,7 +852,7 @@ async def _j_sec_book_load() -> dict:
     and dedup mean a timed-out run continues next tick."""
     from app.signals import (edgar_filings_scan, edgar_facts,
                              edgar_resolver, company_health,
-                             filing_narrative)
+                             filing_narrative, filing_diff)
     symbols = await _tracked_symbols()
     out: dict = {"symbols": len(symbols)}
     out["scan"] = await asyncio.to_thread(
@@ -854,6 +862,7 @@ async def _j_sec_book_load() -> dict:
     out["health"] = await asyncio.to_thread(company_health.run, symbols)
     out["narrative"] = await asyncio.to_thread(filing_narrative.run,
                                              symbols)
+    out["diff"] = await asyncio.to_thread(filing_diff.run, symbols)
     return out
 
 
@@ -865,7 +874,8 @@ async def _j_sec_incremental() -> dict:
     weekend sec-book-load."""
     from app.signals import (edgar_filings_scan, edgar_obligations,
                              edgar_facts, edgar_resolver,
-                             company_health, filing_narrative)
+                             company_health, filing_narrative,
+                             filing_diff)
     from app.database import db
     symbols = await _tracked_symbols()
     out: dict = {"symbols": len(symbols)}
@@ -887,6 +897,7 @@ async def _j_sec_incremental() -> dict:
                                                 fresh)
         out["narrative"] = await asyncio.to_thread(
             filing_narrative.run, fresh)
+        out["diff"] = await asyncio.to_thread(filing_diff.run, fresh)
     return out
 
 
@@ -1598,6 +1609,8 @@ JOBS: dict[str, tuple[str, Callable]] = {
                          _j_ai_quarter_brief),
     "filing-narrative": ("10-Q/K sections → grounded claims",
                          _j_filing_narrative),
+    "filing-diff":   ("Filing diff → thesis events",
+                      _j_filing_diff),
     "sec-book-load": ("SEC history load — full EDGAR chain over book",
                       _j_sec_book_load),
     "sec-incremental": ("SEC incremental — expected-vs-loaded reconcile",

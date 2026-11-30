@@ -143,6 +143,48 @@ def test_extract_filing_full_flow(monkeypatch):
                       "edgar_filing", "a1", "sec_edgar")]
 
 
+def test_extract_records_extraction_when_claim_dedupes(monkeypatch):
+    """emit() returning None (claim already ledgered) must NOT skip the
+    filing_extractions row — a repeated claim in a new filing is itself
+    an observation (continuing, not new)."""
+    from app.providers import sec_edgar
+    from app.signals import narrative_ledger
+    import app.llm.client as llm
+
+    monkeypatch.setattr(sec_edgar, "filing_document",
+                        lambda *a: _filing_text())
+    monkeypatch.setattr(llm, "llm_completion",
+                        lambda **kw: _Resp({"claims": [
+                            {"type": "operating_trend",
+                             "text": "revenue grew on demand",
+                             "topic": "demand_growth",
+                             "quote": "Revenue increased 28% driven "
+                                      "by demand.",
+                             "direction": "tailwind",
+                             "metric": "revenue", "value": 2.7e9,
+                             "prior_value": None, "period": "FY26 Q3"}]}))
+    monkeypatch.setattr(narrative_ledger, "emit",
+                        lambda *a, **k: None)      # dedup hit
+    db = _FakeDB()
+    out = N.extract_filing(db, {
+        "accession_number": "a1", "symbol": "NVDA", "cik": "1",
+        "form": "10-Q", "primary_document": "x.htm",
+        "filing_date": "2026-11-01"})
+    assert out["status"] == "done"
+    fx = [p for s, p in db.updates if "filing_extractions" in s]
+    assert fx and fx[0]["nc"] == "demand_growth"
+    assert fx[0]["ev"] == "filing_narrative_v2"
+
+
+def test_topic_slug_normalization():
+    from app.signals import filing_extractions as fx
+    assert fx.topic_slug("Customer Concentration!") == \
+        "customer_concentration"
+    assert fx.topic_slug("supply_constraints") == "supply_constraints"
+    assert fx.topic_slug("") is None
+    assert fx.topic_slug("1bad slug!!") is None
+
+
 class _Resp:
     """Minimal litellm response stub."""
     def __init__(self, payload: dict):
