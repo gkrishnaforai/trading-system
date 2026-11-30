@@ -85,6 +85,15 @@ def validate(db, params: dict) -> dict:
     process state."""
     scope = (params or {}).get("scope") or {}
     pattern = scope.get("pattern")
+    if scope.get("symbols") and not pattern:
+        # a symbol-scoped sweep can't slice the suite meaningfully —
+        # report honestly rather than silently running all of pytest
+        return {"checks_run": 0, "checks_failed": 0,
+                "checks_warned": 0, "checks_skipped": 1,
+                "entities": [], "findings": [],
+                "summary": {"skipped":
+                            "symbols scope unsupported — "
+                            "use scope.pattern or run all"}}
     args = ["-m", "pytest", "tests/", "-q", "--tb=no", "-p",
             "no:cacheprovider", "--continue-on-collection-errors"]
     if pattern:

@@ -19,11 +19,16 @@ def validate(db, params: dict) -> dict[str, Any]:
                 "income_statements"}
     checked = failed = warned = 0
 
+    syms = (params.get("scope") or {}).get("symbols")
+    sym_where = " AND symbol = ANY(:syms)" if syms else ""
+    s_where = " AND s.symbol = ANY(:syms)" if syms else ""
+    q: dict[str, Any] = {"syms": [x.upper() for x in syms]} if syms else {}
+
     # -- health rows must link a real filing -------------------------
     rows = db.execute_query(
         "SELECT h.symbol, h.period_end, h.filing_accn, h.cik"
         " FROM company_health_quarterly h"
-        " WHERE NOT h.superseded AND h.verdict='scored'")
+        " WHERE NOT h.superseded AND h.verdict='scored'" + sym_where, q)
     checked += len(rows)
     for r in rows:
         accn = r.get("filing_accn")
@@ -59,11 +64,11 @@ def validate(db, params: dict) -> dict[str, Any]:
         " FROM (SELECT ('stmt:'||s.symbol||':'||"
         "       s.fiscal_date_ending) AS expected_id"
         "       FROM income_statements s"
-        "       WHERE s.data_source='sec_edgar') e"
+        "       WHERE s.data_source='sec_edgar'" + s_where + ") e"
         " LEFT JOIN (SELECT DISTINCT output_id AS oid"
         "            FROM data_lineage"
         "            WHERE output_type='statement_row') l"
-        " ON l.oid = e.expected_id")
+        " ON l.oid = e.expected_id", q)
     checked += 1
     if cov and cov[0]["total"]:
         total, linked = cov[0]["total"], cov[0]["linked"]
@@ -84,7 +89,8 @@ def validate(db, params: dict) -> dict[str, Any]:
         "SELECT symbol, period_end FROM company_health_quarterly"
         " WHERE NOT superseded AND verdict='scored'"
         " AND (category_scores IS NULL"
-        "      OR category_scores::text IN ('{}','null'))")
+        "      OR category_scores::text IN ('{}','null'))"
+        + sym_where, q)
     checked += len(bare)
     failed += len(bare)
     findings += [Finding(

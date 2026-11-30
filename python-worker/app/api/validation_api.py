@@ -55,17 +55,29 @@ class FeedbackPatch(BaseModel):
 
 @router.get("/validation/validators")
 async def list_validators():
-    """Registry catalog + each validator's latest run outcome."""
+    """Registry catalog + each validator's latest outcome.
+
+    last_run = latest COMPLETED run — an in-flight or crashed attempt
+    must not mask the last real verdict. latest_attempt = the newest
+    row any-status, so the console can surface 'running'/'failed'
+    honestly instead of rendering an in-flight row as 'never run'."""
     from app import validators
     from app.database import db
     latest = await asyncio.to_thread(db.execute_query,
         "SELECT DISTINCT ON (validator) validator, outcome, status,"
-        " findings_n, checks_run, started_at, run_id"
+        " findings_n, checks_run, started_at, run_id, scope_type"
+        " FROM validation_runs WHERE status='completed'"
+        " ORDER BY validator, started_at DESC")
+    attempts = await asyncio.to_thread(db.execute_query,
+        "SELECT DISTINCT ON (validator) validator, status, outcome,"
+        " started_at, run_id, scope_type"
         " FROM validation_runs ORDER BY validator, started_at DESC")
     last = {r["validator"]: r for r in latest}
+    attempt = {r["validator"]: r for r in attempts}
     return {"validators": [
         {"name": name, "label": label,
-         "last_run": last.get(name)}
+         "last_run": last.get(name),
+         "latest_attempt": attempt.get(name)}
         for name, (label, _fn) in validators.VALIDATORS.items()]}
 
 

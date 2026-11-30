@@ -42,12 +42,14 @@ export type ValidationRun = {
   completed_at?: string | null
   duration_s?: number | null
   error?: string | null
+  scope_type?: string | null
 }
 
 export type ValidatorRow = {
   name: string
   label?: string
   last_run?: ValidationRun | null
+  latest_attempt?: ValidationRun | null
 }
 
 export type ValidationFinding = {

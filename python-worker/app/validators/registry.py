@@ -109,7 +109,12 @@ def _scope_of(params: dict) -> tuple[str, Any, Optional[str]]:
     payload = scope if isinstance(scope, dict) else {"value": scope}
     if "symbols" in payload:
         st = "symbols"
-        syms = sorted(str(s).upper() for s in payload["symbols"])
+        raw = payload["symbols"]
+        # the console sends a comma-joined string ("AAPL,MSFT");
+        # without this split, iteration yields characters
+        if isinstance(raw, str):
+            raw = [s for s in raw.replace(" ", "").split(",") if s]
+        syms = sorted(str(s).upper() for s in raw)
         return st, {"symbols": syms}, hashlib.sha1(
             ",".join(syms).encode()).hexdigest()[:12]
     st = "custom"
@@ -157,6 +162,8 @@ def run(validator: str, params: Optional[dict] = None) -> dict:
     label, fn = VALIDATORS[validator]
     run_id = uuid.uuid4().hex[:16]
     scope_type, scope, scope_hash = _scope_of(params)
+    if scope is not None:
+        params["scope"] = scope  # validators see the normalized form
     triggered_by = params.pop("_triggered_by", "manual")
     job_run_id = params.pop("_job_run_id", None)
     snapshot = datetime.now(timezone.utc)

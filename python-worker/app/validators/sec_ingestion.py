@@ -21,6 +21,21 @@ def validate(db, params: dict) -> dict[str, Any]:
                 "expected_filing_obligations"}
     checked = failed = warned = 0
 
+    # scope.symbols -> filings filter by cik (edgar_filings has no
+    # symbol col), ledger filters by symbol directly
+    syms = (params.get("scope") or {}).get("symbols")
+    cik_where = sym_where = ""
+    q: dict[str, Any] = {}
+    if syms:
+        syms = [s.upper() for s in syms]
+        cik_rows = db.execute_query(
+            "SELECT cik FROM edgar_entities"
+            " WHERE symbol = ANY(:syms)", {"syms": syms})
+        q = {"syms": syms,
+             "ciks": [r["cik"] for r in cik_rows]}
+        cik_where = " AND cik = ANY(:ciks)"
+        sym_where = " AND symbol = ANY(:syms)"
+
     def check(n: int):
         nonlocal checked
         checked += n
@@ -28,7 +43,7 @@ def validate(db, params: dict) -> dict[str, Any]:
     # -- amendment discipline --------------------------------------
     bad_flag = db.execute_query(
         "SELECT accession_number, form FROM edgar_filings"
-        " WHERE form LIKE '%/A' AND NOT is_amendment")
+        " WHERE form LIKE '%/A' AND NOT is_amendment" + cik_where, q)
     check(len(bad_flag))
     failed += len(bad_flag)
     findings += [Finding(
@@ -42,7 +57,7 @@ def validate(db, params: dict) -> dict[str, Any]:
     orphans = db.execute_query(
         "SELECT accession_number, form, report_period"
         " FROM edgar_filings WHERE is_amendment"
-        " AND amends_accession_number IS NULL")
+        " AND amends_accession_number IS NULL" + cik_where, q)
     check(len(orphans))
     warned += len(orphans)
     findings += [Finding(
@@ -56,7 +71,8 @@ def validate(db, params: dict) -> dict[str, Any]:
     # -- date / content sanity --------------------------------------
     no_accept = db.execute_query(
         "SELECT accession_number, form, filing_date"
-        " FROM edgar_filings WHERE acceptance_datetime IS NULL")
+        " FROM edgar_filings WHERE acceptance_datetime IS NULL"
+        + cik_where, q)
     check(len(no_accept))
     warned += len(no_accept)
     findings += [Finding(
@@ -68,7 +84,7 @@ def validate(db, params: dict) -> dict[str, Any]:
 
     future = db.execute_query(
         "SELECT accession_number, filing_date FROM edgar_filings"
-        " WHERE filing_date > CURRENT_DATE + 1")
+        " WHERE filing_date > CURRENT_DATE + 1" + cik_where, q)
     check(len(future))
     failed += len(future)
     findings += [Finding(
@@ -83,7 +99,7 @@ def validate(db, params: dict) -> dict[str, Any]:
         " AND o.accession_number IS NOT NULL"
         " AND NOT EXISTS (SELECT 1 FROM edgar_filings f"
         "               WHERE f.accession_number"
-        "                   = o.accession_number)")
+        "                   = o.accession_number)" + sym_where, q)
     check(len(phantom))
     failed += len(phantom)
     findings += [Finding(
@@ -96,7 +112,8 @@ def validate(db, params: dict) -> dict[str, Any]:
 
     filed_no_accn = db.execute_query(
         "SELECT id, symbol FROM expected_filing_obligations"
-        " WHERE status='filed' AND accession_number IS NULL")
+        " WHERE status='filed' AND accession_number IS NULL"
+        + sym_where, q)
     check(len(filed_no_accn))
     failed += len(filed_no_accn)
     findings += [Finding(
@@ -108,7 +125,7 @@ def validate(db, params: dict) -> dict[str, Any]:
     stuck = db.execute_query(
         "SELECT id, symbol, period_end FROM expected_filing_obligations"
         " WHERE status='expected' AND expected_due_date"
-        " < CURRENT_DATE - 30")
+        " < CURRENT_DATE - 30" + sym_where, q)
     check(len(stuck))
     warned += len(stuck)
     findings += [Finding(
@@ -122,9 +139,9 @@ def validate(db, params: dict) -> dict[str, Any]:
     # -- ingest freshness -------------------------------------------
     stale = db.execute_query(
         "SELECT symbol FROM edgar_ingest_state"
-        " WHERE filings_scanned_at IS NULL"
+        " WHERE (filings_scanned_at IS NULL"
         " OR filings_scanned_at < now() - interval '"
-        + str(_STALE_SCAN_DAYS) + " days'")
+        + str(_STALE_SCAN_DAYS) + " days')" + sym_where, q)
     check(len(stale))
     warned += len(stale)
     findings += [Finding(

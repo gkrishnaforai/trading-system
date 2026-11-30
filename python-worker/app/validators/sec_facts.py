@@ -6,9 +6,21 @@ derived facts always cite their sources, and unit mixing is flagged
 before any aggregation could blend them."""
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Optional
 
 from app.validators.registry import Finding, register
+
+
+def _scope_ciks(db, params: dict) -> Optional[list]:
+    """scope.symbols -> ciks via edgar_entities (fact_observations is
+    keyed by cik, not symbol). None = unscoped."""
+    syms = (params.get("scope") or {}).get("symbols")
+    if not syms:
+        return None
+    rows = db.execute_query(
+        "SELECT cik FROM edgar_entities WHERE symbol = ANY(:syms)",
+        {"syms": [s.upper() for s in syms]})
+    return [r["cik"] for r in rows]
 
 
 @register("sec-facts", "XBRL fact-observation integrity")
@@ -16,6 +28,10 @@ def validate(db, params: dict) -> dict[str, Any]:
     findings: list[Finding] = []
     entities = {"fact_observations"}
     checked = failed = warned = 0
+
+    ciks = _scope_ciks(db, params)
+    cik_where = " AND cik = ANY(:ciks)" if ciks is not None else ""
+    q: dict[str, Any] = {"ciks": ciks} if ciks is not None else {}
 
     def check(n):
         nonlocal checked
@@ -25,14 +41,16 @@ def validate(db, params: dict) -> dict[str, Any]:
     # selects only violating rows, so counting those would report a
     # perfectly clean table as insufficient_data instead of pass.
     check(db.execute_query(
-        "SELECT count(*) AS c FROM fact_observations")[0]["c"])
+        "SELECT count(*) AS c FROM fact_observations WHERE true"
+        + cik_where, q)[0]["c"])
 
     # instant facts must not carry a period_start — mixing instant
     # and duration semantics poisons every downstream aggregate
     rows = db.execute_query(
         "SELECT id, cik, tag, period_start, period_end"
         " FROM fact_observations"
-        " WHERE instant AND period_start IS NOT NULL LIMIT 500")
+        " WHERE instant AND period_start IS NOT NULL" + cik_where
+        + " LIMIT 500", q)
     check(len(rows))
     failed += len(rows)
     findings += [Finding(
@@ -46,7 +64,8 @@ def validate(db, params: dict) -> dict[str, Any]:
     rows = db.execute_query(
         "SELECT id, cik, tag, period_start, period_end"
         " FROM fact_observations"
-        " WHERE NOT instant AND period_start IS NULL LIMIT 500")
+        " WHERE NOT instant AND period_start IS NULL" + cik_where
+        + " LIMIT 500", q)
     check(len(rows))
     failed += len(rows)
     findings += [Finding(
@@ -59,7 +78,8 @@ def validate(db, params: dict) -> dict[str, Any]:
     rows = db.execute_query(
         "SELECT id, cik, tag, period_start, period_end"
         " FROM fact_observations"
-        " WHERE NOT instant AND period_start >= period_end LIMIT 500")
+        " WHERE NOT instant AND period_start >= period_end" + cik_where
+        + " LIMIT 500", q)
     check(len(rows))
     failed += len(rows)
     findings += [Finding(
@@ -78,10 +98,10 @@ def validate(db, params: dict) -> dict[str, Any]:
     dupes = db.execute_query(
         "SELECT cik, taxonomy, tag, accn, unit, period_start,"
         " period_end, count(*) AS n"
-        " FROM fact_observations WHERE NOT is_derived"
-        " GROUP BY cik, taxonomy, tag, accn, unit, period_start,"
-        " period_end"
-        " HAVING count(*) > 1 LIMIT 300")
+        " FROM fact_observations WHERE NOT is_derived" + cik_where
+        + " GROUP BY cik, taxonomy, tag, accn, unit, period_start,"
+        + " period_end"
+        " HAVING count(*) > 1 LIMIT 300", q)
     check(len(dupes))
     failed += len(dupes)
     findings += [Finding(
@@ -97,7 +117,8 @@ def validate(db, params: dict) -> dict[str, Any]:
     # fact with no provenance is indistinguishable from a bug
     rows = db.execute_query(
         "SELECT id, cik, tag FROM fact_observations"
-        " WHERE is_derived AND derived_from IS NULL LIMIT 500")
+        " WHERE is_derived AND derived_from IS NULL" + cik_where
+        + " LIMIT 500", q)
     check(len(rows))
     failed += len(rows)
     findings += [Finding(
@@ -110,9 +131,9 @@ def validate(db, params: dict) -> dict[str, Any]:
     # flag every issuer/tag/period that mixes units
     mixed = db.execute_query(
         "SELECT cik, tag, period_end, count(DISTINCT unit) AS u"
-        " FROM fact_observations WHERE NOT is_derived"
-        " GROUP BY cik, tag, period_end"
-        " HAVING count(DISTINCT unit) > 1 LIMIT 300")
+        " FROM fact_observations WHERE NOT is_derived" + cik_where
+        + " GROUP BY cik, tag, period_end"
+        " HAVING count(DISTINCT unit) > 1 LIMIT 300", q)
     check(len(mixed))
     warned += len(mixed)
     findings += [Finding(
@@ -126,7 +147,8 @@ def validate(db, params: dict) -> dict[str, Any]:
     # fact is a shape the resolver can't reason about
     nulls = db.execute_query(
         "SELECT id, cik, tag FROM fact_observations"
-        " WHERE quality_state='reported' AND value IS NULL LIMIT 500")
+        " WHERE quality_state='reported' AND value IS NULL" + cik_where
+        + " LIMIT 500", q)
     check(len(nulls))
     warned += len(nulls)
     findings += [Finding(

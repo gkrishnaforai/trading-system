@@ -328,21 +328,33 @@ async function AdminContent() {
           </span>
         </div>
         <div className="pt-3 grid grid-cols-2 gap-x-4 gap-y-1 md:grid-cols-4">
-          {validators.map((v) => (
+          {validators.map((v) => {
+            const a = v.latest_attempt
+            const inFlight = a && a.status !== 'completed'
+            return (
             <div key={v.name} className="min-w-0 text-xs">
               <span className="font-mono text-[10px] text-faint">
                 {v.name}
               </span>
               <div className={`font-medium ${outcomeTone(v.last_run?.outcome)}`}>
                 {v.last_run?.outcome ?? 'never run'}
+                {v.last_run?.scope_type && v.last_run.scope_type !== 'all' && (
+                  <span className="ml-1 font-mono text-[10px] text-faint">scoped</span>
+                )}
               </div>
               <div className="font-mono text-[10px] text-faint">
                 {v.last_run
                   ? `${ago(v.last_run.started_at)} · ${v.last_run.findings_n ?? 0} findings`
                   : '—'}
               </div>
+              {inFlight && (
+                <div className={`font-mono text-[10px] ${a.status === 'failed' ? 'text-defensive' : 'text-caution'}`}>
+                  {a.status} · {ago(a.started_at)}
+                </div>
+              )}
             </div>
-          ))}
+            )
+          })}
         </div>
         <ValidationRuns validators={validators.map((v) => v.name)} />
         {vruns.length > 0 && (

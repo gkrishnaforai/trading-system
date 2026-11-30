@@ -43,8 +43,14 @@ def validate(db, params: dict) -> dict[str, Any]:
     entities: set[str] = set()
     checked = failed = warned = skipped = 0
 
+    syms = (params.get("scope") or {}).get("symbols")
+    if syms:
+        syms = {s.upper() for s in syms}
+
     for issuer in fixture.get("issuers", []):
         sym = issuer["symbol"]
+        if syms is not None and sym.upper() not in syms:
+            continue
         exp = issuer.get("expect", {})
         entities.add(sym)
         rows = db.execute_query(
