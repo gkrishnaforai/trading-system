@@ -107,12 +107,16 @@ def probe(model: Optional[str] = None, source: str = "auto",
         return res
 
     _c.apply_env(cfg)
+    proxy = {}
+    if _c.route(cfg) == "proxy":
+        proxy = {"api_base": cfg["litellm_proxy_url"],
+                 "api_key": cfg["litellm_master_key"]}
     t0 = time.monotonic()
     try:
         from litellm import completion
         completion(
             model=mdl, temperature=0, max_tokens=1, timeout=10,
-            num_retries=0,
+            num_retries=0, **proxy,
             messages=[{"role": "user", "content": "ok"}])
         res = {**base, "status": "up", "error_kind": None,
                "error": None,

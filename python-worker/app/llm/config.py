@@ -111,11 +111,24 @@ def effective() -> dict:
     return out
 
 
-def configured(cfg: Optional[dict] = None) -> bool:
-    """Any credential path available — mirrors llm_health.configured."""
+def route(cfg: Optional[dict] = None) -> str:
+    """'direct' | 'proxy' | 'none' — how calls should actually route.
+
+    The proxy is honored ONLY when it's the sole credential: a stale
+    LITELLM_PROXY_URL sitting next to a working OPENAI_API_KEY must not
+    hijack calls (a dead proxy + live key would read 'configured' yet
+    fail every call if proxy won by default)."""
     c = cfg or effective()
-    return bool(c["openai_api_key"] or c["anthropic_api_key"]
-                or c["litellm_proxy_url"])
+    if c["openai_api_key"] or c["anthropic_api_key"]:
+        return "direct"
+    if c["litellm_proxy_url"]:
+        return "proxy"
+    return "none"
+
+
+def configured(cfg: Optional[dict] = None) -> bool:
+    """Any credential path that would actually route a call."""
+    return route(cfg) != "none"
 
 
 def apply_env(cfg: Optional[dict] = None) -> None:
@@ -153,10 +166,12 @@ def _mask(v: Optional[str]) -> Optional[str]:
 
 def masked_view(cfg: Optional[dict] = None) -> dict:
     """API-safe copy — keys become last-4 hints, everything else intact."""
-    c = dict(cfg or effective())
+    src = cfg or effective()
+    c = dict(src)
     for f in ("openai_api_key", "anthropic_api_key",
               "litellm_master_key"):
         c[f] = _mask(c.get(f))
+    c["route"] = route(src)
     return c
 
 

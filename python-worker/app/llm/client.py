@@ -39,6 +39,11 @@ def llm_completion(*, timeout: int = 45, num_retries: int = 2,
         raise ProviderDown("llm disabled by admin — all calls gated")
     llm_config.apply_env(cfg)
     kw["model"] = llm_config.resolve_model(kw.get("model"), cfg)
+    if llm_config.route(cfg) == "proxy":
+        # sole credential is a litellm proxy — route through it
+        kw["api_base"] = cfg["litellm_proxy_url"]
+        if cfg["litellm_master_key"]:
+            kw["api_key"] = cfg["litellm_master_key"]
     br = breaker("llm", threshold=3, cooldown=600)
     if not br.allow():
         raise ProviderDown("llm circuit open — failing fast")

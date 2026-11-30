@@ -130,6 +130,60 @@ class TestEffectiveConfig(unittest.TestCase):
         self.assertEqual(fdb.row.get("updated_by"), "admin@test")
 
 
+class TestRouting(unittest.TestCase):
+    """Proxy is honored only as the sole credential — a stale proxy URL
+    must not hijack a working direct-key config."""
+
+    def _cfg(self, **kw):
+        base = {"enabled": True, "model": "m",
+                "openai_api_key": None, "anthropic_api_key": None,
+                "litellm_proxy_url": None, "litellm_master_key": None}
+        base.update(kw)
+        return base
+
+    def test_direct_wins_over_proxy(self):
+        c = self._cfg(openai_api_key="sk-x",
+                      litellm_proxy_url="http://dead:4000")
+        self.assertEqual(lc.route(c), "direct")
+        self.assertTrue(lc.configured(c))
+
+    def test_proxy_only_routes_proxy(self):
+        c = self._cfg(litellm_proxy_url="http://proxy:4000")
+        self.assertEqual(lc.route(c), "proxy")
+        self.assertTrue(lc.configured(c))
+
+    def test_none_when_empty(self):
+        self.assertEqual(lc.route(self._cfg()), "none")
+        self.assertFalse(lc.configured(self._cfg()))
+
+    def test_completion_adds_api_base_when_proxy(self):
+        from app.llm.client import llm_completion
+        c = self._cfg(litellm_proxy_url="http://proxy:4000",
+                      litellm_master_key="sk-master")
+        seen = {}
+        def fake_completion(**kw):
+            seen.update(kw)
+            return {"ok": True}
+        with patch("app.llm.config.effective", return_value=c), \
+             patch("app.llm.client.completion", fake_completion):
+            llm_completion(messages=[{"role": "user", "content": "x"}])
+        self.assertEqual(seen["api_base"], "http://proxy:4000")
+        self.assertEqual(seen["api_key"], "sk-master")
+
+    def test_completion_no_api_base_when_direct(self):
+        from app.llm.client import llm_completion
+        c = self._cfg(openai_api_key="sk-x",
+                      litellm_proxy_url="http://dead:4000")
+        seen = {}
+        def fake_completion(**kw):
+            seen.update(kw)
+            return {"ok": True}
+        with patch("app.llm.config.effective", return_value=c), \
+             patch("app.llm.client.completion", fake_completion):
+            llm_completion(messages=[{"role": "user", "content": "x"}])
+        self.assertNotIn("api_base", seen)
+
+
 class TestKillSwitch(unittest.TestCase):
     def test_disabled_gates_completion(self):
         from app.llm.client import llm_completion
