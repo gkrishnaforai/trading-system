@@ -791,7 +791,10 @@ export const api = {
       `/receipts?limit=${limit}`,
     ),
   portfolioPulse: (portfolioId?: string, userId?: string) =>
-    get<{ as_of?: string; rows?: PulseRow[]; book?: PulseBook }>(
+    get<{ as_of?: string; rows?: PulseRow[]; book?: PulseBook;
+          /** backend journals query/processing failures here with a
+              200 — read it or a masked error looks like an empty book */
+          error?: string }>(
       `/portfolio-pulse${portfolioId || userId
         ? `?${[
             portfolioId

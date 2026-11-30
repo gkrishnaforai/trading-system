@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { api, type PulseBook, type PulseRow } from '@/lib/api'
 import { WatchlistCard } from '@/components/watchlist'
-import { listPortfolios, listHoldings, portfolioLimits }
+import { listPortfoliosRes, listHoldingsRes, portfolioLimits }
   from '@/lib/portfolio'
 import { getUser, requireAdmin } from '@/lib/auth'
 import {
@@ -233,26 +233,33 @@ export default async function PortfolioPage({
   // non-admin sees only their own books — pass user_id so the
   // aggregate 'book' view unions THEIR holdings, not everyone's
   const uid = user?.role === 'admin' ? undefined : user?.id
-  const [pulse, portfolios, alerts, limits] = await Promise.all([
+  const [pulse, booksRes, alerts, limits] = await Promise.all([
     api.portfolioPulse(undefined, uid),
-    listPortfolios(),
+    listPortfoliosRes(),
     user?.role === 'admin'
       ? api.alerts({ hours: 36 }).catch(() => null)
       : Promise.resolve(null),
     portfolioLimits(),
   ])
+  const portfolios = booksRes.items
   const limit = limits?.max_portfolios ?? Number.POSITIVE_INFINITY
 
   const sel = searchParams.p ?? 'book'
   const selected = portfolios.find((p) => p.id === sel)
-  const [scoped, holdings] = selected
+  const [scoped, holdingsRes] = selected
     ? await Promise.all([
       api.portfolioPulse(selected.id, uid),
-      listHoldings(selected.id),
+      listHoldingsRes(selected.id),
     ])
     : [null, null]
+  const holdings = holdingsRes?.items ?? null
 
   const view = selected ? scoped : pulse
+  // distinguish 'load failed' from 'genuinely empty' — a masked error
+  // rendering as 'No positions' was the bug the admin hit
+  const loadError =
+    (view === null ? 'pulse fetch failed' : view?.error) ??
+    booksRes.error ?? holdingsRes?.error ?? null
   const rows = view?.rows ?? []
   const book = view?.book
   const bookSyms = new Set([
@@ -272,6 +279,18 @@ export default async function PortfolioPage({
     <main className="mx-auto max-w-5xl px-5 pb-20">
       <BookAlerts items={alerts?.items ?? []}
         symbols={bookSyms} detailBase="/stock" />
+      {loadError && (
+        <div className="mt-4 rounded-xl border border-accent/30 bg-accent/5 px-5 py-3">
+          <p className="text-sm text-ink">
+            Portfolio couldn't load right now — refresh to retry.
+            Your holdings are safe; this is a read issue, not a data
+            issue.
+          </p>
+          <p className="pt-1 font-mono text-[11px] text-faint">
+            {loadError}
+          </p>
+        </div>
+      )}
       {selected ? (
         /* ---- a user book: same cockpit, scoped to the book ---- */
         <>
@@ -313,8 +332,9 @@ export default async function PortfolioPage({
                 </div>
                 {rows.length === 0 ? (
                   <p className="py-4 text-sm text-muted">
-                    Empty book — add a symbol above (the pulse checks it
-                    against tape + fundamentals on next read).
+                    {loadError
+                      ? 'Unavailable — the load error above has the details.'
+                      : "Empty book — add a symbol above (the pulse checks it against tape + fundamentals on next read)."}
                   </p>
                 ) : (
                   <div className="pt-3">
@@ -384,8 +404,9 @@ export default async function PortfolioPage({
               </div>
               {rows.length === 0 ? (
                 <p className="pt-4 text-sm text-muted">
-                  No positions on the book. When holdings are journaled they
-                  appear here with tape state, FV gap and action hints.
+                  {loadError
+                    ? 'Unavailable — the load error above has the details.'
+                    : 'No positions on the book. When holdings are journaled they appear here with tape state, FV gap and action hints.'}
                 </p>
               ) : (
                 <div className="pt-3">

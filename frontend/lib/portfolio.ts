@@ -72,3 +72,39 @@ export async function listHoldings(id: string): Promise<Holding[]> {
     return []
   }
 }
+
+/** Error-aware reads — the plain list*() fns above collapse failure
+    into []/null, which renders identically to a genuinely empty book.
+    Pages that must tell 'load failed' apart from 'nothing held' use
+    these; the error string is for admin surfaces, pages decide how
+    much to show. */
+export type PortResult<T> = { items: T[]; error: string | null }
+
+export async function listPortfoliosRes(): Promise<PortResult<Portfolio>> {
+  const res = await authedFetch('/portfolios')
+  if (!res?.ok)
+    return {
+      items: [],
+      error: res ? `HTTP ${res.status}` : 'no response (auth or network)',
+    }
+  try {
+    const j = await res.json()
+    return { items: Array.isArray(j) ? j : [], error: null }
+  } catch {
+    return { items: [], error: 'unreadable response' }
+  }
+}
+
+export async function listHoldingsRes(
+  id: string,
+): Promise<PortResult<Holding>> {
+  const res = await authedFetch(`/portfolios/${id}/holdings`)
+  if (!res?.ok)
+    return { items: [], error: res ? `HTTP ${res.status}` : 'no response' }
+  try {
+    const j = await res.json()
+    return { items: Array.isArray(j) ? j : [], error: null }
+  } catch {
+    return { items: [], error: 'unreadable response' }
+  }
+}
