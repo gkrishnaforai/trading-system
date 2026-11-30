@@ -23,14 +23,13 @@ export default function Error({
         This surface hit an error.
       </h1>
       <p className="mx-auto max-w-md pt-3 text-sm leading-relaxed text-muted">
-        {error.message && error.message !== 'An error occurred in the Server Components render.'
-          ? error.message
-          : 'An unexpected error occurred while rendering this page.'}
+        Something went wrong on our side — your data is fine. Retry
+        usually fixes it; if it keeps happening, the reference below
+        lets support find the exact cause.
       </p>
       {error.digest && (
         <p className="pt-2 font-mono text-[11px] text-faint">
-          digest {error.digest} — grep the frontend container log
-          for the matching stack
+          reference {error.digest}
         </p>
       )}
       <div className="mt-8 flex items-center gap-3">

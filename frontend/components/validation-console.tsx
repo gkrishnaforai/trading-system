@@ -3,13 +3,6 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import type { ValidationFinding } from '@/lib/admin'
-
-const OUTCOME_TONE: Record<string, string> = {
-  pass: 'text-aggressive',
-  pass_with_warnings: 'text-caution',
-  fail: 'text-defensive',
-  insufficient_data: 'text-faint',
-}
 const SEV_TONE: Record<string, string> = {
   fail: 'bg-defensive',
   error: 'bg-defensive',
@@ -92,10 +85,6 @@ export function ValidationRuns({ validators }: { validators: string[] }) {
       </div>
     </div>
   )
-}
-
-export function outcomeTone(outcome?: string | null) {
-  return OUTCOME_TONE[outcome ?? ''] ?? 'text-muted'
 }
 
 /** One finding — severity chip + rule + entity, expands to the

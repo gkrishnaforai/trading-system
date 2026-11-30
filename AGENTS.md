@@ -135,6 +135,16 @@ rules → engineering charter → compliance rules.
   postgres_backups volume, BACKUP_CRON/BACKUP_KEEP_DAYS knobs).
   On-box only — host-loss recovery needs an off-box copy.
 
+## Server/client module boundary
+- NEVER call a function imported from a `'use client'` module
+  inside a server component — a client reference is only usable as
+  a JSX component type; calling one throws `X is not a function`
+  during SSR (the /admin `outcomeTone` crash). Shared pure helpers
+  belong in `lib/` (server-safe), imported by both sides.
+- `app/error.tsx` stays user-friendly — generic copy + reference
+  digest, never raw exception text. `/admin` is the exception: its
+  server-side catch renders the real stack (admin-only audience).
+
 ## Page layout standard
 - The deck system in `frontend/components/deck.tsx` is the house
   shell — reference implementation: `app/equity/page.tsx`. New pages

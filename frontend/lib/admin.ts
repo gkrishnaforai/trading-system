@@ -66,6 +66,20 @@ export type ValidationFinding = {
   created_at?: string
 }
 
+const OUTCOME_TONE: Record<string, string> = {
+  pass: 'text-aggressive',
+  pass_with_warnings: 'text-caution',
+  fail: 'text-defensive',
+  insufficient_data: 'text-faint',
+}
+
+/** Pure tone map — lives in a server-safe module (not a 'use
+    client' file) because server components call it during render;
+    a client reference is only usable as a JSX component. */
+export function outcomeTone(outcome?: string | null) {
+  return OUTCOME_TONE[outcome ?? ''] ?? 'text-muted'
+}
+
 export async function validationValidators(): Promise<ValidatorRow[]> {
   const j = await getRaw<{ validators?: ValidatorRow[] }>(
     '/admin/validation/validators', { fresh: true })

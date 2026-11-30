@@ -2,9 +2,9 @@ import { requireAdmin } from '@/lib/auth'
 import { jobCatalog, jobRuns, systemHealth, auditLog,
          jobQueueStatus, validationValidators, validationRuns,
          openFindings, feedbackItems, quarterBriefs,
-         type JobRow } from '@/lib/admin'
+         outcomeTone, type JobRow } from '@/lib/admin'
 import { JobActions, RunAll, RecoveryActions } from '@/components/admin-jobs'
-import { ValidationRuns, FindingRow, outcomeTone }
+import { ValidationRuns, FindingRow }
   from '@/components/validation-console'
 import { FeedbackRow } from '@/components/feedback-inbox'
 import { AiBrief } from '@/components/ai-brief'
