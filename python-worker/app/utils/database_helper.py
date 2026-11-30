@@ -26,7 +26,7 @@ class DatabaseQueryHelper:
         
         Args:
             symbol: Stock symbol
-            table: Table name (default: raw_market_data)
+            table: Table name (default: raw_market_data_daily)
         
         Returns:
             Dictionary with stock data or None if not found
@@ -69,7 +69,7 @@ class DatabaseQueryHelper:
             query = f"""
                 SELECT COUNT(*) as count
                 FROM {table}
-                WHERE stock_symbol = :symbol
+                WHERE symbol = :symbol
             """
             result = db.execute_query(query, {"symbol": symbol.upper()})
             return result[0]['count'] if result else 0
@@ -160,7 +160,7 @@ class DatabaseQueryHelper:
             raise DatabaseError(f"Failed to fetch historical data for {symbol}: {str(e)}") from e
     
     @staticmethod
-    def check_data_exists(symbol: str, table: str = "raw_market_data") -> bool:
+    def check_data_exists(symbol: str, table: str = "raw_market_data_daily") -> bool:
         """
         Check if data exists for a symbol
         

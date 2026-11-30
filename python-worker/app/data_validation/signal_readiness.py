@@ -178,7 +178,8 @@ class SignalReadinessValidator:
                 from app.data_validation.validator import ValidationReport, ValidationResult, ValidationIssue, ValidationSeverity
                 
                 row = result[0]
-                report_dict = json.loads(row['report_json'])
+                raw = row['report_json']
+                report_dict = json.loads(raw) if isinstance(raw, str) else raw
                 
                 # Reconstruct ValidationReport from dict
                 validation_results = []
@@ -241,7 +242,7 @@ class SignalReadinessValidator:
         try:
             query = """
                 SELECT COUNT(*) as row_count
-                FROM raw_market_data
+                FROM raw_market_data_daily
                 WHERE symbol = :symbol
             """
             result = db.execute_query(query, {"symbol": symbol})
@@ -264,51 +265,64 @@ class SignalReadinessValidator:
         min_valid_tail: int
     ) -> Dict[str, Any]:
         """Check if required indicators are available and valid"""
+        # Map requirement names to indicators_daily storage names.
+        # indicators_daily is a hybrid table: wide rows (data_source='calculated',
+        # indicator_name IS NULL) hold the live daily calc; EAV rows
+        # (indicator_name/indicator_value) hold backfilled history.
+        indicator_map = {
+            'ema9': 'ema_9',
+            'ema21': 'ema_21',
+            'ema20': 'ema_20',
+            'ema50': 'ema_50',
+            'sma50': 'sma_50',
+            'sma100': 'sma_100',
+            'sma200': 'sma_200',
+            'rsi': 'rsi_14',
+            'macd': 'macd',
+            'macd_signal': 'macd_signal',
+            'atr': 'atr'
+        }
+
+        def _valid(value) -> bool:
+            return value is not None and isinstance(value, (int, float)) and not (
+                isinstance(value, float) and (value != value or value == 0))
+
         try:
-            # Check aggregated_indicators table
-            query = """
-                SELECT 
-                    ema9, ema21, sma50, sma200, ema20, ema50,
-                    rsi, macd, macd_signal, atr
-                FROM aggregated_indicators
-                WHERE symbol = :symbol
+            # Wide rows only carry these columns; anything else lives EAV-only
+            WIDE_COLS = {'sma_50', 'sma_200', 'ema_20', 'rsi_14', 'macd', 'macd_signal', 'atr'}
+            db_names = [indicator_map[i] for i in required_indicators if i in indicator_map]
+            wide_names = [n for n in db_names if n in WIDE_COLS]
+            select_cols = ", ".join(sorted(set(wide_names))) if wide_names else "symbol"
+
+            # Latest wide-format row for this symbol
+            wide_query = f"""
+                SELECT {select_cols}
+                FROM indicators_daily
+                WHERE symbol = :symbol AND indicator_name IS NULL
                 ORDER BY date DESC
                 LIMIT 1
             """
-            result = db.execute_query(query, {"symbol": symbol})
-            
+            wide_result = db.execute_query(wide_query, {"symbol": symbol})
+            latest = wide_result[0] if wide_result else {}
+
+            # EAV fallback: latest value per indicator for anything still missing
+            eav_query = """
+                SELECT DISTINCT ON (indicator_name) indicator_name, indicator_value
+                FROM indicators_daily
+                WHERE symbol = :symbol AND indicator_name = ANY(:names)
+                ORDER BY indicator_name, date DESC
+            """
+            eav_result = db.execute_query(eav_query, {"symbol": symbol, "names": db_names})
+            eav_latest = {r['indicator_name']: r['indicator_value'] for r in eav_result}
+
             available = []
             missing = []
-            
-            if result:
-                latest = result[0]
-                # Map indicator names to database columns
-                indicator_map = {
-                    'ema9': 'ema9',
-                    'ema21': 'ema21',
-                    'sma50': 'sma50',
-                    'sma200': 'sma200',
-                    'ema20': 'ema20',
-                    'ema50': 'ema50',
-                    'rsi': 'rsi',
-                    'macd': 'macd',  # Database column is 'macd', not 'macd_line'
-                    'atr': 'atr'
-                }
-                
-                for indicator in required_indicators:
-                    db_col = indicator_map.get(indicator)
-                    if db_col and latest.get(db_col) is not None:
-                        # Check if value is valid (not NaN, not 0 for some indicators)
-                        value = latest[db_col]
-                        if value is not None and (isinstance(value, (int, float)) and not (isinstance(value, float) and (value != value or value == 0))):
-                            available.append(indicator)
-                        else:
-                            missing.append(indicator)
-                    else:
-                        missing.append(indicator)
-            else:
-                # No indicators calculated yet
-                missing = required_indicators.copy()
+            for indicator in required_indicators:
+                db_col = indicator_map.get(indicator)
+                if db_col and (_valid(latest.get(db_col)) or _valid(eav_latest.get(db_col))):
+                    available.append(indicator)
+                else:
+                    missing.append(indicator)
             
             return {
                 'available': available,
@@ -467,13 +481,14 @@ class SignalReadinessValidator:
         try:
             readiness_id = f"{result.symbol}_{result.signal_type}_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{str(uuid.uuid4())[:8]}"
             query = """
-                INSERT OR REPLACE INTO signal_readiness
+                INSERT INTO signal_readiness
                 (readiness_id, symbol, signal_type, readiness_status, required_indicators,
                  available_indicators, missing_indicators, data_quality_score,
                  validation_report_id, readiness_timestamp, readiness_reason, recommendations)
-                VALUES (:readiness_id, :symbol, :signal_type, :readiness_status, :required_indicators,
-                        :available_indicators, :missing_indicators, :data_quality_score,
-                        :validation_report_id, :timestamp, :reason, :recommendations)
+                VALUES (:readiness_id, :symbol, :signal_type, :readiness_status, CAST(:required_indicators AS jsonb),
+                        CAST(:available_indicators AS jsonb), CAST(:missing_indicators AS jsonb), :data_quality_score,
+                        :validation_report_id, :timestamp, :reason, CAST(:recommendations AS jsonb))
+                ON CONFLICT (readiness_id) DO NOTHING
             """
             db.execute_update(query, {
                 "readiness_id": readiness_id,

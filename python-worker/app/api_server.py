@@ -1002,8 +1002,8 @@ async def execute_strategy(request: StrategyExecuteRequest):
                 detail=f"No indicators found for {symbol}. Calculate indicators first."
             )
         
-        # Get current price from raw_market_data (indicators don't have close)
-        stock_data = DatabaseQueryHelper.get_stock_by_symbol(symbol, "raw_market_data")
+        # Get current price from raw_market_data_daily (indicators don't have close)
+        stock_data = DatabaseQueryHelper.get_stock_by_symbol(symbol, "raw_market_data_daily")
         current_price = stock_data.get('close', 0) if stock_data else 0
         
         # Convert to indicators dict format expected by strategy

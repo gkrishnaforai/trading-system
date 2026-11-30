@@ -76,11 +76,11 @@ class StockComparisonService(BaseService):
             price_result = db.execute_query(price_query, {"symbol": symbol})
             
             if not price_result:
-                # Fallback to raw_market_data
+                # Fallback to raw_market_data_daily
                 price_query = """
                     SELECT close as price, date
-                    FROM raw_market_data
-                    WHERE stock_symbol = :symbol
+                    FROM raw_market_data_daily
+                    WHERE symbol = :symbol
                     ORDER BY date DESC
                     LIMIT 1
                 """

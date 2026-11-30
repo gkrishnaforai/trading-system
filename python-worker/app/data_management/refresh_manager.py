@@ -270,7 +270,7 @@ class DataRefreshManager(BaseService):
             return
 
         fetcher = DataFetcher()
-        fetcher.save_raw_market_data(symbol, df)
+        fetcher.save_daily_bars(symbol, df)
         self._update_ingestion_window(
             symbol=symbol,
             dataset=self._dataset_for_data_type(DataType.PRICE_HISTORICAL),
@@ -1425,7 +1425,7 @@ class DataRefreshManager(BaseService):
             validation_report_id = self._save_validation_report(cleaned_report)
 
             # Save cleaned data
-            rows_saved = fetcher.save_raw_market_data(symbol, cleaned_data)
+            rows_saved = fetcher.save_daily_bars(symbol, cleaned_data)
             fetch_success = True
 
             try:

@@ -141,7 +141,7 @@ class DataFetcher(BaseService):
             self.log_error(f"Error fetching options data for {symbol}", e, context={'symbol': symbol})
             return {}
     
-    def save_raw_market_data(
+    def save_daily_bars(
         self,
         symbol: str,
         data: pd.DataFrame,
@@ -149,7 +149,7 @@ class DataFetcher(BaseService):
         options_data: Optional[Dict[str, Any]] = None
     ) -> int:
         """
-        Save raw market data to database
+        Save daily bars to database
         
         Returns:
             Number of rows inserted/updated
@@ -314,7 +314,7 @@ class DataFetcher(BaseService):
                 options_data = self.fetch_options_data(symbol)
             
             # Save to database
-            self.save_raw_market_data(symbol, price_data, fundamental_data, options_data)
+            self.save_daily_bars(symbol, price_data, fundamental_data, options_data)
             
             return True
             

@@ -306,7 +306,7 @@ class TestDataSourceIntegration(unittest.TestCase):
                 self.assertFalse(data.empty, f"{symbol}: Data should not be empty")
                 
                 # Save to database
-                rows_saved = self.data_fetcher.save_raw_market_data(symbol, data)
+                rows_saved = self.data_fetcher.save_daily_bars(symbol, data)
                 self.assertGreater(
                     rows_saved, 0,
                     f"{symbol}: Should save at least 1 row"

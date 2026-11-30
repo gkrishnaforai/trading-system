@@ -312,9 +312,9 @@ class MultiTimeframeService(BaseService):
             result = db.execute_query(query, params)
             
             if not result:
-                # Fallback to raw_market_data if multi_timeframe_data is empty
-                logger.warning(f"No {timeframe} data found in multi_timeframe_data for {symbol}, trying raw_market_data")
-                return self._get_from_raw_market_data(symbol, timeframe, start_date, end_date, limit)
+                # Fallback to raw_market_data_daily if multi_timeframe_data is empty
+                logger.warning(f"No {timeframe} data found in multi_timeframe_data for {symbol}, trying raw_market_data_daily")
+                return self._get_from_daily_prices(symbol, timeframe, start_date, end_date, limit)
             
             df = pd.DataFrame(result)
             df['date'] = pd.to_datetime(df['date'])
@@ -326,7 +326,7 @@ class MultiTimeframeService(BaseService):
             logger.error(f"Error getting {timeframe} data for {symbol}: {e}", exc_info=True)
             raise DatabaseError(f"Failed to get {timeframe} data: {str(e)}") from e
     
-    def _get_from_raw_market_data(
+    def _get_from_daily_prices(
         self,
         symbol: str,
         timeframe: str,
@@ -335,7 +335,7 @@ class MultiTimeframeService(BaseService):
         limit: Optional[int] = None
     ) -> pd.DataFrame:
         """
-        Fallback: Get data from raw_market_data and aggregate to requested timeframe
+        Fallback: Get data from raw_market_data_daily and aggregate to requested timeframe
         
         Args:
             symbol: Stock symbol
@@ -350,8 +350,8 @@ class MultiTimeframeService(BaseService):
         try:
             query = """
                 SELECT date, open, high, low, close, volume
-                FROM raw_market_data
-                WHERE stock_symbol = :symbol
+                FROM raw_market_data_daily
+                WHERE symbol = :symbol
             """
             params = {"symbol": symbol}
             
