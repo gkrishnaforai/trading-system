@@ -274,8 +274,17 @@ def run_migrations():
         try:
             with db.get_session() as session:
                 try:
-                    for stmt in _split_sql_statements(sql):
-                        session.execute(text(stmt))
+                    # raw DBAPI cursor — text() would parse ':40' inside
+                    # JSON literals as bindparams, and exec_driver_sql's
+                    # implicit params make psycopg2 %-interpolate seed
+                    # data ('100%'). cursor() with no params does neither.
+                    conn = session.connection()
+                    cur = conn._dbapi_connection.cursor()
+                    try:
+                        for stmt in _split_sql_statements(sql):
+                            cur.execute(stmt)
+                    finally:
+                        cur.close()
                     session.commit()
                     logger.info(f"✅ Applied migration {migration_file}")
 
@@ -325,6 +334,17 @@ def _split_sql_statements(sql: str) -> List[str]:
     i, n = 0, len(cleaned_sql)
     while i < n:
         ch = cleaned_sql[i]
+        two = cleaned_sql[i:i + 2]
+        if two == "--":
+            # line comment → skip to newline. Comments can contain ';'
+            # and quotes — neither may delimit or open a literal.
+            j = cleaned_sql.find("\n", i)
+            i = n if j == -1 else j + 1
+            continue
+        if two == "/*":
+            j = cleaned_sql.find("*/", i + 2)
+            i = n if j == -1 else j + 2
+            continue
         if ch == "'":
             # single-quoted literal — copy through, honoring '' escapes
             buf.append(ch)

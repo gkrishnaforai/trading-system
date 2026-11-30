@@ -62,12 +62,20 @@ rules → engineering charter → compliance rules.
   `supabase/migrations/` (identical copies). `run_migrations()` picks
   `supabase/migrations` FIRST when it exists — files missing there are
   silently never applied on deploy.
-- The runner splits files with a naive `sql.split(";")`: NO `;` inside
-  string literals, NO `;` inside mid-statement `--` comments, no `$$`
-  procedural blocks. A `;` inside a comment or string splits the
-  statement and the file records as failed.
+- The runner splits files with a scanner that skips `--`/`/* */`
+  comments and respects `'…'`/`''` escapes/`$$…$$` bodies, then executes
+  each statement on a raw DBAPI cursor — no bindparam/`%` interpolation.
+  `;` inside literals/comments and `:N` inside JSON are now safe.
 - All DDL must be idempotent (`IF NOT EXISTS`) — partial application
   is real (statements run one-by-one), re-runs must be safe.
+- KNOWN DRIFT: the three dirs are NOT in sync historically —
+  `db/migrations_postgres` has ~15 files absent from `supabase/`
+  (incl. 015/019/020: symbol_reviews, symbol_thesis, thesis delta) and
+  vice versa. 261 backfills the worst of it in the supabase track.
+- Job rows are seeded by the scheduler AFTER migrations run — a
+  migration that UPDATEs schedule/enabled on a job row that doesn't
+  exist yet silently no-ops (192 → sec-filings never scheduled; fixed
+  in 261 via INSERT … ON CONFLICT). Always INSERT the row, don't UPDATE.
 
 ## Deploys (Coolify)
 - The deploy-log UI shows only BuildKit's error summary — RUN-step
