@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { Nav } from '@/components/nav'
+import { Logo } from '@/components/logo'
 import './globals.css'
 
 export const metadata: Metadata = {
@@ -35,9 +36,12 @@ export default function RootLayout({
             be visible on every page, not buried in a linked document */}
         <footer className="border-t border-hairline">
           <div className="mx-auto flex max-w-3xl flex-wrap items-baseline justify-between gap-x-6 gap-y-1 px-5 py-4 text-[11px] text-faint">
-            <span>
-              Research &amp; education platform — not investment advice.
-              Investing involves risk, including loss of principal.
+            <span className="flex items-center gap-3">
+              <Logo size={12} muted />
+              <span>
+                Research &amp; education platform — not investment advice.
+                Investing involves risk, including loss of principal.
+              </span>
             </span>
             <span className="flex gap-4">
               <Link href="/feedback" className="hover:text-ink">

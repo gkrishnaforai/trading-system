@@ -15,13 +15,15 @@ export function LogoMark({ size = 20, className = '' }:
   )
 }
 
-export function Logo({ size = 20, dark = false }:
-    { size?: number; dark?: boolean }) {
+export function Logo({ size = 20, dark = false, muted = false }:
+    { size?: number; dark?: boolean; muted?: boolean }) {
+  const tone = muted ? 'text-faint' : dark ? 'text-white' : 'text-ink'
   return (
     <span className="inline-flex items-center gap-2">
-      <LogoMark size={size} className={dark ? 'text-white' : 'text-ink'} />
+      <LogoMark size={size} className={tone} />
       <span
-        className={`text-[15px] font-semibold tracking-tight ${dark ? 'text-white' : 'text-ink'}`}>
+        className={`font-semibold tracking-[-0.02em] ${tone}`}
+        style={{ fontSize: `${(size * 0.86).toFixed(1)}px` }}>
         Equity<span className="text-accent">Zoom</span>
       </span>
     </span>
