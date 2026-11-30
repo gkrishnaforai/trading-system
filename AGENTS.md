@@ -111,6 +111,17 @@ rules → engineering charter → compliance rules.
 - `= ANY(%s)` must bind a **list** — a tuple adapts to a row
   composite, not an array (`op ANY/ALL requires array on right
   side`, found in `_growth_streaks`/`_dividend_card`).
+- `:param::type` breaks `text()` param parsing — `::` after a
+  bindparam is read as an escaped colon, the param never binds, and
+  the literal `:name` reaches Postgres (`syntax error at or near
+  ":"`, the /portfolio masked-empty incident). Write
+  `CAST(:param AS type)` instead. Column casts (`col::text = :param`)
+  are fine — only param-then-`::` fails.
+- `db.execute_query(sql, params)` with `params` a list/tuple
+  requires `%s`/`$N` placeholders in the SQL — a conditionally-built
+  query that appends `AND x = ANY(%s)` only when a filter exists
+  must pass `params or None` when empty, else `ValueError` 500
+  (the `/company-health` no-symbols 500).
 - FakeDB never executes SQL — column names, JOIN shapes and ANY/IN
   semantics all pass untested. Before committing new endpoint SQL,
   run the helper once against the `trading-system-postgres`

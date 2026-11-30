@@ -2619,7 +2619,7 @@ async def portfolio_pulse(portfolio_id: str = None,
             WHERE pp.quantity > 0 AND length(s.symbol) > 1
               AND pp.portfolio_id::text
                   = COALESCE(:pid, pp.portfolio_id::text)
-              AND (:uid::text IS NULL OR p.user_id::text = :uid)
+              AND (CAST(:uid AS text) IS NULL OR p.user_id::text = :uid)
             GROUP BY s.symbol
             UNION ALL
             SELECT h.symbol, h.shares_held, h.average_cost,
@@ -2629,7 +2629,7 @@ async def portfolio_pulse(portfolio_id: str = None,
             WHERE h.status IN ('active','inactive')
               AND h.portfolio_id::text
                   = COALESCE(:pid, h.portfolio_id::text)
-              AND (:uid::text IS NULL OR p.user_id::text = :uid)
+              AND (CAST(:uid AS text) IS NULL OR p.user_id::text = :uid)
               AND NOT EXISTS (
                   SELECT 1 FROM portfolio_positions pp
                   JOIN stocks s2 ON s2.id = pp.stock_id
@@ -5564,7 +5564,10 @@ async def company_health_board(symbols: str | None = None,
         sql += " AND symbol = ANY(%s)"
         params.append(syms)
     sql += " ORDER BY symbol, period_end DESC"
-    rows = await asyncio.to_thread(db.execute_query, sql, params)
+    # params=[] + no placeholder → _normalize_params raises; an empty
+    # scope means 'no filter', which is params=None, not an empty list
+    rows = await asyncio.to_thread(
+        db.execute_query, sql, params or None)
     return {"items": rows,
             "as_of": max((str(r["computed_at"]) for r in rows
                           if r.get("computed_at")), default=None),
