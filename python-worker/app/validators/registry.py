@@ -123,18 +123,32 @@ def _scope_of(params: dict) -> tuple[str, Any, Optional[str]]:
 
 
 def _resolve_stale(db, validator: str, run_id: str,
-                   entities: set, fresh_fps: set) -> int:
+                   entities: set, fresh_fps: set,
+                   closed_domain: bool = False) -> int:
     """Close open fingerprints this run evaluated-but-didn't-report.
     Append-only via finding_resolutions — the finding row itself is
-    the immutable record of what was once wrong."""
-    if not entities:
+    the immutable record of what was once wrong.
+
+    closed_domain (all-scope runs only): the validator evaluated its
+    ENTIRE domain, so any open finding not re-reported is resolved —
+    this is what cleans up retired entities (deleted tests, fixture
+    issuers removed, filings dropped) that can never be re-evaluated."""
+    if closed_domain:
+        open_rows = db.execute_query(
+            "SELECT DISTINCT fingerprint FROM validation_findings f"
+            " WHERE validator=:v"
+            "   AND NOT EXISTS (SELECT 1 FROM finding_resolutions r"
+            "                  WHERE r.fingerprint = f.fingerprint)",
+            {"v": validator})
+    elif entities:
+        open_rows = db.execute_query(
+            "SELECT DISTINCT fingerprint FROM validation_findings f"
+            " WHERE validator=:v AND entity_id = ANY(:ents)"
+            "   AND NOT EXISTS (SELECT 1 FROM finding_resolutions r"
+            "                  WHERE r.fingerprint = f.fingerprint)",
+            {"v": validator, "ents": list(entities)})
+    else:
         return 0
-    open_rows = db.execute_query(
-        "SELECT DISTINCT fingerprint FROM validation_findings f"
-        " WHERE validator=:v AND entity_id = ANY(:ents)"
-        "   AND NOT EXISTS (SELECT 1 FROM finding_resolutions r"
-        "                  WHERE r.fingerprint = f.fingerprint)",
-        {"v": validator, "ents": list(entities)})
     stale = [r["fingerprint"] for r in open_rows
              if r["fingerprint"] not in fresh_fps]
     for fp in stale:
@@ -207,8 +221,10 @@ def run(validator: str, params: Optional[dict] = None) -> dict:
                  "ev": _j(f.get("evidence_refs")
                           or f.get("evidence") or []),
                  "sa": f.get("suggested_action")})
+        closed = bool(report.get("closed_domain")) \
+            and scope_type == "all"
         resolved = _resolve_stale(db, validator, run_id, entities,
-                                  fresh_fps)
+                                  fresh_fps, closed_domain=closed)
         run_n = int(report.get("checks_run") or 0)
         failed = int(report.get("checks_failed") or 0)
         warned = int(report.get("checks_warned") or 0)

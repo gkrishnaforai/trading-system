@@ -145,5 +145,7 @@ def validate(db, params: dict) -> dict[str, Any]:
     entities |= {"fact_observations", "company_health_quarterly"}
     return {"checks_run": checked, "checks_failed": failed,
             "checks_warned": warned, "checks_skipped": 0,
-            "entities": sorted(entities), "findings": findings,
+            "entities": sorted(entities),
+            "closed_domain": not scope,
+            "findings": findings,
             "summary": {"symbols": len(symbols)}}

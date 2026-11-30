@@ -168,6 +168,7 @@ def validate(db, params: dict) -> dict[str, Any]:
 
     return {"checks_run": checked, "checks_failed": failed,
             "checks_warned": warned, "checks_skipped": skipped,
-            "entities": sorted(entities), "findings": findings,
+            "entities": sorted(entities),
+            "closed_domain": not scope, "findings": findings,
             "summary": {"symbols": len(entities),
                         "rows_checked": checked}}

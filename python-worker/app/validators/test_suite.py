@@ -73,6 +73,9 @@ def _report_from_xml(xml_path: str) -> dict:
             "checks_failed": checks["failed"],
             "checks_skipped": checks["skipped"],
             "entities": entities,
+            "closed_domain": True,  # every existing test ran — a
+                                    # missing nodeid is retired, not
+                                    # just unevaluated
             "findings": findings,
             "summary": {"skipped": checks["skipped"],
                         "suites": len(suites)}}

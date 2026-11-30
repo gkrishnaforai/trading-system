@@ -99,7 +99,24 @@ def validate(db, params: dict) -> dict[str, Any]:
         detail={"period": str(r["period_end"])})
         for r in bare]
 
+    actions: list[dict] = []
+    if params.get("repair"):
+        from app.signals import company_health
+        bad = {f.entity_id for f in findings
+               if f.severity == "fail" and f.entity_type == "symbol"}
+        for sym in sorted(bad):
+            try:
+                company_health.score_symbol(db, sym)
+                actions.append({"action": "rescore", "symbol": sym})
+            except Exception as exc:
+                findings.append(Finding(
+                    rule="rescore_error", severity="error",
+                    entity_type="symbol", entity_id=sym,
+                    detail={"error": str(exc)[:200]}))
+
     return {"checks_run": checked, "checks_failed": failed,
             "checks_warned": warned, "checks_skipped": 0,
-            "entities": sorted(entities), "findings": findings,
+            "entities": sorted(entities),
+            "closed_domain": not syms, "findings": findings,
+            "actions": actions,
             "summary": {"rows_checked": checked}}
