@@ -19,8 +19,11 @@ import logging
 import os
 import smtplib
 from email.message import EmailMessage
+from typing import Optional
 
 logger = logging.getLogger(__name__)
+
+_TEAM = "— The EquityZoom team"
 
 
 def _cfg() -> dict:
@@ -45,6 +48,10 @@ def _cfg() -> dict:
 def app_url() -> str:
     return (os.getenv("MP_APP_URL") or os.getenv("APP_URL")
             or "http://localhost:3000").rstrip("/")
+
+
+def _hi(name: Optional[str]) -> str:
+    return f"Hi {name.strip()}," if name and name.strip() else "Hi there,"
 
 
 def send(to: str, subject: str, text: str) -> bool:
@@ -73,34 +80,91 @@ def send(to: str, subject: str, text: str) -> bool:
         return False
 
 
-def send_verification(email: str, link: str) -> bool:
+def send_verification(email: str, link: str,
+                      name: Optional[str] = None) -> bool:
     return send(
         email,
-        "Verify your email — EquityZoom",
-        "Confirm this address to finish setting up your account:\n\n"
+        "Welcome to EquityZoom — confirm your email",
+        f"{_hi(name)}\n\n"
+        "Thanks for signing up for EquityZoom — the desk that reads\n"
+        "SEC filings, earnings prints, and market structure so you\n"
+        "don't have to.\n\n"
+        "One quick step before you're in — confirm this address so we\n"
+        "know the inbox is really yours:\n\n"
         f"    {link}\n\n"
-        "The link expires in 24 hours. If you didn't create this "
-        "account, ignore this message.\n",
+        "The link expires in 24 hours. If it lapses, sign in and we'll\n"
+        "send a fresh one.\n\n"
+        "Didn't sign up? Just ignore this message — the account won't\n"
+        "activate and you won't hear from us again.\n\n"
+        f"{_TEAM}\n",
+    )
+
+
+def send_welcome(email: str, name: Optional[str] = None) -> bool:
+    """Fires when the verification link lands — the first real touch
+    after signup, so it carries the product tour + feedback ask."""
+    app = app_url()
+    return send(
+        email,
+        "You're in — here's your EquityZoom tour",
+        f"{_hi(name)}\n\n"
+        "Your email is verified and your account is live — welcome\n"
+        "aboard.\n\n"
+        "What you can do here:\n\n"
+        "  * Board — the tracked universe at a glance: health scores,\n"
+        "    thesis status, and what changed overnight.\n"
+        f"    {app}/board\n\n"
+        "  * Fundamentals — per-company deep dives: guidance vs.\n"
+        "    delivery, driver commitments, and what the filings\n"
+        "    actually say.\n"
+        f"    {app}/equity\n\n"
+        "  * Insights — research notes and quarterly briefs generated\n"
+        "    straight from the latest filings.\n"
+        f"    {app}/insights\n\n"
+        "  * Portfolio & Alerts — track what you own and get pinged\n"
+        "    when a filing, a signal, or the market regime shifts.\n"
+        f"    {app}/portfolio\n\n"
+        "  * Calendar & Earnings — who's reporting, what they\n"
+        "    promised, and how it landed.\n"
+        f"    {app}/earnings\n\n"
+        "Good first stop: the Board. Pick a company you know well and\n"
+        "see whether our score matches your own read — that's the\n"
+        "fastest way to feel what the system does.\n\n"
+        "Something confusing, broken, or missing? The Feedback page\n"
+        f"({app}/feedback) lands directly on our desk — we read every\n"
+        "note, and honest criticism is the most useful kind.\n\n"
+        "If you didn't create this account, ignore this message —\n"
+        "nothing further will happen.\n\n"
+        f"{_TEAM}\n",
     )
 
 
 def send_password_reset(email: str, link: str) -> bool:
     return send(
         email,
-        "Reset your password — EquityZoom",
-        "Someone asked to reset the password on this account. If it "
-        "was you, use the link below:\n\n"
+        "Reset your EquityZoom password",
+        "Hi there,\n\n"
+        "Someone asked to reset the password on this account. If it\n"
+        "was you, pick a new one here:\n\n"
         f"    {link}\n\n"
-        "The link works once and expires in 1 hour. If it wasn't "
-        "you, ignore this message — your password stays as it is.\n",
+        "The link works once and expires in 1 hour.\n\n"
+        "Wasn't you? Ignore this message — your password stays exactly\n"
+        "as it is, and nobody can change it without access to this\n"
+        "inbox.\n\n"
+        f"{_TEAM}\n",
     )
 
 
 def send_username_recovery(email: str, username: str) -> bool:
     return send(
         email,
-        "Your username — EquityZoom",
-        "Someone asked for the username on this account.\n\n"
-        f"    username: {username}\n\n"
-        "If it wasn't you, ignore this message — nothing changed.\n",
+        "Your EquityZoom username",
+        "Hi there,\n\n"
+        "As requested, here's the username on this account:\n\n"
+        f"    {username}\n\n"
+        "Reminder: you sign in with your email address — the username\n"
+        "is just an internal handle.\n\n"
+        "Didn't ask for this? Ignore the message — nothing changed on\n"
+        "your account.\n\n"
+        f"{_TEAM}\n",
     )

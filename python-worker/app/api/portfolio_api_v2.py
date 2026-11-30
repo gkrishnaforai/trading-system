@@ -218,14 +218,15 @@ def _session_token(user: dict) -> str:
         expires_delta=timedelta(days=days))
 
 
-def _send_verification(user_id: str, email: str) -> None:
+def _send_verification(user_id: str, email: str,
+                       name: Optional[str] = None) -> None:
     """Fire-and-forget — SMTP slowness or outage must never make
     signup look broken; the UI can always resend."""
     import asyncio
     link = f"{mailer.app_url()}/verify?token=" + \
         create_verify_token(user_id, email)
     asyncio.get_event_loop().run_in_executor(
-        None, mailer.send_verification, email, link)
+        None, mailer.send_verification, email, link, name)
 
 
 # Login request model — `username` accepts an email too; humans log in
@@ -270,7 +271,7 @@ async def signup_user(body: SignupRequest, request: Request,
     audit_event(db, "signup", user_id=user["id"], email=email,
                 detail={"terms_version": _TERMS_VERSION}, request=request)
     try:
-        _send_verification(str(user["id"]), email)
+        _send_verification(str(user["id"]), email, body.first_name)
     except Exception as e:                                  # noqa: BLE001
         logger.debug("verification send skipped: %s", e)
     return LoginResponse(
@@ -387,6 +388,16 @@ async def verify_email(body: VerifyRequest, request: Request,
                             "verification link doesn't match an account")
     audit_event(db, "email_verified", user_id=payload.get("sub"),
                 email=payload.get("email"), request=request)
+    try:
+        import asyncio
+        u = db.execute_query_positional(
+            "SELECT first_name, full_name FROM users WHERE id = $1",
+            [payload.get("sub")])[0]
+        name = u.get("first_name") or u.get("full_name")
+        asyncio.get_event_loop().run_in_executor(
+            None, mailer.send_welcome, payload.get("email"), name)
+    except Exception as e:                                  # noqa: BLE001
+        logger.debug("welcome send skipped: %s", e)
     return {"verified": True}
 
 
