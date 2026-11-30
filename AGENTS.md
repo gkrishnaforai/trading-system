@@ -4,6 +4,21 @@ Operating instructions for AI agents working in this repository. Read
 before making changes. Sections: project map → verification → ops
 rules → engineering charter → compliance rules.
 
+## Core doctrine — root cause, not symptom
+- ALWAYS fix the root cause. A patch that hides a failure without
+  preventing its source is debt, not a fix. When the fix requires
+  changing the architecture to make the failure impossible, change
+  the architecture — don't normalize the workaround.
+- Concretely: a masked error (empty state for a failed read) is a
+  bug in the *boundary*, not just the endpoint. Fix the endpoint AND
+  make the boundary unable to mask again (see `PortResult`, the
+  `_opt`/`safe` isolation pattern, per-row fault isolation).
+- A NULL that breaks a required field is a *schema* bug — enforce
+  NOT NULL + DEFAULT, fix the insert paths that produce it, THEN
+  degrade on read. Degrade without enforcement is a band-aid.
+- When a bug class is found twice, stop patching instances — close
+  the class (rule + enforcement), so it cannot recur.
+
 ## Project map
 - `frontend/` — Next.js App Router UI. Server components fetch the
   worker directly (`lib/api.ts` → `WORKER_URL`); user-scoped calls go
@@ -13,7 +28,7 @@ rules → engineering charter → compliance rules.
   signal engines in `app/signals/`, scheduled jobs registered in the
   `JOBS` dict (auto-synced to `job_definitions` at boot).
 - `supabase/migrations/` + `db/migrations_postgres/` — SAME numbered
-  SQL files kept in sync; add a migration to BOTH (latest: 254).
+  SQL files kept in sync; add a migration to BOTH (latest: 258).
   Auto-applies at worker boot.
 - `temp-custodian/` — extracted custodian source; NOT part of the app,
   do not wire it back in.

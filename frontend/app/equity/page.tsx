@@ -5,7 +5,7 @@ import {
 } from '@/lib/api'
 import { Deck, DeckSection, DeckStat, scoreHealthTone } from '@/components/deck'
 import { getUser, getToken } from '@/lib/auth'
-import { listPortfolios, listHoldings } from '@/lib/portfolio'
+import { listPortfoliosRes, listHoldingsRes } from '@/lib/portfolio'
 
 /** Equity — the per-symbol fundamentals page. Company health from
     SEC EDGAR quarterly/annual filings only: coverage-gated scores,
@@ -584,12 +584,21 @@ export default async function EquityPage({
   // own book; the worker enforces the same gate, this pre-check just
   // renders the locked state instead of a bare "no data".
   let inBook = true
+  let scopeError: string | null = null
   if (!openRole && sym) {
-    const books = await listPortfolios()
-    const holds = (await Promise.all(
-      books.map((b) => listHoldings(b.id).catch(() => [])))).flat()
-    inBook = holds.some(
-      (h) => (h.symbol ?? '').toUpperCase() === sym)
+    const booksRes = await listPortfoliosRes()
+    const holdsRes = await Promise.all(
+      booksRes.items.map((b) => listHoldingsRes(b.id)))
+    scopeError = booksRes.error
+      ?? holdsRes.find((r) => r.error)?.error ?? null
+    // a failed read must not masquerade as 'not in your book' —
+    // that silently locks a legitimate holder out. Fail open here:
+    // the worker still enforces the real gate server-side, so this
+    // pre-check degrading to 'try the fetch' leaks nothing.
+    inBook = scopeError
+      ? true
+      : holdsRes.flatMap((r) => r.items).some(
+          (h) => (h.symbol ?? '').toUpperCase() === sym)
   }
 
   const [detail, board, status] = await Promise.all([
@@ -639,6 +648,19 @@ export default async function EquityPage({
         <div className="pt-10 text-center text-sm text-muted">
           Pick a ticker — the fundamentals dossier is built only from
           SEC EDGAR filings (10-Q / 10-K / amendments).
+        </div>
+      )}
+
+      {scopeError && (
+        <div className="mt-4 rounded-xl border border-accent/30 bg-accent/5 px-5 py-3">
+          <p className="text-sm text-ink">
+            Book membership couldn't be verified right now — showing
+            the server-side check's answer instead of a guessed
+            lock.
+          </p>
+          <p className="pt-1 font-mono text-[11px] text-faint">
+            {scopeError}
+          </p>
         </div>
       )}
 
