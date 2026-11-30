@@ -306,6 +306,17 @@ rules → engineering charter → compliance rules.
 - Brain data sources: SEC EDGAR only for company intelligence.
   Prices enter solely through the declared market-data boundary for
   valuation/outcome functions — fundamentals never touch them.
+- Verify the whole spine against REAL SEC data with
+  `MP_SEC_VERIFY=1 pytest tests/test_sec_verify.py` — lossless
+  ingest, canonical-value traceability to reported facts, anchored
+  face-statement bands, ratio arithmetic, health verdicts, and
+  real-document section/grounding/diff checks (4 issuers, ~5 qtrs;
+  truth in tests/golden/sec_pipeline_truth.json). Bank issuers
+  legitimately verdict `insufficient_data` until an industry-
+  specialized scorecard lands — that's correct, not a failure.
+- `_extract_text` must unescape ALL entities (html.unescape) —
+  EDGAR iXBRL emits numeric entities (&#160;); a partial replace
+  list silently broke section splitting on real filings.
 
 ## AI quarterly summary (planned — contract is law)
 - The LLM receives ONLY `quarterly_brief.input_packet(symbol,

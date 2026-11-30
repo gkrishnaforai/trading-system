@@ -304,8 +304,11 @@ def run_migrations():
 def _split_sql_statements(sql: str) -> List[str]:
     """Split a SQL migration file into executable statements.
 
-    This is intentionally conservative: it removes line comments and splits on semicolons.
-    It is sufficient for our Postgres migrations which should avoid procedural blocks.
+    Removes line comments and splits on semicolons — but ONLY on
+    semicolons outside string literals and dollar-quoted bodies. A
+    naive split corrupts any statement whose text contains ';'
+    (e.g. a job_definitions purpose string), producing unterminated
+    literals and silently-never-applied migrations.
     """
     cleaned_lines: List[str] = []
     for line in sql.splitlines():
@@ -317,11 +320,50 @@ def _split_sql_statements(sql: str) -> List[str]:
         cleaned_lines.append(line)
 
     cleaned_sql = "\n".join(cleaned_lines)
-    statements = []
-    for part in cleaned_sql.split(";"):
-        stmt = part.strip()
-        if stmt:
-            statements.append(stmt)
+    statements: List[str] = []
+    buf: List[str] = []
+    i, n = 0, len(cleaned_sql)
+    while i < n:
+        ch = cleaned_sql[i]
+        if ch == "'":
+            # single-quoted literal — copy through, honoring '' escapes
+            buf.append(ch)
+            i += 1
+            while i < n:
+                buf.append(cleaned_sql[i])
+                if cleaned_sql[i] == "'":
+                    if i + 1 < n and cleaned_sql[i + 1] == "'":
+                        buf.append("'")
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+            continue
+        m = re.match(r"\$[A-Za-z_0-9]*\$", cleaned_sql[i:])
+        if m:
+            # dollar-quoted body ($tag$ ... $tag$) — copy verbatim
+            tag = m.group(0)
+            end = cleaned_sql.find(tag, i + len(tag))
+            if end == -1:
+                buf.append(cleaned_sql[i:])
+                i = n
+                break
+            buf.append(cleaned_sql[i:end + len(tag)])
+            i = end + len(tag)
+            continue
+        if ch == ";":
+            stmt = "".join(buf).strip()
+            if stmt:
+                statements.append(stmt)
+            buf = []
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+    tail = "".join(buf).strip()
+    if tail:
+        statements.append(tail)
     return statements
 
 

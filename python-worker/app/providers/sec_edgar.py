@@ -13,6 +13,7 @@ fast. Everything here is read-only public data; no auth.
 """
 from __future__ import annotations
 
+import html as _html
 import json
 import logging
 import re
@@ -168,11 +169,11 @@ def _extract_text(html: str) -> str:
     t = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", html,
                flags=re.S | re.I)
     t = re.sub(r"<[^>]+>", " ", t)
-    t = (t.replace("&nbsp;", " ").replace("&amp;", "&")
-          .replace("&#8217;", "'").replace("&rsquo;", "'")
-          .replace("&#8220;", '"').replace("&#8221;", '"')
-          .replace("&ldquo;", '"').replace("&rdquo;", '"')
-          .replace("&mdash;", "—").replace("&ndash;", "–"))
+    # html.unescape handles ALL entities — named AND numeric. EDGAR's
+    # iXBRL emits &#160; for nbsp; a whack-a-mole replace list missed
+    # it, and \s+ never matched the entity text — silently breaking
+    # section splitting on real filings.
+    t = _html.unescape(t)
     return re.sub(r"\s+", " ", t).strip()
 
 

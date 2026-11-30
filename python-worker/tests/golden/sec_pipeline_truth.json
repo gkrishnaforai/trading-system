@@ -1,0 +1,42 @@
+{
+  "note": "Hand-verified ground truth for the SEC pipeline verification harness. Two kinds of checks: (1) ANCHORS — spot values verified against the companies' own consolidated face statements (the figures every source reports), ±5% band for restatement slack; (2) STRUCTURAL — the harness mechanically verifies EVERY canonical value traces to a real reported fact_observation for the same cik+period, which is stronger than any hand list: it proves the resolver picked a real reported number. Cross-checkable against EDGAR face statements, stockanalysis.com, macrotrends.net. Data window is ~Nov 2026 — the resolver emits the latest ~5 quarterly periods per issuer.",
+  "lookback_days": 460,
+  "companies": [
+    {
+      "symbol": "AAPL",
+      "cik": "0000320193",
+      "fiscal_note": "September fiscal year",
+      "anchors": [
+        {"fiscal_date_ending": "2025-09-27", "total_revenue": [97000000000, 108000000000], "net_income": [25000000000, 30000000000], "comment": "FY25 Q4 — reported revenue $102.466B, NI $27.466B"}
+      ],
+      "health": {"verdict": "scored", "coverage_min": 60, "score_range": [40, 98]}
+    },
+    {
+      "symbol": "MSFT",
+      "cik": "0000789019",
+      "fiscal_note": "June fiscal year",
+      "anchors": [
+        {"fiscal_date_ending": "2025-12-31", "total_revenue": [75000000000, 86000000000], "net_income": [33000000000, 42000000000], "comment": "FY26 Q2 — reported revenue ~$81.3B; NI elevated by investment remeasurement gain"}
+      ],
+      "health": {"verdict": "scored", "coverage_min": 60, "score_range": [40, 98]}
+    },
+    {
+      "symbol": "NVDA",
+      "cik": "0001045810",
+      "fiscal_note": "January fiscal year",
+      "anchors": [
+        {"fiscal_date_ending": "2025-10-26", "total_revenue": [53000000000, 62000000000], "net_income": [28000000000, 34000000000], "comment": "FY26 Q3 — reported revenue ~$57.0B, GAAP NI ~$31.9B (~56% net margin)"}
+      ],
+      "health": {"verdict": "scored", "coverage_min": 55, "score_range": [40, 98]}
+    },
+    {
+      "symbol": "JPM",
+      "cik": "0000019617",
+      "fiscal_note": "December fiscal year, bank statement mix — revenue splits across interest/noninterest taxonomies; the industrial scorecard can't score a bank (operating_margin/fcf/current_ratio legs don't resolve). insufficient_data with ~65% coverage is the CORRECT honest verdict until an industry-specialized model lands.",
+      "anchors": [
+        {"fiscal_date_ending": "2025-09-30", "net_income": [13000000000, 16000000000], "comment": "Q3'25 — reported NI ~$14.4B"}
+      ],
+      "health": {"verdict": "insufficient_data", "coverage_min": 40, "score_range": null}
+    }
+  ]
+}
