@@ -2993,6 +2993,7 @@ async def refresh(job: str, params: Optional[str] = None):
         return {"status": "already_running", "job": job}
     parsed = None
     if params:
+        import json
         try:
             parsed = json.loads(params)
         except json.JSONDecodeError:

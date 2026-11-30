@@ -69,3 +69,39 @@ def test_days_and_filings_clamped(monkeypatch):
 def test_sec_filings_in_jobs_and_timeout():
     assert "sec-filings" in ba.JOBS
     assert ba._JOB_TIMEOUT["sec-filings"] >= 20 * 60
+
+
+def test_refresh_parses_params_json(monkeypatch):
+    """Regression: the endpoint used json.loads without importing json —
+    NameError 500'd every params kick (validate-all, sec-filings
+    backfill). Params-less kicks never reached the branch, so only
+    scoped kicks broke."""
+    import json as _json
+    got = {}
+
+    async def fake_dispatch(job, params=None):
+        got.update(job=job, params=params)
+        return "started"
+
+    monkeypatch.setattr(ba, "dispatch_named_job", fake_dispatch)
+    asyncio.run(ba.refresh("sec-filings",
+                           _json.dumps({"symbols": "AAA"})))
+    assert got["params"] == {"symbols": "AAA"}
+    asyncio.run(ba.refresh("sec-filings"))
+    assert got["params"] is None
+
+
+def test_refresh_bad_params_400(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+
+    async def fake_dispatch(job, params=None):
+        return "started"
+
+    monkeypatch.setattr(ba, "dispatch_named_job", fake_dispatch)
+    with pytest.raises(HTTPException) as ei:
+        asyncio.run(ba.refresh("sec-filings", "not-json"))
+    assert ei.value.status_code == 400
+    with pytest.raises(HTTPException) as ei:
+        asyncio.run(ba.refresh("sec-filings", '["a-list"]'))
+    assert ei.value.status_code == 400

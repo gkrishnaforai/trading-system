@@ -71,6 +71,20 @@ rules → engineering charter → compliance rules.
 - Reproduce a frontend build failure locally: `docker build
   --platform linux/amd64 --progress=plain -f frontend/Dockerfile .`
 
+### Runtime logs on the VPS (ssh root@srv2156379 / 2.25.243.217)
+- Container names are `<service>-<coolify-uuid>-<deploy-ts>` — never
+  hardcode; discover: `docker ps --format '{{.Names}}' | grep worker`.
+- A job-kick 500 is a **worker** log line, not frontend — the Next
+  proxy only relays the status. Tail the python-worker container:
+  `docker logs --since 30m -t <worker-container> 2>&1 | grep -iE 'error|traceback|<job-name>'`
+- Live-tail while re-kicking in another tab: `docker logs -f <container>`.
+- Frontend SSR exceptions (the Next "Digest" errors): same commands on
+  the frontend container; the digest hash maps to a logged stack.
+- Real incident (2026-11-30): `NameError: name 'json' is not defined`
+  in `refresh()` — only the `validate-all` kick passed `params`, so
+  only it hit the unimported `json.loads` branch. Bare-status toasts
+  (`error 500`) mean the body wasn't JSON — grep the worker log first.
+
 ## Auth & roles
 - `AUTH_PROVIDER=local|supabase` in `frontend/lib/auth/` — the
   provider seam: `provider.ts` registry + `local.ts`/`supabase.ts`
