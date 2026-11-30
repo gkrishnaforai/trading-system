@@ -51,6 +51,8 @@ class Settings(BaseSettings):
     anthropic_api_key: Optional[str] = None
     litellm_proxy_url: Optional[str] = None
     litellm_master_key: Optional[str] = None
+    litellm_model: Optional[str] = None   # env-layer model override;
+                                        # admin DB row wins over this
     
     # Data fetching
     yahoo_finance_enabled: bool = False

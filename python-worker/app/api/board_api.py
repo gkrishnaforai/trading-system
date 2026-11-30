@@ -4043,6 +4043,93 @@ async def system_health():
     return out
 
 
+# ---- LLM admin surface -------------------------------------------------
+
+@router.get("/llm/status")
+async def llm_status():
+    """One-glance LLM tier view for the admin card: effective config
+    (keys masked, sources attributed), breaker state, the last probe
+    result, recent probe history, and llm-tagged fetch_failures —
+    everything journaled, no live calls."""
+    from app.llm import config as _lc
+    from app.research import llm_health as _lh
+    from app.utils.http_resilience import breaker
+    from app.database import db
+
+    cfg = await asyncio.to_thread(_lc.masked_view)
+    br = breaker("llm")
+    out = {
+        "config": cfg,
+        "breaker": {
+            "open": not br.allow(),
+            "consecutive_fails": br._fails,
+        },
+        "last_probe": _lh.last_result(),
+    }
+    probes = await asyncio.to_thread(
+        db.execute_query,
+        "SELECT model, status, error_kind, error, latency_ms, source,"
+        " created_at FROM llm_probe_log ORDER BY id DESC LIMIT 15")
+    out["probes"] = probes
+    errs = await asyncio.to_thread(
+        db.execute_query,
+        "SELECT endpoint AS model, error, latency_ms, occurred_at"
+        " FROM fetch_failures WHERE provider = 'llm'"
+        " ORDER BY id DESC LIMIT 10")
+    out["recent_errors"] = errs
+    return out
+
+
+@router.get("/llm/config")
+async def llm_config_get():
+    """Effective LLM config, keys masked, source per field
+    (db | env | default | unset)."""
+    from app.llm import config as _lc
+    return await asyncio.to_thread(_lc.masked_view)
+
+
+@router.post("/llm/config")
+async def llm_config_set(body: dict):
+    """Admin write path. Tri-state per field: absent = keep,
+    '' = clear, value = set. `enabled=false` gates every
+    llm_completion call (the spend kill-switch)."""
+    from app.llm import config as _lc
+    allowed = {"enabled", "model", "openai_api_key",
+               "anthropic_api_key", "litellm_proxy_url",
+               "litellm_master_key", "notes", "updated_by"}
+    fields = {k: v for k, v in (body or {}).items() if k in allowed}
+    if not fields:
+        raise HTTPException(400, "no recognised llm config fields")
+    updated_by = fields.pop("updated_by", None) or "admin"
+    await asyncio.to_thread(_lc.update, fields, updated_by)
+    # config changed → drop cached probe so status re-checks honestly
+    from app.research import llm_health as _lh
+    _lh._cache.update(checked_at=0.0, result=None)
+    return {"ok": True, "config": await asyncio.to_thread(_lc.masked_view)}
+
+
+@router.post("/llm/probe")
+async def llm_probe(body: Optional[dict] = None):
+    """Force a live probe — optionally against a candidate `model`
+    before saving it. Journaled to llm_probe_log as source='admin'."""
+    from app.research import llm_health as _lh
+    model = (body or {}).get("model")
+    res = await asyncio.to_thread(_lh.probe, model, "admin", True)
+    _lh._cache.update(checked_at=time.monotonic(), result=res)
+    return res
+
+
+@router.post("/llm/breaker/reset")
+async def llm_breaker_reset():
+    """Close the llm circuit — use after fixing the underlying cause
+    (rotated key, quota restored) instead of waiting out the cooldown."""
+    from app.utils.http_resilience import breaker
+    br = breaker("llm")
+    was_open = not br.allow()
+    br.success()
+    return {"ok": True, "was_open": was_open}
+
+
 @router.get("/audit-log")
 async def audit_log(limit: int = 50, event: str | None = None,
                     email: str | None = None):

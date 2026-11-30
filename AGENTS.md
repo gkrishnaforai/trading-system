@@ -376,6 +376,13 @@ rules → engineering charter → compliance rules.
 
 ## External calls
 - LLM: always `from app.llm.client import llm_completion` — never raw `litellm.completion` (timeout + breaker live in the door).
+- LLM config resolves `llm_admin_config` row → env → default via
+  `app.llm.config.effective()` (migration 262). Admin writes through
+  `/api/v1/board/llm/config`; `enabled=false` is the spend kill-switch.
+  `resolve_model()` swaps the `gpt-4o-mini` call-site fallback for the
+  effective model; explicit non-default models are respected.
+  `llm_health.probe()` classifies failures (auth/quota/rate_limit/
+  timeout/network/breaker_open) and journals `llm_probe_log`.
 - Provider fetches: terminal failures call `fail(provider, endpoint, e)` (ledgers to fetch_failures + trips the breaker), never bare `br.failure()`.
 - `yf.download(...)` must pass `timeout=`.
 

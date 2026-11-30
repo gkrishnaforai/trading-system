@@ -10,6 +10,7 @@ import { FeedbackRow } from '@/components/feedback-inbox'
 import { AiBrief } from '@/components/ai-brief'
 import { GuidanceBackfill } from '@/components/guidance-backfill'
 import AdminFv from '@/components/admin-fv'
+import { AdminLlm } from '@/components/admin-llm'
 
 export const dynamic = 'force-dynamic'
 
@@ -230,6 +231,23 @@ async function AdminContent() {
             <RecoveryActions pending={queued} />
           </span>
         </div>
+      </section>
+
+      {/* LLM tier — which model/keys are in effect (db > env),
+          classified probe (auth vs quota vs outage), breaker state,
+          and the config write path. A dead or expired key fails every
+          extractor silently as 'thin evidence' — this card makes the
+          tier's health and control explicit. */}
+      <section className="mb-6 rounded-xl border border-hairline bg-card px-5 py-4">
+        <div className="flex items-baseline justify-between">
+          <span className="text-[11px] uppercase tracking-[0.2em] text-faint">
+            LLM
+          </span>
+          <span className="font-mono text-[11px] text-faint">
+            db override → env → default
+          </span>
+        </div>
+        <AdminLlm />
       </section>
 
       {/* stream workers — the ts:jobs consumer group: how many

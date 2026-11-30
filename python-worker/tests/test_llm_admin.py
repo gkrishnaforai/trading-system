@@ -1,0 +1,165 @@
+"""Admin LLM config + probe surface — resolution order, masking,
+error classification, and the enabled kill-switch."""
+import os
+import unittest
+from unittest.mock import patch
+
+from app.llm import config as lc
+from app.research import llm_health as lh
+
+
+class TestClassifyError(unittest.TestCase):
+    def test_auth(self):
+        self.assertEqual(lh.classify_error(
+            "AuthenticationError: invalid api key provided"), "auth")
+        self.assertEqual(lh.classify_error("401 Unauthorized"), "auth")
+        self.assertEqual(lh.classify_error("token expired"), "auth")
+
+    def test_quota(self):
+        self.assertEqual(lh.classify_error(
+            "insufficient_quota: exceeded your current quota"), "quota")
+
+    def test_rate_limit(self):
+        self.assertEqual(lh.classify_error("429 too many requests"),
+                         "rate_limit")
+
+    def test_timeout(self):
+        self.assertEqual(lh.classify_error("request timed out"),
+                         "timeout")
+
+    def test_network(self):
+        self.assertEqual(lh.classify_error("connection refused"),
+                         "network")
+
+    def test_unknown(self):
+        self.assertEqual(lh.classify_error("weird provider state"),
+                         "unknown")
+
+
+class FakeDB:
+    """Minimal db stand-in — captures updates, serves the admin row."""
+    def __init__(self, row=None):
+        self.row = row or {}
+        self.updates = []
+
+    def execute_query(self, sql, params=None):
+        if "llm_admin_config" in sql:
+            return [self.row] if self.row else []
+        return []
+
+    def execute_update(self, sql, params=None):
+        self.updates.append((sql, params))
+        if sql.startswith("UPDATE") and "llm_admin_config" in sql:
+            for k, v in (params or {}).items():
+                self.row["updated_by" if k == "by" else k] = v
+        return 1
+
+
+class TestEffectiveConfig(unittest.TestCase):
+    def setUp(self):
+        lc.invalidate()
+        lc._cache["row"] = None
+
+    def _with_row(self, row):
+        fdb = FakeDB(row)
+        return patch("app.database.db", fdb), fdb
+
+    def test_env_fallback_when_no_db(self):
+        p, _ = self._with_row({})
+        with p, patch.dict(os.environ, {"OPENAI_API_KEY": "sk-env-1234"},
+                           clear=False):
+            lc.invalidate()
+            cfg = lc.effective()
+        self.assertEqual(cfg["openai_api_key"], "sk-env-1234")
+        self.assertEqual(cfg["sources"]["openai_api_key"], "env")
+        self.assertEqual(cfg["model"], lc.DEFAULT_MODEL)
+        self.assertEqual(cfg["sources"]["model"], "default")
+
+    def test_db_overrides_env(self):
+        p, _ = self._with_row(
+            {"enabled": True, "model": "claude-sonnet-4-5",
+             "openai_api_key": "sk-db-9999"})
+        with p, patch.dict(os.environ,
+                           {"OPENAI_API_KEY": "sk-env-1234",
+                            "LITELLM_MODEL": "gpt-4o"}, clear=False):
+            lc.invalidate()
+            cfg = lc.effective()
+        self.assertEqual(cfg["model"], "claude-sonnet-4-5")
+        self.assertEqual(cfg["sources"]["model"], "db")
+        self.assertEqual(cfg["openai_api_key"], "sk-db-9999")
+
+    def test_missing_table_degrades_to_env(self):
+        class BoomDB:
+            def execute_query(self, *a, **k):
+                raise Exception("relation llm_admin_config does not exist")
+        with patch("app.database.db", BoomDB()):
+            lc.invalidate()
+            lc._cache["checked_at"] = 0
+            cfg = lc.effective()
+        self.assertIn("config_read_error", cfg)
+        self.assertEqual(cfg["model"], lc.DEFAULT_MODEL)
+
+    def test_resolve_model_swaps_fallback_only(self):
+        cfg = {"model": "gpt-4o", "enabled": True}
+        self.assertEqual(lc.resolve_model(None, cfg), "gpt-4o")
+        self.assertEqual(lc.resolve_model("gpt-4o-mini", cfg), "gpt-4o")
+        # an explicit non-default call-site choice is respected
+        self.assertEqual(lc.resolve_model("gpt-4.1", cfg), "gpt-4.1")
+
+    def test_masked_view(self):
+        cfg = {"model": "gpt-4o", "enabled": True,
+               "openai_api_key": "sk-proj-abcdef1234567890",
+               "anthropic_api_key": None,
+               "litellm_proxy_url": None, "litellm_master_key": None,
+               "sources": {"model": "db", "openai_api_key": "db"}}
+        v = lc.masked_view(cfg)
+        self.assertEqual(v["openai_api_key"], "sk-p…7890")
+        self.assertIsNone(v["anthropic_api_key"])
+        self.assertNotIn("abcdef", v["openai_api_key"])
+
+    def test_update_tristate(self):
+        p, fdb = self._with_row(
+            {"enabled": True, "model": "gpt-4o",
+             "openai_api_key": "sk-old-1234"})
+        with p:
+            lc.invalidate()
+            lc.update({"model": "gpt-4.1", "openai_api_key": ""},
+                      updated_by="admin@test")
+        self.assertEqual(fdb.row["model"], "gpt-4.1")
+        self.assertIsNone(fdb.row["openai_api_key"])  # '' cleared
+        self.assertEqual(fdb.row.get("updated_by"), "admin@test")
+
+
+class TestKillSwitch(unittest.TestCase):
+    def test_disabled_gates_completion(self):
+        from app.llm.client import llm_completion
+        from app.utils.http_resilience import ProviderDown
+        with patch("app.llm.config.effective",
+                   return_value={"enabled": False, "model": "m",
+                                 "openai_api_key": "k",
+                                 "anthropic_api_key": None,
+                                 "litellm_proxy_url": None,
+                                 "litellm_master_key": None}):
+            with self.assertRaises(ProviderDown):
+                llm_completion(messages=[{"role": "user", "content": "x"}])
+
+
+class TestProbeStates(unittest.TestCase):
+    def test_disabled_probe(self):
+        with patch("app.llm.config.effective",
+                   return_value={"enabled": False, "model": "m"}):
+            r = lh.probe(journal=False)
+        self.assertEqual(r["status"], "disabled")
+        self.assertEqual(r["error_kind"], "disabled")
+
+    def test_unconfigured_probe(self):
+        cfg = {"enabled": True, "model": "m",
+               "openai_api_key": None, "anthropic_api_key": None,
+               "litellm_proxy_url": None, "litellm_master_key": None}
+        with patch("app.llm.config.effective", return_value=cfg):
+            r = lh.probe(journal=False)
+        self.assertEqual(r["status"], "unconfigured")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -8,6 +8,10 @@ thread ~20min, surfacing only as 'job timed out'.
 - num_retries: bounded + jittered via the caller's own try path
 - breaker:     an OpenAI outage trips after 3 failures and fails
                fast for 10min instead of every call eating 45s
+- config:      admin row > env > default (app.llm.config) — model
+               swaps and key rotations take effect without redeploy
+- ledger:      terminal failures journal to fetch_failures so the
+               admin surface can show WHAT is failing, not just that
 """
 from __future__ import annotations
 
@@ -16,7 +20,9 @@ import logging
 import litellm
 from litellm import completion
 
-from app.utils.http_resilience import breaker, ProviderDown
+from app.llm import config as llm_config
+from app.utils.http_resilience import (breaker, log_failure,
+                                       ProviderDown)
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +34,11 @@ def llm_completion(*, timeout: int = 45, num_retries: int = 2,
                    **kw):
     """All LLM calls go through here. Never raw litellm.completion
     in new code (see AGENTS.md)."""
+    cfg = llm_config.effective()
+    if not cfg["enabled"]:
+        raise ProviderDown("llm disabled by admin — all calls gated")
+    llm_config.apply_env(cfg)
+    kw["model"] = llm_config.resolve_model(kw.get("model"), cfg)
     br = breaker("llm", threshold=3, cooldown=600)
     if not br.allow():
         raise ProviderDown("llm circuit open — failing fast")
@@ -35,6 +46,7 @@ def llm_completion(*, timeout: int = 45, num_retries: int = 2,
         r = completion(timeout=timeout, num_retries=num_retries, **kw)
         br.success()
         return r
-    except Exception:
+    except Exception as e:
         br.failure()
+        log_failure("llm", kw["model"], str(e)[:400])
         raise
