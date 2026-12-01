@@ -59,11 +59,11 @@ def _fetch(url: str) -> tuple[str, str]:
 
 
 def _llm(sym: str, text: str, model: Optional[str] = None) -> dict:
-    from litellm import completion
+    from app.llm.client import llm_completion
     from app.config import settings
     mdl = model or getattr(settings, "litellm_model", None) \
         or "gpt-4o-mini"
-    resp = completion(
+    resp = llm_completion(
         model=mdl, temperature=0.1, max_tokens=1600, timeout=60,
         response_format={"type": "json_object"},
         messages=[
@@ -281,9 +281,20 @@ def _guidance_scan(text: str, covered: set) -> list:
     return out
 
 
+def _doc_hash(text: str) -> str:
+    import hashlib
+    return hashlib.sha256(_norm(text).encode()).hexdigest()
+
+
 def analyze(symbol: str, text: str = "", url: str = "",
             title: str = "") -> dict[str, Any]:
-    """Extract → validate → journal → return the analysis."""
+    """Extract → validate → journal → return the analysis.
+
+    Content-hash dedupe: the same document body arriving via any path
+    (manual re-paste, syndicated URL, a second filing channel) hits the
+    journal and returns the stored extraction — no LLM call. Only a
+    missing doc hashes forward; a prior LLM failure left no row, so
+    error cases still retry."""
     from app.database import db
     sym = symbol.upper().strip()
     if not text and url:
@@ -292,6 +303,27 @@ def analyze(symbol: str, text: str = "", url: str = "",
     if not text or len(text) < 200:
         return {"error": "no document text — paste the article body "
                 "(paywalled sources can't be fetched)"}
+    dh = _doc_hash(text[:_MAX_CHARS])
+    try:
+        cached = db.execute_query(
+            "SELECT claims, dropped, thesis, url, title, created_at"
+            " FROM doc_analyses WHERE symbol=:s AND doc_hash=:h"
+            " ORDER BY id DESC LIMIT 1",
+            {"s": sym, "h": dh})
+    except Exception:
+        cached = []
+    if cached:
+        row = cached[0]
+        cl, dr = row.get("claims"), row.get("dropped")
+        return {"symbol": sym, "cached": True,
+                "thesis": row.get("thesis"),
+                "title": row.get("title") or title,
+                "analyzed_at": str(row.get("created_at") or ""),
+                "claims": json.loads(cl) if isinstance(cl, str)
+                          else (cl or []),
+                "dropped": json.loads(dr) if isinstance(dr, str)
+                           else (dr or []),
+                "note": "document already extracted — no LLM call"}
     raw = _llm(sym, text[:_MAX_CHARS])
 
     valid, dropped = [], []
@@ -389,11 +421,11 @@ def analyze(symbol: str, text: str = "", url: str = "",
 
     db.execute_update(
         "INSERT INTO doc_analyses (symbol, url, title, thesis, claims,"
-        " dropped) VALUES (:s,:u,:t,:th,CAST(:c AS jsonb),"
-        " CAST(:d AS jsonb))",
+        " dropped, doc_hash) VALUES (:s,:u,:t,:th,CAST(:c AS jsonb),"
+        " CAST(:d AS jsonb),:h)",
         {"s": sym, "u": url or None, "t": title or None,
          "th": str(raw.get("thesis") or "")[:300],
-         "c": json.dumps(valid), "d": json.dumps(dropped)})
+         "c": json.dumps(valid), "d": json.dumps(dropped), "h": dh})
 
     return {"symbol": sym, "thesis": raw.get("thesis"),
             "title": title, "claims": valid, "dropped": dropped,
