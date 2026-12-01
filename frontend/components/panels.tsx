@@ -329,6 +329,18 @@ export function TapePanel({ d, spot }: { d: Record<string, unknown>; spot?: numb
             ⟲ reversal {(d as any).reversal.stage}
           </span>
         )}
+        {(d as any).extension != null &&
+          (d as any).extension !== 'normal' && (
+          <Chip
+            v={`ext ${(d as any).extension}`}
+            tip="extension overlay — how stretched price is, independent of the state: extended > overextended > climax_risk (RSI≥75 / %B>0.95)"
+            map={{
+              'ext climax_risk': 'border-defensive/40 text-defensive',
+              'ext overextended': 'border-caution/40 text-caution',
+              'ext extended': 'border-faint/40 text-faint',
+            }}
+          />
+        )}
         {d.dip_phase != null && (
           <Chip v={`dip ${d.dip_phase}`} tip={(d as any).dip_tip} />
         )}

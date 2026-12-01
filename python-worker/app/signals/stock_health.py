@@ -1710,6 +1710,7 @@ def board() -> dict[str, Any]:
                     "fv_upside": fv_up,
                     "dip_phase": det.get("dip_phase"),
                     "rvol": det.get("rvol"),
+                    "ext": det.get("extension"),
                     "catalyst": catalyst,
                 })
             # reversal bucket — cross-lane view like breakouts, one

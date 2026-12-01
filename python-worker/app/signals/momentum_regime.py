@@ -66,10 +66,13 @@ STATES = {
 # classify: violence & climax first, extremes before trend). These are
 # the hover-tooltips — the 'when does a stock show X' answers.
 _STATE_TRIGGERS = {
-    "climax": "RSI≥75 or %B>0.95",
+    "climax": "RSI≥75 or %B>0.95 without a fresh 60d high "
+              "(a 60d-high break at those levels shows breakout "
+              "+ climax_risk extension instead)",
     "knife": "washed dip + MACD hist<0 + %B<0.35",
     "capitulation": "trend broken + RSI≤30 or %B≤0.05",
-    "breakout": "close above prior 60d high + MACD hist>0",
+    "breakout": "close above prior 60d high + MACD hist>0 "
+                "(check extension — RSI≥75 rides along as climax_risk)",
     "breakdown": "close below prior 60d low + MACD hist<0",
     "rolling_over": "extended + fresh MACD-hist crack",
     "pullback": "uptrend + washed dip stabilizing",
@@ -149,13 +152,17 @@ def classify(tech: dict, hist_prev: Optional[float],
         hi60 = max(b.high for b in bars[-61:-1])
         lo60 = min(b.low for b in bars[-61:-1])
 
-    # --- precedence: violence & climax first, extremes before trend ---
-    if rsi >= 75 or (pct_b is not None and pct_b > 0.95):
-        return "climax"
+    # --- precedence: structural extremes before extension — a fresh
+    # 60d-high break at RSI 78 is a breakout carrying climax_risk
+    # extension, not a climax. Extension lives in detail.extension as
+    # an overlay; climax keeps the non-breakout euphoria case (the
+    # snap-back / rolling overshoot with no new high behind it). ---
     if hi60 is not None and px >= hi60 and hist > 0:
         return "breakout"
     if lo60 is not None and px <= lo60 and hist < 0:
         return "breakdown"
+    if rsi >= 75 or (pct_b is not None and pct_b > 0.95):
+        return "climax"
     if up and washed and knife:
         return "knife"
     if not up and (rsi <= 30 or (pct_b is not None and pct_b <= 0.05)):
@@ -418,6 +425,30 @@ def spring_score(state: str, tech: dict, dip: Optional[dict],
             "flag": "spring" if score >= 60 else None}
 
 
+def extension(rsi: Optional[float], pct_b: Optional[float],
+              vs50: Optional[float]) -> str:
+    """Extension overlay — orthogonal to the state label. A breakout
+    and a climax can share the same numbers; this field is how the
+    entry layer tells 'igniting' from 'euphoric' without conflating
+    them into one state.
+
+      climax_risk   RSI≥75 or %B>0.95   — the old climax trigger
+      overextended  RSI≥68 / %B>0.9 / vs50>12%
+      extended      RSI≥62 / %B>0.75 / vs50>8%
+      normal        otherwise
+    """
+    r = rsi or 0
+    pb = pct_b or 0
+    v = vs50 or 0
+    if r >= 75 or pb > 0.95:
+        return "climax_risk"
+    if r >= 68 or pb > 0.9 or v > 0.12:
+        return "overextended"
+    if r >= 62 or pb > 0.75 or v > 0.08:
+        return "extended"
+    return "normal"
+
+
 def detail(tech: dict) -> dict:
     """The evidence pack stored beside the flag — boards/UI show the
     numbers that produced it, never a bare label."""
@@ -427,7 +458,9 @@ def detail(tech: dict) -> dict:
             "vs_sma200": tech.get("vs_sma200"),
             "vs_sma50": tech.get("vs_sma50"),
             "dd52w": tech.get("dd52w"),
-            "hv20": tech.get("hv20"), "atr_pct": tech.get("atr_pct")}
+            "hv20": tech.get("hv20"), "atr_pct": tech.get("atr_pct"),
+            "extension": extension(tech.get("rsi14"), bb.get("pct_b"),
+                                   tech.get("vs_sma50"))}
 
 
 # tape states where a reversal is even a question — the stock must be

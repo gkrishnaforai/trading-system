@@ -205,6 +205,9 @@ def _normalize(row: dict) -> dict:
         "swing_phase": _sw.get("phase"),
         "vol_dip": _num(det.get("vol_dip")),
         "rvol": _num(det.get("rvol")),
+        # extension overlay — orthogonal to the state label; lets
+        # entry checks gate euphoria without needing tape==climax
+        "extension": det.get("extension"),
         "vol_dip_trend": det.get("vol_dip_trend"),
         "confirm_level": _num(_sw.get("confirm_level")),
         "rev_growth": _num(row.get("rev_growth")),
@@ -624,6 +627,7 @@ def _fmt(why: str, c: dict, extra: dict) -> str:
                         if c.get("confirm_level") is not None else "—"),
             "vol_dip": _numf("vol_dip", 2),
             "rvol": _numf("rvol", 2),
+            "extension": c.get("extension") or "—",
             "rev_stage": c.get("rev_stage") or "—",
             "credit_leg": c.get("credit_leg") or "—",
             "vol_dip_trend": c.get("vol_dip_trend") or "—",

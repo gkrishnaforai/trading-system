@@ -648,10 +648,15 @@ use_cases:
         line: "fundamentals `{fund}` — want accelerating/growing"
       - when: {any: [{rev_growth_gt: 0}, {eps_growth_gt: 0}]}
         line: "growth legs positive — rev {rev_growth} / eps {eps_growth}"
-      - when: {any: [{tape_is: null}, {tape_not_in: tape_hostile_entry}]}
+      - when:
+          all:
+            - {any: [{tape_is: null}, {tape_not_in: tape_hostile_entry}]}
+            - {any: [{extension_is: null}, {extension_not_in: [climax_risk]}]}
         # price must be ready too — a climax isn't broken tape but it
-        # isn't an entry either; euphoria waits for the stall
-        line: "price not hostile — tape `{tape}` (no knife-catching, no climax-chasing)"
+        # isn't an entry either; euphoria waits for the stall. The
+        # extension leg keeps a breakout+climax_risk row (the overlay
+        # model) as blocked as the old climax label did.
+        line: "price not hostile — tape `{tape}` ext `{extension}` (no knife-catching, no climax-chasing)"
       - when:
           any:
             - {fv_gte: -20}

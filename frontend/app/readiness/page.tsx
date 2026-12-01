@@ -240,6 +240,15 @@ export default async function ReadinessPage() {
                       {r.rvol != null
                         ? `vol ${Number(r.rvol).toFixed(1)}x`
                         : '—'}
+                      {r.ext != null && r.ext !== 'normal' && (
+                        <span className={
+                          r.ext === 'climax_risk'
+                            ? 'text-defensive'
+                            : r.ext === 'overextended'
+                              ? 'text-caution' : 'text-faint'}>
+                          {' '}·{r.ext}
+                        </span>
+                      )}
                     </td>
                     <td className="py-1 pr-3 font-mono">
                       {r.fv_upside != null && (
