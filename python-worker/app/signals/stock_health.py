@@ -593,6 +593,24 @@ def card(sym: str) -> dict[str, Any]:
 
     det = _j(st.get("momentum_detail"))
     fdet = _j(st.get("fundamental_detail"))
+    # trend-reversal stage — independent signal beside momentum_state:
+    # a 'downtrend' card can show a confirmed reversal (the upside
+    # case), a 'recovery' already delivered it. prev_dip is yesterday's
+    # journaled dip_phase — the 'failed' stage needs it (a turn that
+    # was building and aborted shows as still_falling today).
+    reversal = None
+    try:
+        from app.signals.momentum_regime import reversal_stage
+        prev = db.execute_query(
+            "SELECT detail->>'dip_phase' AS dip"
+            " FROM momentum_state_log WHERE symbol=:s"
+            " AND as_of < CURRENT_DATE ORDER BY as_of DESC LIMIT 1",
+            {"s": s})
+        reversal = reversal_stage(
+            st.get("momentum_state"), det,
+            (prev[0] or {}).get("dip") if prev else None)
+    except Exception:
+        reversal = None
     fly = db.execute_query(
         "SELECT rev_growth, rev_accel, eps_growth, eps_accel,"
         " eps_growth_ttm, beat_streak, est_revision_pct, fwd_pe,"
@@ -1077,6 +1095,7 @@ def card(sym: str) -> dict[str, Any]:
                             "data_as_of": _fund_as_of,
                             "detail": fdet},
             "technical": {"state": st.get("momentum_state"),
+                          "reversal": reversal,
                           "as_of": (str(st.get("momentum_updated_at"))
                                     if st.get("momentum_updated_at")
                                     else None),
@@ -1525,6 +1544,7 @@ def board() -> dict[str, Any]:
     case's list sorted ready → close → no."""
     from app.database import db
     from app.signals import pulse_engine as pe
+    from app.signals.momentum_regime import reversal_stage as pe_reversal
     today = date.today()
     stocks = [dict(r) for r in db.execute_query(
         "SELECT s.symbol, s.company_name, s.sector, s.momentum_state,"
@@ -1532,10 +1552,11 @@ def board() -> dict[str, Any]:
         " s.fundamental_state, s.fundamental_detail, s.priced_status,"
         " s.market_cap,"
         " s.revision_grade, s.emerging_growth, s.next_earnings_date,"
-        " prev.state AS prev_state"
+        " prev.state AS prev_state, prev.prev_dip"
         " FROM stocks s"
         " LEFT JOIN LATERAL ("
-        "   SELECT state FROM momentum_state_log l"
+        "   SELECT state, detail->>'dip_phase' AS prev_dip"
+        "   FROM momentum_state_log l"
         "   WHERE l.symbol = s.symbol AND l.as_of < CURRENT_DATE"
         "   ORDER BY l.as_of DESC LIMIT 1) prev ON true"
         " WHERE s.momentum_state IS NOT NULL"
@@ -1702,6 +1723,11 @@ def board() -> dict[str, Any]:
                     # is healing-but-gated; the row should say so, not
                     # read as a flat rejection
                     "dip_phase": det.get("dip_phase"),
+                    # independent signal — a 'no' row can carry a
+                    # confirmed reversal (the upside case)
+                    "reversal": pe_reversal(
+                        st.get("momentum_state"), det,
+                        st.get("prev_dip")),
                     "stab": det.get("stabilization_score"),
                     "vol_dip": det.get("vol_dip"),
                     "fund": st.get("fundamental_state"),

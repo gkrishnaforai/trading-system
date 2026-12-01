@@ -312,6 +312,21 @@ export function TapePanel({ d, spot }: { d: Record<string, unknown>; spot?: numb
     <div>
       <div className="flex flex-wrap items-center gap-2">
         <Chip v={d.state} />
+        {(d as any).reversal?.stage && (
+          <span
+            title={(d as any).reversal.note ?? 'trend reversal stage'}
+            className={`rounded-full border px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider ${
+              (d as any).reversal.stage === 'confirmed'
+                ? 'border-aggressive/50 bg-aggressive/10 text-aggressive'
+                : (d as any).reversal.stage === 'developing'
+                  ? 'border-constructive/40 text-constructive'
+                  : (d as any).reversal.stage === 'failed'
+                    ? 'border-defensive/40 text-defensive'
+                    : 'border-caution/40 text-caution'
+            }`}>
+            ⟲ reversal {(d as any).reversal.stage}
+          </span>
+        )}
         {d.dip_phase != null && <Chip v={`dip ${d.dip_phase}`} />}
         {d.turn_conf != null && d.turn_conf !== 'daily_only' && (
           <Chip v={`turn ${d.turn_conf}`} />

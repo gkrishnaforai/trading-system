@@ -1796,6 +1796,7 @@ async function StockCore({ sym }: { sym: string }) {
                 d={{
                   ...(obj(technical?.detail) ?? {}),
                   state: technical?.state,
+                  reversal: technical?.reversal,
                 }}
                 spot={Number.isFinite(Number(card.spot)) ? Number(card.spot) : undefined}
               />

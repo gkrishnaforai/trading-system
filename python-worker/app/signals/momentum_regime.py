@@ -377,6 +377,71 @@ def detail(tech: dict) -> dict:
             "hv20": tech.get("hv20"), "atr_pct": tech.get("atr_pct")}
 
 
+# tape states where a reversal is even a question — the stock must be
+# in a decline (or just out of one) for 'reversal' to mean anything;
+# uptrend/pullback/breakout have nothing to reverse FROM
+_REVERSAL_TAPE = {"knife", "capitulation", "breakdown", "downtrend"}
+
+
+def reversal_stage(state: Optional[str], det: Optional[dict],
+                   prev_dip: Optional[str]) -> Optional[dict]:
+    """Trend-reversal stage — an INDEPENDENT signal from
+    momentum_state. The tape label says where price sits relative to
+    its averages; this says whether a decline is turning (buyers
+    taking control) — 'downtrend' + confirmed-reversal is the
+    highest-upside setup in the book.
+
+      early      — sellers weakening first: stabilizing dip legs
+      developing — buyers gaining control: turning_up legs without
+                   structure/confluence confirmation
+      confirmed  — structure (ema20 reclaim + higher lows) PLUS a
+                   second-timeframe leg (weekly stoch up / RS line
+                   new high / harder rebounds than the group) — or
+                   the state already reached 'recovery' (200dma
+                   reclaimed: the reversal delivered)
+      failed     — a prior turn aborted: dip evidence existed
+                   recently, now still_falling again
+
+    All inputs are stored momentum_detail fields — classification
+    over existing evidence, no new computation, no LLM.
+    """
+    det = det or {}
+    if state == "recovery":
+        return {"stage": "confirmed",
+                "note": "reclaimed 200dma — the reversal delivered"}
+    if state not in _REVERSAL_TAPE:
+        return None
+    dip = det.get("dip_phase")
+    if dip in (None, "still_falling"):
+        if prev_dip in {"stabilizing", "turning_up", "confirmed"}:
+            return {"stage": "failed",
+                    "note": f"was {prev_dip} — the turn aborted, "
+                            "sellers back in control"}
+        return None
+    stab = det.get("stabilization_score") or 0
+    # structure — price action corroborating the oscillator legs:
+    # 20ema reclaimed AND higher lows printing
+    structure = bool(det.get("ema20_reclaim")) \
+        and (det.get("low_streak") or 0) > 0
+    # second-timeframe corroboration — weekly stoch confirming, the
+    # RS line at a new high, or rebounds harder than the group
+    confluence = (det.get("turn_conf") == "weekly"
+                  or bool(det.get("rs_nh"))
+                  or (det.get("rebound_x") or 0) > 0)
+    if dip == "turning_up":
+        if structure and confluence:
+            return {"stage": "confirmed", "stab": stab,
+                    "note": "structure + confluence — the turn has "
+                            "two-timeframe backing"}
+        return {"stage": "developing", "stab": stab,
+                "note": "buyers gaining control — awaiting "
+                        "structure/confluence confirmation"}
+    # stabilizing — first legs only
+    return {"stage": "early", "stab": stab,
+            "note": "selling pressure weakening — watch for "
+                    "higher lows"}
+
+
 def write_state(sym: str, state: str, tech: dict, dip: dict = None):
     from app.database import db
     import json
