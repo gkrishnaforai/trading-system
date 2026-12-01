@@ -1188,7 +1188,16 @@ async def _j_premarket() -> dict:
     4:00 ET — hourly versioned slots (h04..h08, final) so the gap's
     firm/fade drift is journaled per hour into the open."""
     from app.signals import premarket
-    return await asyncio.to_thread(premarket.snapshot)
+    return await asyncio.to_thread(premarket.snapshot, True, "pre")
+
+
+async def _j_afterhours() -> dict:
+    """After-hours tape — extended-hours move vs today's RTH close
+    (SPY/QQQ/SMH) + crypto legs. Fires every 30 min 16:00–20:00 ET —
+    hourly slots h16..h19 + 'final' journal whether the post-close
+    drift held or faded into the evening."""
+    from app.signals import premarket
+    return await asyncio.to_thread(premarket.snapshot, True, "post")
 
 
 async def _j_tape_purge() -> dict:
@@ -1606,6 +1615,8 @@ JOBS: dict[str, tuple[str, Callable]] = {
     "short-squeeze": ("Squeeze + covering eval", _j_short_squeeze),
     "premarket-tape": ("Pre-market gap + crypto snapshot",
                        _j_premarket),
+    "afterhours-tape": ("After-hours drift vs close + crypto snapshot",
+                        _j_afterhours),
     "tape-purge":   ("Session tape retention (weekly)", _j_tape_purge),
     "intraday-tape": ("Intraday tape classifier", _j_intraday),
     "intraday-regime": ("Intraday regime overlay",

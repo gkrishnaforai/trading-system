@@ -16,6 +16,72 @@ function hhmm(ts: string) {
   })
 }
 
+type Slot = NonNullable<
+  NonNullable<IntradayTape['premarket']>['slots']>[number]
+
+const SESSION_LABEL: Record<string, string> = {
+  premarket: 'pre-market',
+  regular: 'regular hours',
+  afterhours: 'after hours',
+  closed: 'closed',
+}
+
+function legsLine(s: Slot) {
+  return [
+    s.qqq_gap != null &&
+      `QQQ ${s.qqq_gap >= 0 ? '+' : ''}${(s.qqq_gap * 100).toFixed(1)}%`,
+    s.smh_gap != null &&
+      `SMH ${s.smh_gap >= 0 ? '+' : ''}${(s.smh_gap * 100).toFixed(1)}%`,
+    s.spy_gap != null &&
+      `SPY ${s.spy_gap >= 0 ? '+' : ''}${(s.spy_gap * 100).toFixed(1)}%`,
+    s.btc_chg != null &&
+      `BTC ${s.btc_chg >= 0 ? '+' : ''}${(s.btc_chg * 100).toFixed(1)}%/24h`,
+    s.eth_chg != null &&
+      `ETH ${s.eth_chg >= 0 ? '+' : ''}${(s.eth_chg * 100).toFixed(1)}%/24h`,
+  ].filter(Boolean).join(' · ')
+}
+
+/** One extended session's journaled slots — a mini tape of its own:
+    each row is an hourly mark's legs vs the reference close, and the
+    header line carries the first→last drift verdict. */
+function SessionSlotRows({ label, slots, verb }: {
+  label: string
+  slots: Slot[] | undefined
+  verb: string          // 'into open' | 'through evening'
+}) {
+  // 'final' must sort after every hourly slot — 'f' < 'h' breaks
+  // plain string ordering, so translate it to a sentinel first
+  const key = (s: Slot) =>
+    s.slot === 'final' ? 'z99' : (s.slot ?? '')
+  const sorted = [...(slots ?? [])].sort((a, b) =>
+    key(a).localeCompare(key(b)))
+  if (!sorted.length) return null
+  const first = sorted[0]
+  const last = sorted[sorted.length - 1]
+  const drift =
+    first.qqq_gap != null && last.qqq_gap != null &&
+    sorted.length > 1
+      ? last.qqq_gap - first.qqq_gap
+      : null
+  return (
+    <div className="pt-1.5 space-y-0.5 font-mono text-[11px]">
+      <div className="text-faint">
+        {label}
+        {drift != null && Math.abs(drift) > 0.0005 &&
+          ` — move ${drift > 0 ? 'firmed' : 'faded'} ${drift >= 0 ? '+' : ''}${(drift * 100).toFixed(1)}pp ${verb}`}
+      </div>
+      {sorted.map((s) => (
+        <div key={s.slot ?? s.ts} className="flex gap-2 items-baseline">
+          <span className="w-11 shrink-0 text-faint">
+            {s.ts ? hhmm(s.ts) : (s.slot ?? '')}
+          </span>
+          <span className="text-muted">{legsLine(s) || 'no legs read'}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function readingsLine(t: Tl) {
   const bits: string[] = []
   if (t.qqq_chg_open != null)
@@ -48,7 +114,12 @@ export function SessionTape({ tape }: { tape: IntradayTape | null }) {
   const tl = (tape?.timeline ?? []).filter(
     (t, i, a) => i === 0 || t.ts !== a[i - 1].ts,
   )
-  if (tl.length < 2) return null
+  const hasSlots =
+    (tape?.premarket?.slots?.length ?? 0) +
+    (tape?.afterhours?.slots?.length ?? 0) > 0
+  // extended-hours tapes render even before the first RTH eval —
+  // outside 9:30–16:00 they're the only tape there is
+  if (tl.length < 2 && !hasSlots) return null
 
   // collapse consecutive same-state evals into segments — each row is
   // a transition, carrying the evidence at the moment the tape flipped
@@ -58,49 +129,45 @@ export function SessionTape({ tape }: { tape: IntradayTape | null }) {
     if (last && last.start.state === t.state) last.rows.push(t)
     else segments.push({ start: t, rows: [t] })
   }
-  const lastT = tl[tl.length - 1]
+  const lastT = tl.at(-1)
   const br = tape?.base_rate
   const obr = tape?.open_base_rate
-  const slots = tape?.premarket?.slots ?? []
-  const sorted = [...slots].sort((a, b) =>
-    (a.ts ?? '').localeCompare(b.ts ?? ''))
-  const pmFirst = sorted[0]
-  const pmLast = sorted[sorted.length - 1]
-  const pm = pmLast ?? pmFirst
-  const pmDrift =
-    pmFirst?.qqq_gap != null &&
-    pmLast?.qqq_gap != null &&
-    pmFirst.slot !== pmLast.slot
-      ? pmLast.qqq_gap - pmFirst.qqq_gap
-      : null
+  const ms = tape?.market_session
+  const sessionLabel =
+    ms?.session ? SESSION_LABEL[ms.session] ?? ms.session : null
 
   return (
     <section className="rounded-xl border border-hairline bg-card px-5 py-4 mb-2">
       <div className="flex items-baseline justify-between">
         <div className="text-[11px] uppercase tracking-[0.2em] text-faint">
           Session tape
+          {sessionLabel && (
+            <span className="ml-2 normal-case tracking-normal text-muted">
+              · {sessionLabel}
+              {ms?.market_time && ` ${hhmm(ms.market_time)} ET`}
+            </span>
+          )}
         </div>
         <span className="flex items-baseline gap-2">
           <span className="font-mono text-[11px] text-faint">
-            {tl.length} evals · last {hhmm(lastT.ts)} ET
+            {tl.length > 0
+              ? `${tl.length} evals · last ${hhmm(lastT!.ts)} ET`
+              : 'no evals yet'}
           </span>
           <RefreshButton />
         </span>
       </div>
 
-      {pm && (
-        <div className="pt-1.5 font-mono text-[11px] text-faint"
-          title="journaled pre-market snapshot — extended-hours gap vs prior close, crypto 24h; early→final drift shows the gap firming or fading into the open">
-          premarket{pm?.slot && pm.slot !== 'final' ? ` (${pm.slot})` : ''}:{' '}
-          {[
-            pm.qqq_gap != null && `QQQ ${pm.qqq_gap >= 0 ? '+' : ''}${(pm.qqq_gap * 100).toFixed(1)}%`,
-            pm.smh_gap != null && `SMH ${pm.smh_gap >= 0 ? '+' : ''}${(pm.smh_gap * 100).toFixed(1)}%`,
-            pm.btc_chg != null && `BTC ${pm.btc_chg >= 0 ? '+' : ''}${(pm.btc_chg * 100).toFixed(1)}%/24h`,
-          ].filter(Boolean).join(' · ') || 'no legs read'}
-          {pmDrift != null && Math.abs(pmDrift) > 0.0005 &&
-            ` — gap ${pmDrift > 0 ? 'firmed' : 'faded'} ${pmDrift >= 0 ? '+' : ''}${(pmDrift * 100).toFixed(1)}pp into open`}
-        </div>
-      )}
+      <SessionSlotRows
+        label="premarket · gap vs prior close"
+        slots={tape?.premarket?.slots}
+        verb="into open"
+      />
+      <SessionSlotRows
+        label="after hours · move vs close"
+        slots={tape?.afterhours?.slots}
+        verb="through evening"
+      />
 
       {tape?.eval?.levels && Object.keys(tape.eval.levels).length > 0 && (
         <div className="pt-1.5 space-y-0.5 font-mono text-[11px]">
@@ -126,7 +193,7 @@ export function SessionTape({ tape }: { tape: IntradayTape | null }) {
         </div>
       )}
 
-      {lastT.smh_above_vwap != null && (
+      {lastT && lastT.smh_above_vwap != null && (
         <div className="pt-1.5 font-mono text-[11px] text-faint">
           sector:{' '}
           {lastT.smh_above_vwap

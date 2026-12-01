@@ -694,7 +694,10 @@ def latest() -> dict[str, Any]:
         "SELECT ts, state, readings FROM intraday_evals"
         " WHERE ts::date = CURRENT_DATE ORDER BY ts DESC")
     if not rows:
-        return {"state": "no_evals_today", "timeline": []}
+        return {"state": "no_evals_today", "timeline": [],
+                "market_session": _market_session(),
+                "premarket": _session_slots_today("pre"),
+                "afterhours": _session_slots_today("post")}
     latest_eval = rows[0]["readings"] or {}
     # sessions-like-this base rates — the journal's own history,
     # conditioned on today's dominant state AND its opening signature
@@ -716,21 +719,32 @@ def latest() -> dict[str, Any]:
     return {"state": rows[0]["state"], "ts": str(rows[0]["ts"]),
             "eval": latest_eval, "base_rate": br,
             "open_base_rate": obr,
-            "premarket": _premarket_today(),
+            "market_session": _market_session(),
+            "premarket": _session_slots_today("pre"),
+            "afterhours": _session_slots_today("post"),
             "timeline": [_timeline_row(r)
                          for r in reversed(rows)]}
 
 
-def _premarket_today() -> Optional[dict]:
-    """Today's journaled pre-market snapshot(s), if the premarket-tape
-    job has run — early vs final slots let the card show whether the
-    gap firmed or faded into the open."""
+def _market_session() -> dict:
+    """Derived market-time inputs for the page — phase, ET clock,
+    trading date. One seam (market_clock) owns the rules so the card,
+    jobs and digests all read the same clock."""
+    from app import market_clock
+    return market_clock.now()
+
+
+def _session_slots_today(session: str) -> Optional[dict]:
+    """Today's journaled extended-hours slots ('pre'/'post'), if the
+    tape jobs have run — slot-over-slot drift is the firm/fade read."""
     try:
         from app.database import db
         rows = db.execute_query(
             "SELECT slot, ts, qqq_gap, spy_gap, smh_gap,"
-            " btc_chg, eth_chg FROM premarket_snapshots"
-            " WHERE date = CURRENT_DATE ORDER BY slot")
+            " btc_chg, eth_chg FROM session_snapshots"
+            " WHERE date = CURRENT_DATE AND session = :se"
+            " ORDER BY CASE WHEN slot='final' THEN 'z99' ELSE slot END",
+            {"se": session})
         return {"slots": rows} if rows else None
     except Exception:
         return None

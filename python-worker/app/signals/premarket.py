@@ -1,18 +1,24 @@
-"""Pre-market session snapshot — the gap + overnight-crypto read that
-journaled tape leaves dark between yesterday's close and the first
-RTH eval.
+"""Extended-hours session tape — the gap/drift read that journaled
+RTH tape leaves dark outside 9:30–16:00 ET.
 
-Runs twice per session (job fires ~8:25 and ~9:25 ET): the 'early'
-and 'final' slots let the card show whether the gap firmed or faded
-into the open — a gap that decays through pre-market is weaker
-evidence than one that holds.
+Two sessions share this machinery, journaled hourly into
+session_snapshots (date, session, slot):
+
+    'pre'   04:00–09:30 ET — slots h04..h08 + 'final': extended price
+            vs the PRIOR RTH close (the overnight gap)
+    'post'  16:00–20:00 ET — slots h16..h19 + 'final': extended price
+            vs TODAY's RTH close (the post-close drift)
+
+The slot drift is the signal: a gap that fades through pre-market is
+weaker evidence than one that holds; an after-hours move that decays
+into the evening is thinner than one that extends.
 
 Equity legs come from yfinance extended-hours bars (prepost=True);
 crypto legs are 24h changes — BTC/ETH trade through the night, so
 they're the only risk-sentiment gauge live while equities sleep.
 
-Once enough (date, slot, gap → day_ret) history accrues, the gaps
-join base_rates as a conditioning leg — journaled first, measured
+Once enough (date, session, slot, gap → day_ret) history accrues, the
+gaps join base_rates as a conditioning leg — journaled first, measured
 against outcomes, never asserted.
 """
 
@@ -21,15 +27,9 @@ from datetime import datetime
 from typing import Any, Optional
 from zoneinfo import ZoneInfo
 
+from app import market_clock
+
 _ET = ZoneInfo("America/New_York")
-
-
-def _slot(now_et: datetime) -> str:
-    # hourly versioned slots — coverage starts at pre-market open
-    # (4:00 ET): h04..h08 then 'final' at 9:00+, so the gap's
-    # firm/fade drift is journaled per hour, not just twice.
-    h = now_et.hour
-    return "final" if h >= 9 else f"h{h:02d}"
 
 
 def _pm_last(sym: str) -> Optional[float]:
@@ -44,6 +44,30 @@ def _pm_last(sym: str) -> Optional[float]:
         closes = closes.iloc[:, 0]
     v = closes.dropna().iloc[-1]
     return float(v)
+
+
+def _rth_close_from_series(sym: str) -> Optional[float]:
+    """Last regular-session close in the extended-hours series — the
+    reference for after-hours when daily_bars hasn't landed today's
+    bar yet (16:00 ingestion lag)."""
+    import yfinance as yf
+    df = yf.download(sym, period="2d", interval="5m",
+                     prepost=True, progress=False, timeout=30)
+    if df is None or df.empty:
+        return None
+    closes = df["Close"]
+    if hasattr(closes, "columns"):
+        closes = closes.iloc[:, 0]
+    closes = closes.dropna()
+    if closes.empty:
+        return None
+    idx = closes.index.tz_convert(_ET)
+    rth = closes[[(d.weekday() < 5
+                   and market_clock.RTH_OPEN <= t < market_clock.RTH_CLOSE)
+                  for d, t in zip(idx.date, idx.time)]]
+    if rth.empty:
+        return None
+    return float(rth.iloc[-1])
 
 
 def _crypto_24h(sym: str) -> Optional[float]:
@@ -63,17 +87,29 @@ def _crypto_24h(sym: str) -> Optional[float]:
     return now_p / prev_p - 1 if prev_p else None
 
 
-def snapshot(persist: bool = True) -> dict[str, Any]:
-    """Journal one pre-market row for today's slot."""
+def snapshot(persist: bool = True, session: str = "pre") -> dict[str, Any]:
+    """Journal one extended-hours row for this session's slot.
+
+    'pre': gap vs prior close (daily_bars latest).
+    'post': move vs today's RTH close — daily_bars may lag the 16:00
+    print, so it falls back to the last regular bar in the extended
+    series itself."""
     from app.database import db
     now_et = datetime.now(_ET)
-    slot = _slot(now_et)
+    target, slot = market_clock.journal_target(now_et, session)
 
     prior: dict[str, Optional[float]] = {}
     for s in ("SPY", "QQQ", "SMH"):
-        r = db.execute_query(
-            "SELECT close FROM daily_bars WHERE symbol=:s"
-            " ORDER BY date DESC LIMIT 1", {"s": s})
+        if session == "post":
+            # vs the TARGET session's RTH close — daily_bars can lag
+            # the 16:00 print, so fall back to the series below
+            r = db.execute_query(
+                "SELECT close FROM daily_bars WHERE symbol=:s"
+                " AND date=:d", {"s": s, "d": target})
+        else:
+            r = db.execute_query(
+                "SELECT close FROM daily_bars WHERE symbol=:s"
+                " ORDER BY date DESC LIMIT 1", {"s": s})
         prior[s] = float(r[0]["close"]) if r else None
 
     legs: dict[str, dict] = {}
@@ -83,7 +119,13 @@ def snapshot(persist: bool = True) -> dict[str, Any]:
             pm = _pm_last(s)
         except Exception:
             pass
-        gap = (pm / prior[s] - 1) if (pm and prior[s]) else None
+        ref = prior[s]
+        if ref is None and session == "post":
+            try:
+                ref = _rth_close_from_series(s)
+            except Exception:
+                ref = None
+        gap = (pm / ref - 1) if (pm and ref) else None
         legs[s] = {"pm": pm, "gap": gap}
 
     crypto: dict[str, Optional[float]] = {}
@@ -93,20 +135,20 @@ def snapshot(persist: bool = True) -> dict[str, Any]:
         except Exception:
             crypto[s] = None
 
-    out = {"date": now_et.date().isoformat(), "slot": slot,
+    out = {"date": target.isoformat(), "session": session, "slot": slot,
            "ts": now_et.isoformat(), "legs": legs, "crypto": crypto}
     if persist:
         db.execute_update(
-            "INSERT INTO premarket_snapshots"
-            " (date, slot, ts, qqq_pm, qqq_gap, spy_pm, spy_gap,"
+            "INSERT INTO session_snapshots"
+            " (date, session, slot, ts, qqq_pm, qqq_gap, spy_pm, spy_gap,"
             "  smh_pm, smh_gap, btc_chg, eth_chg, raw)"
-            " VALUES (:d,:sl,now(),:qqp,:qqg,:spp,:spg,:smp,:smg,"
+            " VALUES (:d,:se,:sl,now(),:qqp,:qqg,:spp,:spg,:smp,:smg,"
             "         :bc,:ec,:raw)"
-            " ON CONFLICT (date, slot) DO UPDATE SET"
+            " ON CONFLICT (date, session, slot) DO UPDATE SET"
             " ts=now(), qqq_pm=:qqp, qqq_gap=:qqg, spy_pm=:spp,"
             " spy_gap=:spg, smh_pm=:smp, smh_gap=:smg,"
             " btc_chg=:bc, eth_chg=:ec, raw=:raw",
-            {"d": out["date"], "sl": slot,
+            {"d": out["date"], "se": session, "sl": slot,
              "qqp": legs["QQQ"]["pm"], "qqg": legs["QQQ"]["gap"],
              "spp": legs["SPY"]["pm"], "spg": legs["SPY"]["gap"],
              "smp": legs["SMH"]["pm"], "smg": legs["SMH"]["gap"],
@@ -115,14 +157,18 @@ def snapshot(persist: bool = True) -> dict[str, Any]:
     return out
 
 
-def latest(date: str | None = None) -> list[dict]:
-    """Journaled slots for a date (default today) — early→final gap
-    drift is the firming/fading read the card renders."""
+def latest(date: str | None = None, session: str = "pre") -> list[dict]:
+    """Journaled slots for a session on a date (default today) —
+    slot-over-slot drift is the firming/fading read the card renders."""
+    # 'final' must sort last — 'f' < 'h' breaks plain ORDER BY slot
+    _order = (" ORDER BY CASE WHEN slot='final' THEN 'z99'"
+              " ELSE slot END")
     from app.database import db
     if date:
         return db.execute_query(
-            "SELECT * FROM premarket_snapshots WHERE date=:d"
-            " ORDER BY slot", {"d": date})
+            "SELECT * FROM session_snapshots WHERE date=:d"
+            " AND session=:se" + _order,
+            {"d": date, "se": session})
     return db.execute_query(
-        "SELECT * FROM premarket_snapshots WHERE date=CURRENT_DATE"
-        " ORDER BY slot")
+        "SELECT * FROM session_snapshots WHERE date=CURRENT_DATE"
+        " AND session=:se" + _order, {"se": session})

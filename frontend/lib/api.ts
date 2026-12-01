@@ -1295,7 +1295,20 @@ export type IntradayTape = {
     next_median?: number | null
     next_red_pct?: number | null
   } | null
+  market_session?: {
+    market_time?: string
+    session?: 'premarket' | 'regular' | 'afterhours' | 'closed'
+    session_date?: string
+  }
   premarket?: {
+    slots?: Array<{
+      slot?: string; ts?: string
+      qqq_gap?: number | null; spy_gap?: number | null
+      smh_gap?: number | null
+      btc_chg?: number | null; eth_chg?: number | null
+    }>
+  } | null
+  afterhours?: {
     slots?: Array<{
       slot?: string; ts?: string
       qqq_gap?: number | null; spy_gap?: number | null

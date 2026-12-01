@@ -264,7 +264,7 @@ def premarket() -> dict[str, Any]:
     # journaled premarket gaps — SMH leg + crypto risk-sentiment
     rows = db.execute_query(
         "SELECT slot, smh_gap, qqq_gap, btc_chg, eth_chg"
-        " FROM premarket_snapshots WHERE date=:d"
+        " FROM session_snapshots WHERE date=:d AND session='pre'"
         " ORDER BY ts DESC LIMIT 1", {"d": today})
     if rows:
         r = rows[0]
