@@ -60,6 +60,7 @@ export type ValidationFinding = {
   severity?: string
   entity_type?: string
   entity_id?: string
+  fingerprint?: string
   expected?: unknown
   actual?: unknown
   detail?: Record<string, unknown>

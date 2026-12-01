@@ -6168,3 +6168,35 @@ async def access_role_put(name: str, body: dict):
         "UPDATE roles SET permissions = CAST(:p AS jsonb)"
         " WHERE name = :r", {"p": json.dumps(cur), "r": name})
     return {"ok": True, "permissions": cur}
+
+
+@router.post("/validation/findings/resolve")
+async def validation_findings_resolve(
+        body: dict,
+        current_user: dict = Depends(get_current_user)):
+    """Manual finding lifecycle — rides the admin-gated /api/admin
+    proxy. modes:
+      resolved   — human fixed it; re-opens if a later run re-reports
+      suppressed — won't-fix/acknowledged; stays hidden until reopened
+      reopened   — undo a manual resolve/suppression
+    Writes to finding_resolutions (append-only ledger) with the actor
+    stamped on resolved_by_run_id."""
+    from app.database import db
+    from app.validators import registry as reg
+    fps = body.get("fingerprints") or []
+    if not isinstance(fps, list) or not fps:
+        raise HTTPException(400, "fingerprints: non-empty list required")
+    fps = [str(f)[:80] for f in fps][:200]
+    mode = str(body.get("mode") or "resolved")
+    if mode not in ("resolved", "suppressed", "reopened"):
+        raise HTTPException(400, f"unknown mode '{mode}'")
+    n = await asyncio.to_thread(
+        reg.resolve_findings, db, fps, mode,
+        body.get("note"), str(current_user.get("id")))
+    from app.utils.auth import audit_event
+    await asyncio.to_thread(
+        audit_event, db, "finding_resolution",
+        user_id=str(current_user.get("id")),
+        detail={"mode": mode, "fingerprints": fps,
+                "note": (body.get("note") or "")[:200]})
+    return {"ok": True, "mode": mode, "count": n}

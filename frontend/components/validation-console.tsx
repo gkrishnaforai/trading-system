@@ -88,9 +88,39 @@ export function ValidationRuns({ validators }: { validators: string[] }) {
 }
 
 /** One finding — severity chip + rule + entity, expands to the
-    expected-vs-actual evidence. */
+    expected-vs-actual evidence and the lifecycle actions: 'resolve'
+    (fixed — re-opens if a later run re-reports it) vs 'suppress'
+    (won't-fix — stays hidden until reopened). Both write to the
+    finding_resolutions ledger via the admin-gated proxy. */
 export function FindingRow({ f }: { f: ValidationFinding }) {
+  const router = useRouter()
   const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [msg, setMsg] = useState<string | null>(null)
+
+  async function resolve(mode: 'resolved' | 'suppressed') {
+    if (!f.fingerprint) return
+    setBusy(mode)
+    setMsg(null)
+    try {
+      const res = await fetch(
+        '/api/admin/validation/findings/resolve', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fingerprints: [f.fingerprint], mode,
+          }),
+        })
+      if (!res.ok)
+        setMsg(await resError(res))
+      else router.refresh()
+    } catch {
+      setMsg('worker unreachable')
+    } finally {
+      setBusy(null)
+    }
+  }
+
   return (
     <div className="py-1.5">
       <button
@@ -129,6 +159,25 @@ export function FindingRow({ f }: { f: ValidationFinding }) {
             <pre className="overflow-x-auto text-faint">
               {JSON.stringify(f.detail, null, 1).slice(0, 1200)}
             </pre>
+          )}
+          {f.fingerprint && (
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                onClick={() => resolve('resolved')}
+                disabled={busy !== null}
+                className="rounded border border-aggressive/50 px-2 py-0.5 text-[10px] font-semibold text-aggressive hover:bg-aggressive/10 disabled:opacity-40 transition-colors"
+              >
+                {busy === 'resolved' ? '…' : '✓ resolve'}
+              </button>
+              <button
+                onClick={() => resolve('suppressed')}
+                disabled={busy !== null}
+                className="rounded border border-hairline px-2 py-0.5 text-[10px] font-semibold text-muted hover:border-caution hover:text-caution disabled:opacity-40 transition-colors"
+              >
+                {busy === 'suppressed' ? '…' : 'suppress (won\u2019t fix)'}
+              </button>
+              {msg && <span className="text-defensive">{msg}</span>}
+            </div>
           )}
         </div>
       )}

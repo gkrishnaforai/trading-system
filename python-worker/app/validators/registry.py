@@ -122,6 +122,39 @@ def _scope_of(params: dict) -> tuple[str, Any, Optional[str]]:
         _j(payload).encode()).hexdigest()[:12]
 
 
+# Open-fingerprint semantics — shared by the display query and the
+# auto-resolver. A fingerprint is OPEN when its latest report is newer
+# than its latest resolution (auto/manual), or its latest ledger entry
+# is 'reopened'. 'suppressed' hides until a 'reopened' row supersedes.
+# This makes resolutions point-in-time: a regression re-opens the
+# issue instead of staying hidden forever.
+_OPEN_LATEST_RES = (
+    "SELECT DISTINCT ON (fingerprint) fingerprint, kind, resolved_at"
+    " FROM finding_resolutions"
+    " ORDER BY fingerprint, resolved_at DESC")
+_OPEN_PREDICATE = (
+    "NOT EXISTS (SELECT 1 FROM (" + _OPEN_LATEST_RES + ") s"
+    " WHERE s.fingerprint = d.fingerprint"
+    "   AND (s.kind = 'suppressed'"
+    "        OR (s.kind IN ('auto','manual')"
+    "            AND s.resolved_at >= d.created_at)))")
+
+
+def _open_fingerprint_rows(db, validator: str,
+                           entities: Optional[set] = None) -> list:
+    sql = ("SELECT d.fingerprint, d.entity_id FROM ("
+           "SELECT DISTINCT ON (f.fingerprint) f.fingerprint,"
+           " f.entity_id, f.created_at"
+           " FROM validation_findings f WHERE f.validator=:v"
+           " ORDER BY f.fingerprint, f.created_at DESC) d"
+           " WHERE " + _OPEN_PREDICATE)
+    params: dict[str, Any] = {"v": validator}
+    if entities is not None:
+        sql += " AND d.entity_id = ANY(:ents)"
+        params["ents"] = list(entities)
+    return db.execute_query(sql, params)
+
+
 def _resolve_stale(db, validator: str, run_id: str,
                    entities: set, fresh_fps: set,
                    closed_domain: bool = False) -> int:
@@ -134,19 +167,9 @@ def _resolve_stale(db, validator: str, run_id: str,
     this is what cleans up retired entities (deleted tests, fixture
     issuers removed, filings dropped) that can never be re-evaluated."""
     if closed_domain:
-        open_rows = db.execute_query(
-            "SELECT DISTINCT fingerprint FROM validation_findings f"
-            " WHERE validator=:v"
-            "   AND NOT EXISTS (SELECT 1 FROM finding_resolutions r"
-            "                  WHERE r.fingerprint = f.fingerprint)",
-            {"v": validator})
+        open_rows = _open_fingerprint_rows(db, validator)
     elif entities:
-        open_rows = db.execute_query(
-            "SELECT DISTINCT fingerprint FROM validation_findings f"
-            " WHERE validator=:v AND entity_id = ANY(:ents)"
-            "   AND NOT EXISTS (SELECT 1 FROM finding_resolutions r"
-            "                  WHERE r.fingerprint = f.fingerprint)",
-            {"v": validator, "ents": list(entities)})
+        open_rows = _open_fingerprint_rows(db, validator, entities)
     else:
         return 0
     stale = [r["fingerprint"] for r in open_rows
@@ -154,10 +177,34 @@ def _resolve_stale(db, validator: str, run_id: str,
     for fp in stale:
         db.execute_update(
             "INSERT INTO finding_resolutions (fingerprint,"
-            " resolved_by_run_id) VALUES (:fp,:rid)"
+            " resolved_by_run_id, kind) VALUES (:fp,:rid,'auto')"
             " ON CONFLICT DO NOTHING",
             {"fp": fp, "rid": run_id})
     return len(stale)
+
+
+def resolve_findings(db, fingerprints: list[str], mode: str,
+                     note: Optional[str] = None,
+                     actor: str = "admin") -> int:
+    """Manual resolution ledger entries — 'resolved' (manual: reopen
+    on regression), 'suppressed' (won't-fix: hidden until 'reopened'),
+    'reopened' (undo). Each call writes a fresh row so the ledger
+    stays append-only."""
+    kind = {"resolved": "manual", "suppressed": "suppressed",
+            "reopened": "reopened"}.get(mode)
+    if kind is None:
+        raise ValueError(f"unknown resolve mode '{mode}'")
+    rid = f"manual:{actor}:{uuid.uuid4().hex[:6]}"
+    n = 0
+    for fp in fingerprints:
+        db.execute_update(
+            "INSERT INTO finding_resolutions (fingerprint,"
+            " resolved_by_run_id, kind, note)"
+            " VALUES (:fp,:rid,:k,:note)",
+            {"fp": fp, "rid": rid, "k": kind,
+             "note": (note or "")[:500] or None})
+        n += 1
+    return n
 
 
 def run(validator: str, params: Optional[dict] = None) -> dict:
@@ -283,20 +330,19 @@ def run_all(params: Optional[dict] = None) -> dict:
 
 def open_findings(db, validator: Optional[str] = None,
                   limit: int = 500) -> list[dict]:
-    """Derived open-issues view — findings with no resolution. Kept
-    as a query, not a table, so nothing can drift out of sync.
-    DISTINCT ON fingerprint: one row per issue (the newest) — the
-    same violation re-reported across runs is one open issue, not N."""
+    """Derived open-issues view — Kept as a query, not a table, so
+    nothing can drift out of sync. One row per issue (the newest
+    report); a finding counts as open only when its latest report
+    postdates its latest resolution — regressions re-open, and
+    'suppressed' entries stay hidden until 'reopened'."""
     params: dict[str, Any] = {"n": limit}
-    # DISTINCT ON needs fingerprint-first ORDER BY, so wrap to re-sort
-    # by recency — one row per issue (the newest), not one per run.
     sql = ("SELECT * FROM (SELECT DISTINCT ON (f.fingerprint) f.*"
-           " FROM validation_findings f"
-           " WHERE NOT EXISTS (SELECT 1 FROM finding_resolutions r"
-           "                  WHERE r.fingerprint = f.fingerprint)")
+           " FROM validation_findings f")
     if validator:
-        sql += " AND f.validator = :v"
+        sql += " WHERE f.validator = :v"
+        params["v"] = validator
     sql += (" ORDER BY f.fingerprint, f.created_at DESC) d"
+            " WHERE " + _OPEN_PREDICATE +
             " ORDER BY d.created_at DESC LIMIT :n")
     return db.execute_query(sql, params)
 
