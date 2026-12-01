@@ -26,6 +26,7 @@ const PUBLIC_API = ['/api/auth/', '/api/health']
 const BASIC_ALLOWED = [
   '/portfolio-equity',
   '/equity',
+  '/calendar',
   '/api/portfolio/',
   '/api/me',
   '/api/auth/',
@@ -33,13 +34,14 @@ const BASIC_ALLOWED = [
   '/terms',
 ]
 
-/** advanced/super-user = basic + factual read surfaces. The calendar
-    page additionally strips its verdict/guide/judge chips for
-    non-admin (the events themselves are public information). */
+/** advanced/super-user get the same factual read surface as basic —
+    the calendar page strips verdict/guide/judge chips for non-admin
+    (the events themselves are public information) and filters
+    earnings to the viewer's own holdings. */
 const ROLE_ALLOWED: Record<string, string[]> = {
   basic: BASIC_ALLOWED,
-  advanced: [...BASIC_ALLOWED, '/calendar'],
-  'super-user': [...BASIC_ALLOWED, '/calendar'],
+  advanced: BASIC_ALLOWED,
+  'super-user': BASIC_ALLOWED,
   // admin: unrestricted — every Group-2 surface
 }
 

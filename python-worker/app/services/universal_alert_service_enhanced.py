@@ -417,7 +417,7 @@ class AlertDefinitionRepository(BaseService):
             query = """
                 SELECT * FROM universal_alerts
                 WHERE is_active = true
-                  AND alert_type = :event_type
+                  AND (alert_type = :event_type OR alert_type = '*')
                   AND user_id IS NOT NULL
             """
             
@@ -445,7 +445,17 @@ class AlertDefinitionRepository(BaseService):
     def _matches_entity_filters(self, alert: Dict[str, Any], event: UniversalEvent) -> bool:
         """Check if event matches alert's entity filters"""
         entity_filters = alert.get('entity_filters', {})
-        
+
+        # dynamic universe — the system-managed portfolio alert:
+        # resolved to the user's CURRENT holdings+watchlist at match
+        # time, so a position change takes effect with no resync
+        if entity_filters.get('source') == 'user_universe':
+            from app.services.user_universe import symbols_for
+            from app.database import db
+            uid = alert.get('user_id')
+            return bool(uid) and str(event.entity_id).upper() in \
+                symbols_for(db, uid)
+
         # Check entity type
         if 'entity_types' in entity_filters:
             if event.entity_type.value not in entity_filters['entity_types']:

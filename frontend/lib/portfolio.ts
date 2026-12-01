@@ -108,3 +108,17 @@ export async function listHoldingsRes(
     return { items: [], error: 'unreadable response' }
   }
 }
+
+/** The caller's tracked symbols — holdings ∪ watchlist, resolved
+    server-side from auth. Single seam for every personalized
+    surface (calendar filter, alert scope). */
+export async function myUniverse(): Promise<string[]> {
+  const res = await authedFetch('/universe')
+  if (!res?.ok) return []
+  try {
+    const j = await res.json()
+    return (j?.symbols ?? []).map((s: unknown) => String(s).toUpperCase())
+  } catch {
+    return []
+  }
+}

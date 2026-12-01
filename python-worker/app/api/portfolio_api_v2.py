@@ -5,7 +5,7 @@ Industry-standard portfolio management with proper stocks table integration
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from app.api.params import SymPath, SymBody
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 from typing import List, Optional, Dict, Any
 from datetime import datetime, date, time, timedelta
 import json
@@ -1111,3 +1111,138 @@ async def get_stock_info(
         )
     
     return stock[0]
+
+
+# -- user universe: what this user tracks (holdings ∪ watchlist) ------
+# The single seam every personalized surface reads — the calendar's
+# earnings filter, the auto-alert subscription, the digest email.
+# Symbols resolve server-side from the caller's auth; never trust
+# client-supplied symbol sets for scoping.
+
+@router.get("/universe")
+async def user_universe(
+    current_user: dict = Depends(get_current_user),
+    db=Depends(get_db)
+):
+    """The caller's tracked symbols — portfolio holdings ∪ watchlist.
+    Admin keeps the book universe: their desk spans everything."""
+    if current_user.get("role") == "admin":
+        rows = db.execute_query(
+            "SELECT symbol FROM book_symbols ORDER BY symbol")
+        return {"symbols": [r["symbol"] for r in rows],
+                "scope": "book"}
+    from app.services.user_universe import symbols_for
+    syms = sorted(symbols_for(db, current_user["id"]))
+    return {"symbols": syms, "scope": "mine"}
+
+
+class WatchAdd(BaseModel):
+    symbol: str = Field(min_length=1, max_length=15)
+
+
+@router.post("/watchlist")
+async def watch_add(
+    req: WatchAdd,
+    current_user: dict = Depends(get_current_user),
+    db=Depends(get_db)
+):
+    """Watch a symbol — the manual alert-add path. A watched name
+    joins the universe: its calendar events surface and the
+    auto-subscription's alerts fire for it."""
+    import re
+    sym = req.symbol.upper().strip()
+    if not re.match(r"^[A-Z0-9.\-^=]{1,15}$", sym):
+        raise HTTPException(400, "invalid symbol")
+    uid = current_user["id"]
+
+    db.execute_update(
+        "INSERT INTO stocks (symbol) VALUES (:s)"
+        " ON CONFLICT (symbol) DO NOTHING", {"s": sym})
+    wl = db.execute_query(
+        "SELECT id FROM watchlists WHERE user_id=:u"
+        " AND NOT is_archived ORDER BY is_default DESC,"
+        " created_at ASC LIMIT 1", {"u": uid})
+    if not wl:
+        wl = db.execute_query(
+            "INSERT INTO watchlists (user_id, name, is_default)"
+            " VALUES (:u, 'My watchlist', true) RETURNING id",
+            {"u": uid})
+    sid = db.execute_query(
+        "SELECT id FROM stocks WHERE symbol=:s", {"s": sym})
+    db.execute_update(
+        "INSERT INTO watchlist_stocks (watchlist_id, stock_id)"
+        " SELECT :w, :s WHERE NOT EXISTS ("
+        "   SELECT 1 FROM watchlist_stocks"
+        "   WHERE watchlist_id=:w AND stock_id=:s)",
+        {"w": wl[0]["id"], "s": sid[0]["id"]})
+    return {"watching": sym}
+
+
+@router.delete("/watchlist/{symbol}")
+async def watch_remove(
+    symbol: SymPath,
+    current_user: dict = Depends(get_current_user),
+    db=Depends(get_db)
+):
+    """Unwatch — leaves the universe (and its alerts)."""
+    uid = current_user["id"]
+    n = db.execute_update(
+        "DELETE FROM watchlist_stocks ws USING watchlists w, stocks s"
+        " WHERE ws.watchlist_id = w.id AND ws.stock_id = s.id"
+        "   AND w.user_id = :u AND s.symbol = :s",
+        {"u": uid, "s": symbol.upper()})
+    return {"unwatched": symbol.upper(), "removed": bool(n)}
+
+
+class PrefsPatch(BaseModel):
+    digest: Optional[bool] = None
+    alerts: Optional[bool] = None
+
+
+@router.get("/notification-prefs")
+async def get_notification_prefs(
+    current_user: dict = Depends(get_current_user),
+    db=Depends(get_db)
+):
+    """The caller's notification switches — role ceiling applied on
+    the worker side so the UI can render honest state."""
+    from app.services.user_universe import (
+        DEFAULT_PREFS, ROLE_NOTIFICATIONS, notification_enabled)
+    row = db.execute_query(
+        "SELECT notification_prefs FROM users WHERE id=:u",
+        {"u": current_user["id"]})
+    prefs = (row[0].get("notification_prefs") if row else None) \
+        or DEFAULT_PREFS
+    role = current_user.get("role", "basic")
+    return {
+        "prefs": prefs,
+        "role_ceiling": ROLE_NOTIFICATIONS.get(role, {}),
+        "effective": {k: notification_enabled(prefs, role, k)
+                      for k in DEFAULT_PREFS},
+    }
+
+
+@router.patch("/notification-prefs")
+async def patch_notification_prefs(
+    req: PrefsPatch,
+    current_user: dict = Depends(get_current_user),
+    db=Depends(get_db)
+):
+    """Toggle the caller's notification classes."""
+    import json
+    from app.services.user_universe import DEFAULT_PREFS
+    row = db.execute_query(
+        "SELECT notification_prefs FROM users WHERE id=:u",
+        {"u": current_user["id"]})
+    prefs = dict(DEFAULT_PREFS)
+    prefs.update((row[0].get("notification_prefs") or {})
+                 if row else {})
+    for k in ("digest", "alerts"):
+        v = getattr(req, k)
+        if v is not None:
+            prefs[k] = v
+    db.execute_update(
+        "UPDATE users SET notification_prefs = CAST(:p AS jsonb)"
+        " WHERE id=:u",
+        {"p": json.dumps(prefs), "u": current_user["id"]})
+    return {"prefs": prefs}

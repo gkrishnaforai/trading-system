@@ -1020,6 +1020,26 @@ async def _j_earnings_watch() -> dict:
     return await asyncio.to_thread(earnings_watch.poll)
 
 
+async def _j_calendar_digest(params: Optional[dict] = None) -> dict:
+    """Daily per-user calendar digest — macro prints + earnings for
+    each user's universe (holdings ∪ watchlist). The default delivery
+    for calendar events; real-time mail stays high-materiality-only."""
+    from app.database import db
+    from app.services import calendar_digest
+    return await asyncio.to_thread(calendar_digest.run, db, params)
+
+
+async def _j_notification_drain(params: Optional[dict] = None) -> dict:
+    """Drain universal_notification_queue — the send leg of the
+    per-user alert pipeline (events → alerts → queue → channels).
+    Without this job queued mail is written but never delivered."""
+    from app.services.notification_service import NotificationService
+    svc = NotificationService()
+    cfg = {"batch_size": (params or {}).get("batch_size", 50),
+           "retry_delay_minutes": 15}
+    return await svc.process_notifications(cfg, {})
+
+
 async def _j_research() -> dict:
     """AI-tailwind research engine — deterministic evidence → versioned
     scores → skeptical review → recommendation, journaled PIT to
@@ -1576,6 +1596,10 @@ JOBS: dict[str, tuple[str, Callable]] = {
     "tier-sync": ("Coverage tiers + discovery", _j_tier_sync),
     "read-through": ("Extended-hours repricing", _j_read_through),
     "earnings-watch": ("Earnings-day watcher", _j_earnings_watch),
+    "calendar-digest": ("Per-user daily calendar digest",
+                        _j_calendar_digest),
+    "notification-drain": ("Notification queue sender",
+                           _j_notification_drain),
     "research":     ("AI-tailwind research engine", _j_research),
     "selloff":     ("Selloff opportunity engine", _j_selloff),
     "short-data":  ("Short interest/volume pull", _j_short_data),

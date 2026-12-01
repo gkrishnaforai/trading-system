@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { api, type MacroEvent, type EarningsRow } from '@/lib/api'
 import { Section } from '@/components/regime'
 import { getUser } from '@/lib/auth'
+import { myUniverse } from '@/lib/portfolio'
 
 function isoDay(d: Date) {
   return d.toISOString().slice(0, 10)
@@ -290,6 +291,13 @@ export default async function CalendarPage({
   // minus the engine's commentary.
   const analysis = role === 'admin'
 
+  // Non-admin earnings are scoped to the viewer's own universe —
+  // holdings ∪ watchlist, resolved server-side from auth. Nobody
+  // needs a calendar full of names they don't track. Macro events
+  // (FOMC, CPI, jobs) stay global: they move every book.
+  const mine = new Set<string>(
+    analysis ? [] : await myUniverse().catch(() => [] as string[]))
+
   const [events, earnings, watch, guidance] = await Promise.all([
     api.macroEvents(),
     api.earningsCalendar(start, end),
@@ -299,7 +307,8 @@ export default async function CalendarPage({
   for (const g of guidance?.items ?? []) guideMap.set(g.symbol, g)
 
   const evList = Array.isArray(events) ? events : (events?.events ?? [])
-  const erList = earnings?.data ?? []
+  const erList = (earnings?.data ?? []).filter((r) =>
+    analysis || mine.has(String(r.symbol ?? '').toUpperCase()))
   const verdicts = new Map<
     string,
     { verdict?: string | null; drivers?: any[]; detail?: any }>()
@@ -370,6 +379,13 @@ export default async function CalendarPage({
         <h1 className="pt-3 font-semibold text-display text-ink">
           Earnings &amp; <span className="text-accent">Macro</span>
         </h1>
+        {!analysis && (
+          <p className="pt-3 max-w-xl text-[13px] leading-relaxed text-muted">
+            {mine.size > 0
+              ? `Earnings for the ${mine.size} name${mine.size === 1 ? '' : 's'} you hold or watch — plus every Fed and macro print.`
+              : 'Macro events for everyone — earnings dates appear here for names in your portfolio or watchlist.'}
+          </p>
+        )}
       </header>
 
       {/* this week — strip */}

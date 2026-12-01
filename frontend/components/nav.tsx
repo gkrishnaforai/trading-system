@@ -23,12 +23,14 @@ const LINKS = [
   { href: '/apis', label: 'APIs' },
 ]
 
-/** SEC-EDGAR-only surfaces — fundamentals from public filings. Every
-    signed-in role sees these; the licensed-data surfaces above stay
-    admin-only in nav (middleware enforces the same split). */
+/** SEC-EDGAR-only surfaces — fundamentals from public filings plus
+    the calendar (factual events, holdings-filtered for non-admin).
+    Every signed-in role sees these; the licensed-data surfaces above
+    stay admin-only in nav (middleware enforces the same split). */
 const PUBLIC_LINKS = [
   { href: '/portfolio-equity', label: 'Equity' },
   { href: '/equity', label: 'Fundamentals' },
+  { href: '/calendar', label: 'Calendar' },
 ]
 
 export function Nav() {
@@ -78,11 +80,9 @@ export function Nav() {
   // admin-only; every signed-in role gets the public EDGAR surfaces
   const links = isAdmin
     ? [...LINKS, ...PUBLIC_LINKS]
-    : role === 'advanced' || role === 'super-user'
-      ? [...PUBLIC_LINKS, { href: '/calendar', label: 'Calendar' }]
-      : role === 'basic'
-        ? PUBLIC_LINKS
-        : []
+    : role
+      ? PUBLIC_LINKS
+      : []
 
   return (
     <nav className="sticky top-0 z-20 border-b border-hairline bg-canvas/85 backdrop-blur">

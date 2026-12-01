@@ -73,36 +73,21 @@ class EmailChannel(NotificationChannel):
         return re.match(pattern, recipient) is not None
     
     async def send(self, message: NotificationMessage) -> Dict[str, Any]:
-        """Send email notification"""
+        """Send email via the single SMTP seam — app.utils.mailer owns
+        the transport (env resolution, timeouts, the unconfigured
+        no-op); this channel only adapts queue rows to its contract."""
         try:
-            # Create email message
-            msg = MIMEMultipart('alternative')
-            msg['Subject'] = message.subject or "Stock Alert"
-            msg['From'] = self.smtp_user
-            msg['To'] = message.recipient
-            
-            # Add HTML body
-            html_body = self._render_html_template(message)
-            html_part = MIMEText(html_body, 'html')
-            msg.attach(html_part)
-            
-            # Add plain text body
-            text_body = self._render_text_template(message)
-            text_part = MIMEText(text_body, 'plain')
-            msg.attach(text_part)
-            
-            # Send email
-            with smtplib.SMTP(self.smtp_host, self.smtp_port) as server:
-                server.starttls()
-                server.login(self.smtp_user, self.smtp_password)
-                server.send_message(msg)
-            
-            return {
-                'success': True,
-                'message': 'Email sent successfully',
-                'timestamp': datetime.now().isoformat()
-            }
-            
+            from app.utils.mailer import send as mail_send
+            body = self._render_text_template(message)
+            ok = mail_send(message.recipient,
+                           message.subject or "Stock Alert", body)
+            if ok:
+                return {'success': True,
+                        'message': 'Email sent',
+                        'timestamp': datetime.now().isoformat()}
+            return {'success': False,
+                    'error': 'smtp unconfigured or send failed',
+                    'timestamp': datetime.now().isoformat()}
         except Exception as e:
             logger.error(f"❌ Error sending email: {e}")
             return {
