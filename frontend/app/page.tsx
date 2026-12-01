@@ -1748,7 +1748,8 @@ async function RegimeBoard() {
                 Structural macro
               </div>
               {structMacro.age_days != null && (
-                <span className={`font-mono text-[11px] ${typeof structMacro.age_days === 'number' && structMacro.age_days > 7 ? 'text-caution' : 'text-faint'}`}>
+                <span className={`font-mono text-[11px] ${typeof structMacro.age_days === 'number' && structMacro.age_days > 7 ? 'text-caution' : 'text-faint'}`}
+                  title="age of the slow official-data snapshot (FRED: CPI, payrolls, etc.) — official data arrives monthly, so a few days old is normal; weeks old means the feed has stalled">
                   {String(structMacro.age_days)}d old
                 </span>
               )}
@@ -1759,14 +1760,26 @@ async function RegimeBoard() {
                   <div className="text-[10px] uppercase tracking-wider text-faint">
                     composite
                   </div>
-                  <div className="font-mono text-lg text-ink">
+                  <div className="font-mono text-lg text-ink" title="blend of the official-data module scores (growth, jobs, inflation, credit, housing) — the slow, weeks-scale read of the economy. Higher = healthier backdrop for risk assets">
                     {structMacro.overall.toFixed(0)}
+                  </div>
+                </div>
+              )}
+              {rates?.realtime_yoy != null && (
+                <div title="daily inflation gauge (Nowflation) — what CPI would read if measured today, vs the monthly official print inside the composite. This is the fresher instrument; it feeds the composite only as a labeled fallback when official data is missing, never silently">
+                  <div className="text-[10px] uppercase tracking-wider text-faint">
+                    inflation nowcast
+                  </div>
+                  <div className="font-mono text-lg text-ink">
+                    {rates.realtime_yoy}%
+                    <span className="text-[10px] text-faint"> daily</span>
                   </div>
                 </div>
               )}
               {Boolean(structMacro.regime_probs &&
                 typeof structMacro.regime_probs === 'object') && (
-                  <div className="flex flex-wrap gap-x-4 gap-y-1">
+                  <div className="flex flex-wrap gap-x-4 gap-y-1"
+                    title="model's odds for which macro regime we're in (expansion, slowdown, stagflation, etc.) — top 3 shown">
                     {Object.entries(structMacro.regime_probs as Record<string, unknown>)
                       .filter(([, v]) => typeof v === 'number')
                       .sort((a, b) => (b[1] as number) - (a[1] as number))
