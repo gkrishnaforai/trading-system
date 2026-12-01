@@ -1127,3 +1127,85 @@ def test_stress_credit_keeps_levered_reduce_path_open():
                       credit_state="stress",
                       net_debt_ebitda=1.0, fcf_margin=0.15))
     assert r["action"] == "reduce"
+
+
+# ---------- early_entry lane -------------------------------------------
+
+def _reversal_row(**kw):
+    """Confirmed-reversal baseline — downtrend, turning_up with
+    structure + weekly confluence, accelerating fund, clean credit,
+    uncorroborated premium."""
+    base = {
+        "mom_state": "downtrend", "tape_dir": "improving",
+        "fund_state": "accelerating", "revision_grade": "A",
+        "priced_status": None, "fv_upside": -30.0,
+        "prev_dip": "still_falling",
+        "momentum_detail": {"dip_phase": "turning_up",
+                            "ema20_reclaim": True, "low_streak": 2,
+                            "turn_conf": "weekly", "pct_b": 0.4,
+                            "rsi": 45.0, "rvol": 1.8},
+        "sector": "technology",
+    }
+    base.update(kw)
+    return base
+
+
+def test_early_entry_ready_on_confirmed_reversal():
+    r = eval_use_case(_reversal_row(), "early_entry")
+    assert r["state"] == "ready" and r["score"] == r["of"]
+
+
+def test_early_entry_developing_qualifies():
+    r = eval_use_case(_reversal_row(
+        momentum_detail={"dip_phase": "turning_up",
+                         "ema20_reclaim": True, "low_streak": 1,
+                         "pct_b": 0.4, "rsi": 45.0}),
+        "early_entry")
+    assert r["state"] == "ready"
+
+
+def test_early_entry_needs_the_turn_not_just_the_wash():
+    # early (stabilizing-only) stage doesn't qualify — the spec's
+    # 'selling pressure weakening' is watchlist, not entry
+    r = eval_use_case(_reversal_row(
+        momentum_detail={"dip_phase": "stabilizing",
+                         "pct_b": 0.4, "rsi": 45.0}),
+        "early_entry")
+    assert r["rules"][0]["ok"] is False
+
+
+def test_early_entry_needs_fund_support():
+    r = eval_use_case(_reversal_row(fund_state="decelerating"),
+                      "early_entry")
+    assert r["rules"][1]["ok"] is False
+
+
+def test_early_entry_blocks_corroborated_premium():
+    # two engines agreeing it's expensive = the MTSI trap the
+    # broken_premium split was designed around
+    r = eval_use_case(_reversal_row(priced_status="full"),
+                      "early_entry")
+    assert r["rules"][4]["ok"] is False
+
+
+def test_early_entry_extension_gate():
+    r = eval_use_case(_reversal_row(
+        momentum_detail={"dip_phase": "turning_up",
+                         "ema20_reclaim": True, "low_streak": 2,
+                         "turn_conf": "weekly", "pct_b": 0.9,
+                         "rsi": 72.0}),
+        "early_entry")
+    assert r["rules"][2]["ok"] is False
+
+
+def test_swing_vs50_accepts_confirmed_reversal():
+    # the 50dma is a reference not a gate — a recovery-state name
+    # still under its declining 50dma passes the trend filter when
+    # the reversal is confirmed
+    r = eval_use_case(_row(
+        mom_state="recovery", vs_sma50=-0.04,
+        prev_dip="turning_up",
+        momentum_detail={"pct_b": 0.5, "rsi": 52.0,
+                         "hist_dir": 0.1, "dip_phase": "turning_up",
+                         "swing": {"phase": "base"}}), "swing")
+    assert r["rules"][1]["ok"] is True

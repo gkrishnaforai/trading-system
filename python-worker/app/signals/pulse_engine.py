@@ -154,6 +154,8 @@ def _normalize(row: dict) -> dict:
     unclassified = missing, not a value."""
     def _state(v):
         return v if v not in (None, "", "unknown", "—") else None
+    # lazy — momentum_regime is leaf-side of this module's import graph
+    from app.signals.momentum_regime import reversal_stage as _rev_stage
     det = row.get("momentum_detail") or {}
     if isinstance(det, str):
         import json
@@ -187,6 +189,13 @@ def _normalize(row: dict) -> dict:
         # flywheel, conviction and growth-quality scalars the use-case
         # checklists reference
         "dip_phase": det.get("dip_phase") or row.get("dip_phase"),
+        # reversal stage — computed here (det is in scope) so the
+        # use-case checklists can gate on it like any other input:
+        # early_entry needs 'developing/confirmed', the swing lane's
+        # trend filter accepts 'confirmed' as a 50dma substitute
+        "rev_stage": (lambda r: (r or {}).get("stage"))(
+            _rev_stage(_state(row.get("mom_state")), det,
+                       row.get("prev_dip"))),
         "hist_dir": _num(det.get("hist_dir")
                          if row.get("hist_dir") is None
                          else row.get("hist_dir")),
@@ -195,6 +204,7 @@ def _normalize(row: dict) -> dict:
             or _sw.get("confirm_level")),
         "swing_phase": _sw.get("phase"),
         "vol_dip": _num(det.get("vol_dip")),
+        "rvol": _num(det.get("rvol")),
         "vol_dip_trend": det.get("vol_dip_trend"),
         "confirm_level": _num(_sw.get("confirm_level")),
         "rev_growth": _num(row.get("rev_growth")),
@@ -613,6 +623,9 @@ def _fmt(why: str, c: dict, extra: dict) -> str:
             "confirm": (f"${c['confirm_level']:.0f}"
                         if c.get("confirm_level") is not None else "—"),
             "vol_dip": _numf("vol_dip", 2),
+            "rvol": _numf("rvol", 2),
+            "rev_stage": c.get("rev_stage") or "—",
+            "credit_leg": c.get("credit_leg") or "—",
             "vol_dip_trend": c.get("vol_dip_trend") or "—",
             "rev_growth": _pctf("rev_growth"),
             "eps_growth": _pctf("eps_growth"),

@@ -1263,6 +1263,7 @@ export type ReadinessBoard = {
     symbol: string; name?: string | null; fund?: string | null
     swing_state?: string | null; rank?: number | null
     fv_upside?: number | null; dip_phase?: string | null
+    rvol?: number | null
     catalyst?: string | null
   }[]
   reversals?: {

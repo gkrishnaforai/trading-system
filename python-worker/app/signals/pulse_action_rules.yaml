@@ -601,8 +601,11 @@ use_cases:
                 - {dip_phase_in: [stabilizing, turning_up, confirmed]}
                 - {tape_not_in: tape_broken}
         line: "constructive tape — `{tape}`, dip phase `{dip_phase}` (want pullback/stabilizing)"
-      - when: {vs50_gt: 0}
-        line: "above the 50dma ({vs50}) — the trend filter"
+      - when:
+          any:
+            - {vs50_gt: 0}
+            - {rev_stage: confirmed}
+        line: "trend filter — vs50 {vs50} or reversal `{rev_stage}` (above the 50dma OR a confirmed turn)"
       - when:
           all:
             - {any: [{pct_b_is: null}, {pct_b_lt: 0.7}]}
@@ -616,6 +619,28 @@ use_cases:
         line: "structure not broken — phase `{swing_phase}` (higher low / confirmed / forming ok)"
       - when: {any: [{vol_dip_is: null}, {vol_dip_lt: 1.25}]}
         line: "sellers not accelerating — down-day vol {vol_dip}x avg, trend `{vol_dip_trend}` (want <1.25)"
+
+  early_entry:                      # ⏰ reversal transition — enter
+                                    # before the trend confirms; the
+                                    # 50dma is a reference, not a gate
+    checks:
+      - when: {rev_stage_in: [developing, confirmed]}
+        line: "reversal `{rev_stage}` — the decline is turning (want developing/confirmed)"
+      - when: {fund_in: fund_good}
+        line: "fundamentals `{fund}` — an early entry needs a business behind the turn (want accelerating/growing)"
+      - when:
+          all:
+            - {tape_not_in: [climax]}
+            - {any: [{pct_b_is: null}, {pct_b_lt: 0.75}]}
+            - {any: [{rsi_is: null}, {rsi_lt: 68}]}
+        line: "not extended — %B {pct_b}, RSI {rsi} (early entry isn't a chase)"
+      - when: {credit_leg_is: null}
+        line: "credit clean — `{credit_leg}` (stressed balance sheet or a credit shock turns a reversal into a trap)"
+      - when:
+          any:
+            - {priced_is: null}
+            - {priced_not_in: [substantial, full, beyond_lt_avg]}
+        line: "premium not corroborated — priced `{priced}` (don't early-enter what two engines call expensive)"
 
   invest:                           # 🏦 long-hold entry
     checks:
@@ -759,6 +784,19 @@ rank_weights:
                                    # green: the 'leader of the group'
                                    # tell; rank input, not an entry gate
       - {k: earn_risk,    w: -15}  # flat penalty — earnings ≤7d
+    caps:
+      - {when: {fund_in: fund_bad_hard}, cap: 40}
+
+  early_entry:
+    weights:
+      - {k: rs_pct,        w: 25}  # RS improving — the reversal's tell
+      - {k: dip_phase,     w: 20}  # confirmed > turning_up > stabilizing
+      - {k: revision_grade, w: 15} # estimate momentum behind the turn
+      - {k: tape_dir,      w: 15}  # state transition improving
+      - {k: sector_score,  w: 10}  # group flow helps the turn stick
+      - {k: resilience,    w: 10}  # leader-of-group day pattern
+      - {k: earn_risk,     w: -15} # earnings ≤7d — the print can kill
+                                   # a young reversal before it proves
     caps:
       - {when: {fund_in: fund_bad_hard}, cap: 40}
 

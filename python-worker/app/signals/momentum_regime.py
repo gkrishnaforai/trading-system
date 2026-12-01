@@ -202,6 +202,11 @@ def dip_health(tech: dict, hist_prev: Optional[float],
     h["vol_dip"] = (round((sum(dn) / len(dn))
                           / (sum(al) / len(al)), 2)
                     if dn and al and sum(al) else None)
+    # relative volume — last bar vs the same 20d baseline. vol_dip
+    # answers 'are sellers exhausting'; rvol answers 'did buyers show
+    # up' — the breakout/turn confirmation leg (≥1.5 = real demand)
+    h["rvol"] = (round(bars[-1].volume / (sum(al) / len(al)), 2)
+                 if al and sum(al) and bars[-1].volume else None)
     # prior-window vol_dip — 'is selling volume declining or still
     # accelerating?' needs a second point, not one ratio. Same
     # down-day-vs-baseline read on the window just before.

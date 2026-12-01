@@ -229,6 +229,18 @@ export default async function ReadinessPage() {
                     <td className="py-1 pr-3 font-mono text-muted">
                       {r.dip_phase ? `dip ${r.dip_phase}` : '—'}
                     </td>
+                    <td className={`py-1 pr-3 font-mono ${
+                      r.rvol != null
+                        ? Number(r.rvol) >= 1.5
+                          ? 'text-aggressive'
+                          : Number(r.rvol) < 1
+                            ? 'text-caution'
+                            : 'text-muted'
+                        : 'text-faint'}`}>
+                      {r.rvol != null
+                        ? `vol ${Number(r.rvol).toFixed(1)}x`
+                        : '—'}
+                    </td>
                     <td className="py-1 pr-3 font-mono">
                       {r.fv_upside != null && (
                         <span className={Number(r.fv_upside) > 0
@@ -333,7 +345,8 @@ export default async function ReadinessPage() {
               (n, b) => n + b.length, 0)
             if (!total) return null
             return (
-              <details key={uc} className="pb-3" open={uc === 'swing'}>
+              <details key={uc} className="pb-3"
+                open={uc === 'swing' || uc === 'early_entry'}>
                 <summary className="cursor-pointer text-[11px] font-semibold uppercase tracking-wider text-muted">
                   {uc.replace(/_/g, ' ')} —{' '}
                   <span className="text-aggressive">{buckets.ready?.length ?? 0} ready</span> ·{' '}

@@ -475,12 +475,14 @@ def _readiness(mom: Optional[str], det: dict, fund: Optional[str],
                gq: Optional[dict] = None,
                priced: Optional[str] = None,
                earn_days: Optional[int] = None,
-               cyclical_lean: Optional[str] = None) -> dict[str, Any]:
-    """Use-case readiness — swing / invest / LEAP call / LEAP put —
-    each a deterministic checklist of stored-data facts mirroring the
-    engines' own gates. Every line names the rule and the value."""
+               cyclical_lean: Optional[str] = None,
+               prev_dip: Optional[str] = None) -> dict[str, Any]:
+    """Use-case readiness — swing / invest / LEAP call / LEAP put /
+    early entry — each a deterministic checklist of stored-data facts
+    mirroring the engines' own gates. Every line names the rule and
+    the value."""
     det = det or {}
-    # swing / invest / leap_call checklists now live in
+    # swing / invest / leap_call / early_entry checklists now live in
     # pulse_action_rules.yaml `use_cases` — same interpreter, same
     # missing-data semantics and fv_valid contract as Portfolio Pulse.
     # leap_put stays put_entry-driven (factor scoring, not a list).
@@ -488,6 +490,7 @@ def _readiness(mom: Optional[str], det: dict, fund: Optional[str],
     _uc_row = {"mom_state": mom, "fund_state": fund,
                "momentum_detail": det, "fv_upside": fv_up,
                "priced_status": priced,
+               "prev_dip": prev_dip,
                "rev_growth": fly.get("rev_growth"),
                "eps_growth": fly.get("eps_growth"),
                "future_score": conv.get("future_score"),
@@ -498,7 +501,7 @@ def _readiness(mom: Optional[str], det: dict, fund: Optional[str],
                "earn_days": earn_days,
                "cyclical_lean": cyclical_lean}
     out = {uc: pulse_engine.eval_use_case(_uc_row, uc)
-           for uc in ("swing", "invest", "leap_call")}
+           for uc in ("swing", "invest", "leap_call", "early_entry")}
 
     # event-window gate — institutional rule: don't OPEN a swing
     # inside ~2d of the print. 'ready' downgrades to 'close' — the
@@ -599,6 +602,7 @@ def card(sym: str) -> dict[str, Any]:
     # journaled dip_phase — the 'failed' stage needs it (a turn that
     # was building and aborted shows as still_falling today).
     reversal = None
+    prev = None
     try:
         from app.signals.momentum_regime import reversal_stage
         prev = db.execute_query(
@@ -841,7 +845,9 @@ def card(sym: str) -> dict[str, Any]:
                                 date.today()).days
                                if st.get("next_earnings_date")
                                else None),
-                           cyclical_lean=fdet.get("cyclical_lean"))
+                           cyclical_lean=fdet.get("cyclical_lean"),
+                           prev_dip=(prev[0] or {}).get("dip")
+                                    if prev else None)
     tws = _try_tailwinds(s)
     # catalyst badge — a corroborated channel makes a 'close' verdict
     # actionable; never overrides a failed gate, just flags the signal
@@ -1611,7 +1617,8 @@ def board() -> dict[str, Any]:
     from app.signals import put_entry
     regime = put_entry._regime()
     sections: dict[str, list] = {"swing": [], "invest": [],
-                                 "leap_call": [], "leap_put": []}
+                                 "leap_call": [], "leap_put": [],
+                                 "early_entry": []}
     latest = None
     skipped: list[str] = []
     breakouts: list[dict] = []
@@ -1646,7 +1653,8 @@ def board() -> dict[str, Any]:
                                 (st["next_earnings_date"] - today).days
                                 if st.get("next_earnings_date")
                                 else None),
-                            cyclical_lean=fdet.get("cyclical_lean"))
+                            cyclical_lean=fdet.get("cyclical_lean"),
+                            prev_dip=st.get("prev_dip"))
             upd = st.get("momentum_updated_at")
             if upd and (latest is None or str(upd) > str(latest)):
                 latest = str(upd)
@@ -1695,6 +1703,7 @@ def board() -> dict[str, Any]:
                     "rank": pe.rank("swing", _rk_c)["rank"],
                     "fv_upside": fv_up,
                     "dip_phase": det.get("dip_phase"),
+                    "rvol": det.get("rvol"),
                     "catalyst": catalyst,
                 })
             # reversal bucket — cross-lane view like breakouts, one
@@ -1713,6 +1722,7 @@ def board() -> dict[str, Any]:
                     "rank": pe.rank("swing", _rk_c)["rank"],
                     "dip_phase": det.get("dip_phase"),
                     "stab": det.get("stabilization_score"),
+                    "rvol": det.get("rvol"),
                     "fv_upside": fv_up,
                     "catalyst": catalyst,
                 })
