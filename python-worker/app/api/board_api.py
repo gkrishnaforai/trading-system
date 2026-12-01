@@ -4043,6 +4043,38 @@ async def job_failures(hours: float = 24, limit: int = 50):
     return {"failures": rows, "hours": hours}
 
 
+@router.get("/perf")
+async def perf_summary(hours: int = 24):
+    """Slow-request ledger, aggregated — the answer to 'where is the
+    system slow' as a design input, not a log line. by_path ranks
+    routes by total time spent (n × avg) so the paths that burn the
+    most wall-clock lead, and p95/max separate 'consistently slow'
+    from 'one-off stall'. recent keeps the raw tail for the exact
+    URL/status context. Reads request_perf_log only — never triggers
+    work."""
+    from app.database import db
+    h = min(max(int(hours), 1), 24 * 14)
+    by_path = await asyncio.to_thread(db.execute_query, """
+        SELECT COALESCE(route, path) AS route, method,
+               count(*) AS n,
+               round(avg(ms)) AS avg_ms,
+               round(percentile_cont(0.95) WITHIN GROUP
+                     (ORDER BY ms)) AS p95_ms,
+               max(ms) AS max_ms,
+               max(ts) AS last_seen
+        FROM request_perf_log
+        WHERE ts > now() - (:h || ' hours')::interval
+        GROUP BY COALESCE(route, path), method
+        ORDER BY count(*) * avg(ms) DESC
+        LIMIT 25""", {"h": h})
+    recent = await asyncio.to_thread(db.execute_query, """
+        SELECT ts, method, path, route, ms, status
+        FROM request_perf_log
+        WHERE ts > now() - (:h || ' hours')::interval
+        ORDER BY ts DESC LIMIT 20""", {"h": h})
+    return {"hours": h, "by_path": by_path, "recent": recent}
+
+
 @router.get("/system-health")
 async def system_health():
     """One-glance ops payload for the admin strip — scheduler

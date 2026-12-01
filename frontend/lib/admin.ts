@@ -236,6 +236,36 @@ export async function systemHealth(): Promise<SystemHealth | null> {
     '/api/v1/board/system-health', { fresh: true })
 }
 
+export type PerfPath = {
+  route?: string | null
+  method?: string | null
+  n?: number
+  avg_ms?: number | null
+  p95_ms?: number | null
+  max_ms?: number | null
+  last_seen?: string | null
+}
+
+export type PerfRecent = {
+  ts?: string | null
+  method?: string | null
+  path?: string | null
+  route?: string | null
+  ms?: number | null
+  status?: number | null
+}
+
+export type PerfSummary = {
+  hours?: number
+  by_path?: PerfPath[]
+  recent?: PerfRecent[]
+}
+
+export async function perfSummary(hours = 24): Promise<PerfSummary | null> {
+  return getRaw<PerfSummary>(
+    `/api/v1/board/perf?hours=${hours}`, { fresh: true })
+}
+
 // ---- go-api reads (the compiled read tier) --------------------------------
 // Server-side fetch to the docker-internal service — the reference
 // pattern for new go-api-backed surfaces.

@@ -246,6 +246,9 @@ app.add_middleware(
 # Per-request timing — the answers to "why is it slow right now".
 # X-Response-Ms rides every response (browser devtools shows it);
 # only requests over the slow threshold log, so prod doesn't spam.
+# Over-threshold rows also journal to request_perf_log — the durable
+# ledger the /admin perf card aggregates on (docker logs die on
+# restart; the table keeps the history that feeds a design fix).
 # Deliberately NOT the verbose APILoggingMiddleware: that one reads
 # every request body and logs each call at INFO — real overhead for
 # the question we're actually asking.
@@ -260,7 +263,34 @@ async def _request_timer(request, call_next):
         logger.warning(
             "slow request %s %s %.0fms",
             request.method, request.url.path, ms)
+        _journal_slow_request(request, int(ms),
+                              getattr(resp, "status_code", None))
     return resp
+
+
+def _journal_slow_request(request, ms: int, status: int | None) -> None:
+    """Fire-and-forget insert — the response is already built, and a
+    bookkeeping write must never hold it. Route template is the
+    groupable key; raw path keeps symbol-level detail. Failures are
+    swallowed: a perf ledger must not break the request it watched.
+    Retention prunes inline — only slow requests insert, so the table
+    stays small and the occasional delete is amortized-free."""
+    async def _write():
+        try:
+            route = getattr(request.scope.get("route"), "path", None)
+            await asyncio.to_thread(
+                db.execute_update,
+                "INSERT INTO request_perf_log (method, path, route,"
+                " ms, status) VALUES (:m, :p, :r, :ms, :s)",
+                {"m": request.method, "p": request.url.path[:300],
+                 "r": route, "ms": ms, "s": status})
+            await asyncio.to_thread(
+                db.execute_update,
+                "DELETE FROM request_perf_log"
+                " WHERE ts < now() - interval '14 days'")
+        except Exception:
+            pass
+    _spawn(_write())
 
 # Initialize services
 refresh_manager = DataRefreshManager()

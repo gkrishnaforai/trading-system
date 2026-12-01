@@ -2,7 +2,8 @@ import { requireAdmin } from '@/lib/auth'
 import { jobCatalog, jobRuns, systemHealth, auditLog,
          jobQueueStatus, validationValidators, validationRuns,
          openFindings, feedbackItems, quarterBriefs, serviceCatalog,
-         outcomeTone, type JobRow, type ServiceRow } from '@/lib/admin'
+         perfSummary, outcomeTone,
+         type JobRow, type ServiceRow } from '@/lib/admin'
 import { JobActions, RunAll, RecoveryActions } from '@/components/admin-jobs'
 import { ValidationRuns, FindingRow }
   from '@/components/validation-console'
@@ -200,13 +201,13 @@ function safe<T>(p: Promise<T>, fb: T): Promise<T> {
 
 async function AdminContent() {
   const [jobs, runs, health, audit, queue, validators, vruns,
-         findings, feedback, briefs, services] = await Promise.all([
+         findings, feedback, briefs, services, perf] = await Promise.all([
     safe(jobCatalog(), []), safe(jobRuns(20), []),
     safe(systemHealth(), null), safe(auditLog(40), []),
     safe(jobQueueStatus(), null), safe(validationValidators(), []),
     safe(validationRuns(20), []), safe(openFindings(100), []),
     safe(feedbackItems('new'), []), safe(quarterBriefs(), []),
-    safe(serviceCatalog(), []),
+    safe(serviceCatalog(), []), safe(perfSummary(24), null),
   ])
 
   const criticalOpen =
@@ -286,6 +287,101 @@ async function AdminContent() {
             <RecoveryActions pending={queued} />
           </span>
         </div>
+      </section>
+
+      {/* slow requests — the request_perf_log ledger the timing
+          middleware writes. Ranked by total wall-clock burned (n×avg)
+          so the paths costing the most real time lead the list; p95
+          separates 'consistently slow' from 'one-off stall'. This is
+          the triage input for design fixes. */}
+      <section className="mb-6 rounded-xl border border-hairline bg-card px-5 py-4">
+        <div className="flex items-baseline justify-between">
+          <span className="text-[11px] uppercase tracking-[0.2em] text-faint">
+            Slow requests
+          </span>
+          <span className="font-mono text-[11px] text-faint">
+            &gt;1s · {perf?.hours ?? 24}h ·{' '}
+            {perf?.by_path?.length ?? 0} routes
+          </span>
+        </div>
+        {(perf?.by_path?.length ?? 0) === 0 ? (
+          <p className="pt-3 text-[13px] text-muted">
+            No requests over 1s in the window — or the ledger table
+            hasn't been migrated on this deployment yet.
+          </p>
+        ) : (
+          <>
+            <div className="pt-3 overflow-x-auto">
+              <table className="w-full text-[12px]">
+                <thead>
+                  <tr className="text-left font-mono text-[10px] uppercase tracking-wider text-faint">
+                    <th className="pb-1.5 pr-4 font-normal">route</th>
+                    <th className="pb-1.5 pr-4 font-normal text-right">n</th>
+                    <th className="pb-1.5 pr-4 font-normal text-right">avg</th>
+                    <th className="pb-1.5 pr-4 font-normal text-right">p95</th>
+                    <th className="pb-1.5 pr-4 font-normal text-right">max</th>
+                    <th className="pb-1.5 font-normal text-right">last</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-hairline/60">
+                  {perf!.by_path!.map((r, i) => (
+                    <tr key={i}>
+                      <td className="py-1.5 pr-4 font-mono text-ink">
+                        <span className="mr-1.5 text-faint">{r.method}</span>
+                        {r.route}
+                      </td>
+                      <td className="py-1.5 pr-4 text-right font-mono text-muted">
+                        {r.n}
+                      </td>
+                      <td className={`py-1.5 pr-4 text-right font-mono ${
+                        (r.avg_ms ?? 0) > 3000 ? 'text-defensive'
+                        : (r.avg_ms ?? 0) > 1500 ? 'text-caution'
+                        : 'text-muted'}`}>
+                        {r.avg_ms != null
+                          ? `${(r.avg_ms / 1000).toFixed(1)}s` : '—'}
+                      </td>
+                      <td className="py-1.5 pr-4 text-right font-mono text-muted">
+                        {r.p95_ms != null
+                          ? `${(r.p95_ms / 1000).toFixed(1)}s` : '—'}
+                      </td>
+                      <td className="py-1.5 pr-4 text-right font-mono text-muted">
+                        {r.max_ms != null
+                          ? `${(r.max_ms / 1000).toFixed(1)}s` : '—'}
+                      </td>
+                      <td className="py-1.5 text-right font-mono text-faint">
+                        {ago(r.last_seen)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {(perf?.recent?.length ?? 0) > 0 && (
+              <div className="pt-3">
+                <div className="text-[10px] uppercase tracking-[0.2em] text-faint">
+                  Recent
+                </div>
+                <div className="divide-y divide-hairline/60">
+                  {perf!.recent!.map((r, i) => (
+                    <div key={i}
+                      className="flex items-baseline justify-between gap-4 py-1 font-mono text-[11px]">
+                      <span className="min-w-0 truncate text-muted">
+                        <span className="text-faint">{r.method}</span>{' '}
+                        {r.path}
+                      </span>
+                      <span className="shrink-0 text-faint">
+                        {r.status ?? ''} ·{' '}
+                        {r.ms != null
+                          ? `${(r.ms / 1000).toFixed(1)}s` : ''} ·{' '}
+                        {ago(r.ts)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
+        )}
       </section>
 
       {/* LLM tier — which model/keys are in effect (db > env),
