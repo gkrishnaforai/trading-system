@@ -101,6 +101,25 @@ export async function openFindings(limit = 100): Promise<ValidationFinding[]> {
   return j?.findings ?? []
 }
 
+// -- service catalog (the DRY-check reference) --------------------------------
+
+export type ServiceRow = {
+  name: string
+  purpose?: string
+  status?: string          // live | blocked | unwired | planned
+  writes_tables?: string[]
+  missing_tables?: string[]
+  consumers?: string[]
+  di_registered?: boolean
+  note?: string
+}
+
+export async function serviceCatalog(): Promise<ServiceRow[]> {
+  const j = await getRaw<{ services?: ServiceRow[] }>(
+    '/admin/service-catalog', { fresh: true })
+  return j?.services ?? []
+}
+
 // -- feedback inbox ----------------------------------------------------------
 
 export type FeedbackItem = {

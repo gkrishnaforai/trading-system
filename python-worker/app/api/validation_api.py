@@ -81,6 +81,20 @@ async def list_validators():
         for name, (label, _fn) in validators.VALIDATORS.items()]}
 
 
+@router.get("/service-catalog")
+async def service_catalog():
+    """Full app/services inventory — the DRY-check table.
+
+    One row per service module: purpose (docstring), live consumers,
+    write-tables with existence flags, and a status (live / blocked /
+    unwired / planned). Check this before building any new service —
+    'planned' rows are the future-implementation base."""
+    from app.database import db
+    from app.service_catalog import catalog
+    rows = await asyncio.to_thread(catalog, db)
+    return {"services": rows}
+
+
 @router.get("/validation/runs")
 async def validation_runs(validator: Optional[str] = None,
                           limit: int = 50):

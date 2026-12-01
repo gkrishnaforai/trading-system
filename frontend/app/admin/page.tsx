@@ -1,8 +1,8 @@
 import { requireAdmin } from '@/lib/auth'
 import { jobCatalog, jobRuns, systemHealth, auditLog,
          jobQueueStatus, validationValidators, validationRuns,
-         openFindings, feedbackItems, quarterBriefs,
-         outcomeTone, type JobRow } from '@/lib/admin'
+         openFindings, feedbackItems, quarterBriefs, serviceCatalog,
+         outcomeTone, type JobRow, type ServiceRow } from '@/lib/admin'
 import { JobActions, RunAll, RecoveryActions } from '@/components/admin-jobs'
 import { ValidationRuns, FindingRow }
   from '@/components/validation-console'
@@ -113,6 +113,54 @@ function JobRowView({ j }: { j: JobRow }) {
   )
 }
 
+const SERVICE_TONE: Record<string, string> = {
+  live: 'text-aggressive',
+  planned: 'text-accent',
+  blocked: 'text-caution',
+  unwired: 'text-faint',
+}
+
+function ServiceRowView({ s }: { s: ServiceRow }) {
+  return (
+    <div className="grid grid-cols-12 items-start gap-3 py-2.5">
+      <div className="col-span-12 md:col-span-5 min-w-0">
+        <div className="flex items-baseline gap-2">
+          <span className="text-sm font-medium text-ink">{s.name}</span>
+          <span className={`font-mono text-[10px] ${SERVICE_TONE[s.status ?? ''] ?? 'text-muted'}`}>
+            {s.status}
+          </span>
+        </div>
+        {s.purpose && (
+          <p className="pt-0.5 text-xs text-muted leading-snug">{s.purpose}</p>
+        )}
+        {s.note && (
+          <p className="pt-0.5 text-[11px] text-faint leading-snug">{s.note}</p>
+        )}
+      </div>
+      <div className="col-span-6 md:col-span-4 font-mono text-[10px]">
+        {(s.writes_tables ?? []).length > 0 ? (
+          (s.writes_tables ?? []).map((t) => (
+            <span key={t} className={
+              (s.missing_tables ?? []).includes(t)
+                ? 'mr-2 inline-block text-caution'
+                : 'mr-2 inline-block text-faint'}>
+              {t}{(s.missing_tables ?? []).includes(t) ? ' ✗' : ''}
+            </span>
+          ))
+        ) : (
+          <span className="text-faint">—</span>
+        )}
+      </div>
+      <div className="col-span-6 md:col-span-3 font-mono text-[10px] text-faint">
+        {s.di_registered && <div>di-registered</div>}
+        {(s.consumers ?? []).length > 0
+          ? `${(s.consumers ?? []).length} consumer${(s.consumers ?? []).length === 1 ? '' : 's'}`
+          : !s.di_registered && 'no consumers'}
+      </div>
+    </div>
+  )
+}
+
 /** Page shell — the gate first (non-admin gets the app's 404), then
     the body under a server-side catch. An exception in a fetcher or
     an inline render expression previously surfaced as Next's opaque
@@ -152,12 +200,13 @@ function safe<T>(p: Promise<T>, fb: T): Promise<T> {
 
 async function AdminContent() {
   const [jobs, runs, health, audit, queue, validators, vruns,
-         findings, feedback, briefs] = await Promise.all([
+         findings, feedback, briefs, services] = await Promise.all([
     safe(jobCatalog(), []), safe(jobRuns(20), []),
     safe(systemHealth(), null), safe(auditLog(40), []),
     safe(jobQueueStatus(), null), safe(validationValidators(), []),
     safe(validationRuns(20), []), safe(openFindings(100), []),
     safe(feedbackItems('new'), []), safe(quarterBriefs(), []),
+    safe(serviceCatalog(), []),
   ])
 
   const criticalOpen =
@@ -399,6 +448,34 @@ async function AdminContent() {
         ) : (
           jobs.map((j) => <JobRowView key={j.name} j={j} />)
         )}
+      </section>
+
+      {/* service catalog — the DRY-check table. Every app/services
+          module inventoried: purpose, consumers, write-tables, and
+          status. 'planned' rows are the future-implementation base —
+          check here before building a new service so nothing is
+          duplicated. */}
+      <section className="mt-6 rounded-xl border border-hairline bg-card px-5 py-4">
+        <div className="flex items-baseline justify-between">
+          <span className="text-[11px] uppercase tracking-[0.2em] text-faint">
+            Service catalog
+          </span>
+          <span className="font-mono text-[11px] text-faint">
+            {services.filter((s) => s.status === 'live').length} live ·{' '}
+            {services.filter((s) => s.status === 'planned').length} planned ·{' '}
+            {services.filter((s) => s.status === 'blocked').length} blocked
+          </span>
+        </div>
+        <div className="pt-3 divide-y divide-hairline/60">
+          {services.length === 0 && (
+            <p className="py-2 text-sm text-muted">
+              Catalog unavailable — the worker may be unreachable.
+            </p>
+          )}
+          {services.map((s) => (
+            <ServiceRowView key={s.name} s={s} />
+          ))}
+        </div>
       </section>
 
       {/* recent dispatcher runs */}
