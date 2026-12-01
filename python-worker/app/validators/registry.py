@@ -284,15 +284,20 @@ def run_all(params: Optional[dict] = None) -> dict:
 def open_findings(db, validator: Optional[str] = None,
                   limit: int = 500) -> list[dict]:
     """Derived open-issues view — findings with no resolution. Kept
-    as a query, not a table, so nothing can drift out of sync."""
-    sql = ("SELECT f.* FROM validation_findings f"
+    as a query, not a table, so nothing can drift out of sync.
+    DISTINCT ON fingerprint: one row per issue (the newest) — the
+    same violation re-reported across runs is one open issue, not N."""
+    params: dict[str, Any] = {"n": limit}
+    # DISTINCT ON needs fingerprint-first ORDER BY, so wrap to re-sort
+    # by recency — one row per issue (the newest), not one per run.
+    sql = ("SELECT * FROM (SELECT DISTINCT ON (f.fingerprint) f.*"
+           " FROM validation_findings f"
            " WHERE NOT EXISTS (SELECT 1 FROM finding_resolutions r"
            "                  WHERE r.fingerprint = f.fingerprint)")
-    params: dict[str, Any] = {"n": limit}
     if validator:
         sql += " AND f.validator = :v"
-        params["v"] = validator
-    sql += " ORDER BY f.created_at DESC LIMIT :n"
+    sql += (" ORDER BY f.fingerprint, f.created_at DESC) d"
+            " ORDER BY d.created_at DESC LIMIT :n")
     return db.execute_query(sql, params)
 
 
