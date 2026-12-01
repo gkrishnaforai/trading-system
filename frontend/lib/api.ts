@@ -1259,6 +1259,12 @@ export type ReadinessBoard = {
   as_of?: string | null
   sections?: Record<string, ReadinessRow[]>
   skipped?: string[]
+  breakouts?: {
+    symbol: string; name?: string | null; fund?: string | null
+    swing_state?: string | null; rank?: number | null
+    fv_upside?: number | null; dip_phase?: string | null
+    catalyst?: string | null
+  }[]
   counts?: Record<string, { ready?: number; close?: number; no?: number }>
 }
 

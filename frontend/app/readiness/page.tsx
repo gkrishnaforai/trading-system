@@ -197,6 +197,58 @@ export default async function ReadinessPage() {
         </section>
       )}
 
+      {/* breakout bucket — every stored 'breakout' tape state across
+          the board, regardless of lane. Momentum igniting deserves one
+          glanceable list instead of hunting four lanes' buckets. */}
+      {(d?.breakouts?.length ?? 0) > 0 && (
+        <section className="mt-4 rounded-lg border border-line/40 px-3 py-2.5">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+            breakouts
+            <span className="ml-2 font-mono text-[10px] font-normal normal-case tracking-normal text-faint">
+              tape igniting — {d!.breakouts!.length} name
+              {d!.breakouts!.length > 1 ? 's' : ''}
+            </span>
+          </div>
+          <div className="mt-1.5 overflow-x-auto">
+            <table className="w-full text-[11px]">
+              <tbody>
+                {d!.breakouts!.map((r) => (
+                  <tr key={r.symbol} className="border-t border-line/30">
+                    <td className="py-1 pr-3 font-medium">
+                      <a href={`/stock?sym=${r.symbol}`}>{r.symbol}</a>
+                    </td>
+                    <td className="py-1 pr-3 text-faint truncate max-w-[140px]">
+                      {r.name ?? ''}
+                    </td>
+                    <td className="py-1 pr-3 font-mono text-muted">
+                      {r.fund ?? '—'}
+                    </td>
+                    <td className="py-1 pr-3 font-mono text-muted">
+                      swing {r.swing_state ?? '—'}
+                    </td>
+                    <td className="py-1 pr-3 font-mono text-muted">
+                      {r.dip_phase ? `dip ${r.dip_phase}` : '—'}
+                    </td>
+                    <td className="py-1 pr-3 font-mono">
+                      {r.fv_upside != null && (
+                        <span className={Number(r.fv_upside) > 0
+                          ? 'text-aggressive' : 'text-defensive'}>
+                          FV {Number(r.fv_upside) > 0 ? '+' : ''}
+                          {Number(r.fv_upside).toFixed(0)}%
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-1 font-mono text-ink text-right">
+                      {r.rank != null ? Number(r.rank).toFixed(0) : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
       {/* entry lists — what you can OPEN by lane, all book symbols
           bucketed by the live checklist eval (not the journal), so a
           same-day heal or break shows now, not tomorrow. swing =

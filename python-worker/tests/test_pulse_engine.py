@@ -130,11 +130,35 @@ def test_broken_premium_needs_corroboration():
                       revision_grade="A", fv_upside=-42.0,
                       priced_status="full"))
     assert r["action"] == "reduce"
-    assert r["matched_rule"] == "broken_premium_valid_fv"
+    assert r["matched_rule"] == "broken_premium_corroborated"
     # unclassified priced — single valid FV signal still reduces
     r = evaluate(_row(mom_state="downtrend", fund_state="growing",
                       fv_upside=-42.0, priced_status=None))
     assert r["action"] == "reduce"
+    assert r["matched_rule"] == "broken_premium_unverified"
+    assert r["confidence"] == "low"
+
+
+def test_unverified_premium_defers_on_repair():
+    # MTSI case — unverified premium + corroborated dip repair under
+    # accelerating fund + A revisions: a solo FV read can't convict,
+    # the evidence says stalk the repair instead
+    r = evaluate(_row(mom_state="downtrend", fund_state="accelerating",
+                      revision_grade="A", fv_upside=-42.0,
+                      priced_status=None,
+                      momentum_detail={"pct_b": 0.5,
+                                       "dip_phase": "turning_up"}))
+    assert r["action"] == "watch"
+    assert r["label"] == "base_repair"
+    # corroborated premium is never deferred — two engines agreeing
+    # the premium is real outranks a repair bounce
+    r = evaluate(_row(mom_state="downtrend", fund_state="accelerating",
+                      revision_grade="A", fv_upside=-42.0,
+                      priced_status="full",
+                      momentum_detail={"pct_b": 0.5,
+                                       "dip_phase": "turning_up"}))
+    assert r["action"] == "reduce"
+    assert r["matched_rule"] == "broken_premium_corroborated"
 
 
 def test_valuation_models_disagree_is_attention():

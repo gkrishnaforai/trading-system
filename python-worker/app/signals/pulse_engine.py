@@ -870,6 +870,12 @@ def rank(use_case: str, c: dict) -> dict:
         if raw is None:
             continue
         n = fn(c)
+        # raw present but unnormalizable (malformed grade, unmapped
+        # status) — same contract as missing: the component drops out
+        # and its weight renormalizes. round(None) used to crash the
+        # whole symbol off the board.
+        if n is None:
+            continue
         if w < 0:                       # flat penalty, not a component
             if n:
                 pens += abs(w)

@@ -1593,6 +1593,7 @@ def board() -> dict[str, Any]:
                                  "leap_call": [], "leap_put": []}
     latest = None
     skipped: list[str] = []
+    breakouts: list[dict] = []
     for st in stocks:
         s = st["symbol"]
         try:
@@ -1659,6 +1660,21 @@ def board() -> dict[str, Any]:
                     _SECTOR_TO_ETF.get((st.get("sector") or "").lower(),
                                        "SPY"), {}).get("score")})
             _rk_c.update(pe._stage0(_rk_c))
+            # breakout bucket — cross-lane view: every symbol whose
+            # stored tape state is 'breakout', independent of which
+            # use-case checklist it passes. momentum igniting is the
+            # highest-attention tape state — surface it once, not
+            # buried inside four lanes' 'no' buckets.
+            if cur == "breakout":
+                breakouts.append({
+                    "symbol": s, "name": st.get("company_name"),
+                    "fund": st.get("fundamental_state"),
+                    "swing_state": rd["swing"]["state"],
+                    "rank": pe.rank("swing", _rk_c)["rank"],
+                    "fv_upside": fv_up,
+                    "dip_phase": det.get("dip_phase"),
+                    "catalyst": catalyst,
+                })
             for key in sections:
                 r = rd[key]
                 _rk = ({"rank": r["score"], "parts": {"put_entry":
@@ -1739,8 +1755,9 @@ def board() -> dict[str, Any]:
              for key, rows in sections.items() for r in rows])
     except Exception:
         pass
+    breakouts.sort(key=lambda r: (-(r["rank"] or 0), r["symbol"]))
     return {"as_of": latest, "sections": sections,
-            "skipped": skipped,
+            "skipped": skipped, "breakouts": breakouts,
             "counts": {k: {s: sum(1 for r in v if r["state"] == s)
                            for s in ("ready", "close", "no")}
                        for k, v in sections.items()}}

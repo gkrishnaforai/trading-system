@@ -19,7 +19,7 @@
 # on a null scalar are both FALSE — "not in D" is not the same as
 # "is C". Comparators are exactly as named (gt strict, gte inclusive).
 
-version: 4.1
+version: 4.2
 
 # ---------------------------------------------------------------------
 # STAGE 0 — computed inputs (single-assignment, explicit precedence)
@@ -316,20 +316,36 @@ rules:
     confidence: high
     why: "tape {tape} + revisions {rev} — the street is cutting into a broken tape"
 
-  - name: broken_premium_valid_fv
-    # a valid premium must be CORROBORATED by the expectation model —
-    # or unverifiable — before reduce-on-valuation. priced=partial/
-    # not_priced means the two valuation engines disagree → that's a
-    # warning (valuation_risk watch), not a conviction.
+  - name: broken_premium_corroborated
+    # a valid premium CORROBORATED by the expectation model. The dip
+    # repair bouncing an expensive broken-tape name is exit liquidity,
+    # not a hold case — repair_eligible never defers a premium two
+    # engines agree on.
     when:
       tape_in: tape_broken
       fv_gte: -75        # fv_* implicitly requires fv_valid
       fv_lte: -25
-      any:
-        - {priced_in: [substantial, full, beyond_lt_avg]}
-        - {priced_is: null}
+      priced_in: [substantial, full, beyond_lt_avg]
     action: reduce
-    why: "tape {tape} + FV gap {fv}% (spot above model FV), priced={priced}"
+    why: "tape {tape} + FV gap {fv}% corroborated (priced={priced}) — reduce into the bounce"
+
+  - name: broken_premium_unverified
+    # one model's fair-value opinion with no expectation read —
+    # unverifiable, not corroborated. A repair-eligible name (dip
+    # confirmed/turning_up + neutral-or-better fund + A/B revisions)
+    # is evidence the model is lagging the turn, and a solo stale FV
+    # must not convict alone: defer to base_repairing below. Without
+    # repair evidence the premium still reduces, at low confidence —
+    # one engine's claim.
+    when:
+      tape_in: tape_broken
+      fv_gte: -75
+      fv_lte: -25
+      priced_is: null
+      repair_eligible: false
+    action: reduce
+    confidence: low
+    why: "tape {tape} + FV gap {fv}% unverified (no expectation read) — low-conviction reduce"
 
   - name: broken_no_support
     # position + broken tape + neutral-or-worse fund + street not
