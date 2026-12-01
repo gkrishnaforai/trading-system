@@ -16,7 +16,7 @@ type Featured = {
 async function featuredCompanies(): Promise<Featured[]> {
   try {
     const res = await fetch(`${BASE}/api/v1/board/public/featured-health`,
-      { next: { revalidate: 300 } })
+      { next: { revalidate: 300 }, signal: AbortSignal.timeout(8_000) })
     if (!res.ok) return []
     return (await res.json()).featured ?? []
   } catch {
