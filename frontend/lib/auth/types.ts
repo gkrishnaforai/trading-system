@@ -8,6 +8,9 @@ export type SessionUser = {
   username?: string
   email?: string
   emailVerified?: boolean
+  /** role's grantable surfaces, stamped into the JWT at login from
+      roles.permissions — edited in /admin/access, no DB hit here. */
+  surfaces?: string[]
 }
 
 /** { token, user } on success | { error } clean reject | null = provider down. */

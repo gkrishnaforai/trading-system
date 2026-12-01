@@ -138,5 +138,8 @@ export const localProvider: AuthProvider = {
     username: claims.username ? String(claims.username) : undefined,
     email: claims.email ? String(claims.email) : undefined,
     emailVerified: Boolean(claims.email_verified),
+    surfaces: Array.isArray(claims.surfaces)
+      ? claims.surfaces.map(String)
+      : undefined,
   }),
 }

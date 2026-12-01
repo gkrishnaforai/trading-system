@@ -127,7 +127,7 @@ def run(db, params: Optional[dict] = None) -> dict:
                 prefs = json.loads(prefs)
             except Exception:
                 prefs = {}
-        if not notification_enabled(prefs, u.get("role"), "digest"):
+        if not notification_enabled(db, prefs, u.get("role"), "digest"):
             no_prefs += 1
             continue
         try:

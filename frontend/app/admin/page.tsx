@@ -234,7 +234,13 @@ async function AdminContent() {
               : <span className="text-aggressive">all last-runs clean</span>}
           </p>
         </div>
-        <RunAll />
+        <div className="flex items-center gap-4">
+          <a href="/admin/access"
+             className="text-[11px] font-semibold uppercase tracking-wider text-muted hover:text-accent transition-colors">
+            Access →
+          </a>
+          <RunAll />
+        </div>
       </header>
 
       {/* system health — the ops heartbeat: scheduler silence, queue

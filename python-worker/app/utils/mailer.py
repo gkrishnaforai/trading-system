@@ -85,8 +85,54 @@ ROLE_FEATURES: dict[str, list] = {
     "basic": _PUBLIC_FEATURES,
 }
 
+# surface-id → welcome-tour blurb. features_for_role intersects the
+# DB role's surface list with this map — /admin/access edits change
+# what new signups get told they can do, no code push needed.
+_FEATURE_BLURB: dict[str, tuple] = {
+    "portfolio-equity": _PUBLIC_FEATURES[0],
+    "equity": _PUBLIC_FEATURES[1],
+    "calendar": _CALENDAR_FEATURE,
+    "earnings": _FEATURE_EARNINGS,
+    "board": _FEATURE_BOARD,
+    "themes": ("Themes", "/themes", "cross-name thesis clusters and "
+               "where capital is rotating"),
+    "cycle": ("Cycle", "/cycle", "where we are in the market cycle "
+              "and which phase the indicators point to"),
+    "etf": ("ETF", "/etf", "sector and factor views through the "
+            "ETF lens"),
+    "readiness": ("Ready", "/readiness", "which setups have the data "
+                  "and signal stack to trade"),
+    "plan": ("Plan", "/plan", "the playbook the current regime "
+             "argues for"),
+    "receipts": ("Receipts", "/receipts", "called shots scored — "
+                 "what the system said vs. what happened"),
+    "portfolio": _FEATURE_PORTFOLIO,
+    "desk": ("Desk", "/desk", "the working desk — deep dives and "
+             "drill-downs"),
+    "insights": _FEATURE_INSIGHTS,
+    "alerts": ("Alerts", "/alerts", "your signal and filing "
+               "notifications"),
+    "hold": ("Hold", "/hold", "positions to sit on, and why"),
+    "apis": ("APIs", "/apis", "programmatic access to the same data"),
+}
+
 
 def features_for_role(role: Optional[str]) -> list:
+    """Welcome-tour rows for the role — DB roles.permissions.surfaces
+    first (edited in /admin/access), static ROLE_FEATURES as the
+    fallback floor when the DB is unreachable."""
+    try:
+        from app.database import db
+        from app.access import surfaces_for
+        surfs = set(surfaces_for(db, role))
+        if surfs:
+            if "*" in surfs:
+                return list(_FEATURE_BLURB.values())
+            out = [b for s, b in _FEATURE_BLURB.items() if s in surfs]
+            if out:
+                return out
+    except Exception:
+        pass
     return ROLE_FEATURES.get(role or "basic", _PUBLIC_FEATURES)
 
 

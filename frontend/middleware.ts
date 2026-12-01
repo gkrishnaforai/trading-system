@@ -34,15 +34,35 @@ const BASIC_ALLOWED = [
   '/terms',
 ]
 
-/** advanced/super-user get the same factual read surface as basic —
-    the calendar page strips verdict/guide/judge chips for non-admin
-    (the events themselves are public information) and filters
-    earnings to the viewer's own holdings. */
+/** Fallback floor — used only for sessions issued before the
+    'surfaces' JWT claim existed. The live gate is the claim (stamped
+    from roles.permissions at login; /admin/access edits apply on
+    next login). Keep this = basic; never widen it. */
 const ROLE_ALLOWED: Record<string, string[]> = {
   basic: BASIC_ALLOWED,
   advanced: BASIC_ALLOWED,
   'super-user': BASIC_ALLOWED,
   // admin: unrestricted — every Group-2 surface
+}
+
+/** Always-on prefixes regardless of surfaces — the plumbing every
+    session needs (whoami, data-mode banner, feedback intake). */
+const ALWAYS_ALLOWED = [
+  '/api/me', '/api/auth/', '/api/health', '/api/data-mode',
+  '/api/feedback', '/feedback', '/terms', '/api/portfolio/',
+]
+
+function allowedPaths(u: { role?: string; surfaces?: string[] } | null) {
+  const role = u?.role ?? 'basic'
+  if (role === 'admin' || (u?.surfaces ?? []).includes('*')) return null
+  if (Array.isArray(u?.surfaces)) {
+    return [
+      ...ALWAYS_ALLOWED,
+      ...u.surfaces.map((s) => `/${s}`),
+      '/portfolio-equity',  // home — never strand a user
+    ]
+  }
+  return ROLE_ALLOWED[role] ?? BASIC_ALLOWED
 }
 
 export function middleware(req: NextRequest) {
@@ -91,8 +111,7 @@ export function middleware(req: NextRequest) {
     return NextResponse.redirect(url)
   }
 
-  const allowed = ROLE_ALLOWED[role] ?? (
-    role === 'admin' ? null : BASIC_ALLOWED)
+  const allowed = allowedPaths(session)
   if (allowed &&
       !allowed.some((p) => path === p || path.startsWith(p))) {
     if (path.startsWith('/api/')) {

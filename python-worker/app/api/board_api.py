@@ -6050,3 +6050,121 @@ async def company_health_symbol(sym: SymPath, quarters: int = 8,
         "growth": growth, "dividends": dividends,
         "guidance": guidance, "brief": brief,
         "source": "SEC EDGAR (companyfacts + filing index)"}
+
+
+# -- access management (the /admin/access editor) ---------------------
+# roles.permissions is the single source of truth — these endpoints
+# are its write path. They ride the frontend /api/admin proxy, which
+# role-gates admin before forwarding, so no Depends here (consistent
+# with /jobs/schedule and every other admin write on this router).
+
+@router.get("/access/catalog")
+async def access_catalog():
+    """Grantable surfaces + notification classes — the editor's
+    option list, from app.access so UI and validation share truth."""
+    from app.access import NOTIFICATION_CLASSES, SURFACES
+    return {"surfaces": SURFACES, "notifications": NOTIFICATION_CLASSES}
+
+
+@router.get("/access/users")
+async def access_users():
+    """Every account row — role, active, verified, last login."""
+    from app.database import db
+    rows = await asyncio.to_thread(db.execute_query,
+        "SELECT id, username, email, first_name, last_name, role,"
+        " is_active, email_verified, last_login, created_at"
+        " FROM users ORDER BY created_at")
+    roles = await asyncio.to_thread(db.execute_query,
+        "SELECT name FROM roles ORDER BY rank")
+    return {"users": rows, "roles": [r["name"] for r in roles]}
+
+
+@router.patch("/access/users/{user_id}")
+async def access_user_patch(user_id: str, body: dict,
+                            current_user: dict = Depends(get_current_user)):
+    """Change a user's role or active flag. Guards: role must exist;
+    an admin cannot demote or deactivate THEMSELVES (self-lockout)."""
+    from app.database import db
+    uid = str(user_id)
+    if uid == str(current_user.get("id")):
+        raise HTTPException(400, "cannot change your own role or "
+                                 "active flag — another admin must")
+
+    role = body.get("role")
+    if role is not None:
+        ok = db.execute_query(
+            "SELECT 1 FROM roles WHERE name = :r", {"r": role})
+        if not ok:
+            raise HTTPException(400, f"unknown role '{role}'")
+        db.execute_update(
+            "UPDATE users SET role = :r, updated_at = NOW()"
+            " WHERE id = :u", {"r": role, "u": uid})
+        from app.utils.auth import audit_event
+        await asyncio.to_thread(
+            audit_event, db, "role_changed", user_id=uid,
+            detail={"by": str(current_user.get("id")), "role": role})
+
+    if body.get("is_active") is not None:
+        await asyncio.to_thread(
+            db.execute_update,
+            "UPDATE users SET is_active = :a, updated_at = NOW()"
+            " WHERE id = :u",
+            {"a": bool(body["is_active"]), "u": uid})
+    return {"ok": True}
+
+
+@router.get("/access/roles")
+async def access_roles():
+    """Roles + their permission blobs — the editor's read."""
+    from app.database import db
+    rows = await asyncio.to_thread(db.execute_query,
+        "SELECT name, rank, description, permissions FROM roles"
+        " ORDER BY rank")
+    return {"roles": rows}
+
+
+@router.put("/access/roles/{name}")
+async def access_role_put(name: str, body: dict):
+    """Rewrite a role's permission blob — surfaces validated against
+    the catalog ('*' allowed), notifications against known classes.
+    Applies to JWTs issued from now on; live sessions keep their
+    stamped claims until re-login."""
+    from app.access import NOTIFICATION_CLASSES, SURFACES
+    from app.database import db
+    import json
+
+    row = db.execute_query(
+        "SELECT permissions, description FROM roles WHERE name=:r",
+        {"r": name})
+    if not row:
+        raise HTTPException(404, f"unknown role '{name}'")
+
+    cur = row[0].get("permissions") or {}
+    if isinstance(cur, str):
+        cur = json.loads(cur)
+
+    if "surfaces" in body:
+        surfs = body["surfaces"]
+        if not isinstance(surfs, list):
+            raise HTTPException(400, "surfaces must be a list")
+        bad = [s for s in surfs
+               if s != "*" and s not in SURFACES]
+        if bad:
+            raise HTTPException(
+                400, f"unknown surfaces {bad} — see /access/catalog")
+        cur["surfaces"] = ["*"] if "*" in surfs else sorted(set(surfs))
+    if "notifications" in body:
+        n = body["notifications"]
+        if not isinstance(n, dict):
+            raise HTTPException(400, "notifications must be a map")
+        cur["notifications"] = {
+            k: bool(v) for k, v in n.items() if k in NOTIFICATION_CLASSES}
+    if body.get("description") is not None:
+        db.execute_update(
+            "UPDATE roles SET description = :d WHERE name = :r",
+            {"d": str(body["description"])[:200], "r": name})
+
+    db.execute_update(
+        "UPDATE roles SET permissions = CAST(:p AS jsonb)"
+        " WHERE name = :r", {"p": json.dumps(cur), "r": name})
+    return {"ok": True, "permissions": cur}

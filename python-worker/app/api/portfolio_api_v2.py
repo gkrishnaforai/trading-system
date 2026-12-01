@@ -211,10 +211,18 @@ def _session_token(user: dict) -> str:
     the cookie on the frontend carries the same horizon."""
     import os
     days = float(os.getenv("MP_SESSION_DAYS", "7"))
+    role = _admin_override(user)
+    # stamp the role's surfaces into the token — the edge gate and
+    # nav render the same list /admin/access edits, no edge DB hit.
+    # Edits apply on the user's next login.
+    from app.access import surfaces_for
+    from app.database import db as _db
+    surfaces = surfaces_for(_db, role)
     return create_access_token(
         data={"sub": str(user["id"]), "username": user["username"],
-              "role": _admin_override(user), "email": user["email"],
-              "email_verified": bool(user.get("email_verified"))},
+              "role": role, "email": user["email"],
+              "email_verified": bool(user.get("email_verified")),
+              "surfaces": surfaces},
         expires_delta=timedelta(days=days))
 
 
@@ -1217,7 +1225,7 @@ async def get_notification_prefs(
     return {
         "prefs": prefs,
         "role_ceiling": ROLE_NOTIFICATIONS.get(role, {}),
-        "effective": {k: notification_enabled(prefs, role, k)
+        "effective": {k: notification_enabled(db, prefs, role, k)
                       for k in DEFAULT_PREFS},
     }
 

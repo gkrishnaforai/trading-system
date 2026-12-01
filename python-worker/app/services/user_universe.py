@@ -83,9 +83,17 @@ def ensure_portfolio_alert(db, user_id: str) -> None:
                            "materiality": "high"})})
 
 
-def notification_enabled(prefs: dict | None, role: str | None,
+def notification_enabled(db, prefs: dict | None, role: str | None,
                          kind: str) -> bool:
-    """kind ∈ {'digest','alerts'} — role ceiling AND user pref."""
-    if not ROLE_NOTIFICATIONS.get(role or "basic", {}).get(kind, True):
+    """kind ∈ {'digest','alerts'} — DB role ceiling AND user pref.
+    ROLE_NOTIFICATIONS is the fallback floor when the roles table is
+    unreachable or unseeded."""
+    try:
+        from app.access import notification_allowed
+        ceiling = notification_allowed(db, role, kind)
+    except Exception:
+        ceiling = ROLE_NOTIFICATIONS.get(
+            role or "basic", {}).get(kind, True)
+    if not ceiling:
         return False
     return (prefs or {}).get(kind, DEFAULT_PREFS.get(kind, True))

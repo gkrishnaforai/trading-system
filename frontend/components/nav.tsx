@@ -4,39 +4,13 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { Logo } from '@/components/logo'
-
-const LINKS = [
-  { href: '/', label: 'Regime' },
-  { href: '/calendar', label: 'Calendar' },
-  { href: '/board', label: 'Board' },
-  { href: '/themes', label: 'Themes' },
-  { href: '/cycle', label: 'Cycle' },
-  { href: '/etf', label: 'ETF' },
-  { href: '/readiness', label: 'Ready' },
-  { href: '/plan', label: 'Plan' },
-  { href: '/receipts', label: 'Receipts' },
-  { href: '/portfolio', label: 'Portfolio' },
-  { href: '/desk', label: 'Desk' },
-  { href: '/insights', label: 'Insights' },
-  { href: '/alerts', label: 'Alerts' },
-  { href: '/hold', label: 'Hold' },
-  { href: '/apis', label: 'APIs' },
-]
-
-/** SEC-EDGAR-only surfaces — fundamentals from public filings plus
-    the calendar (factual events, holdings-filtered for non-admin).
-    Every signed-in role sees these; the licensed-data surfaces above
-    stay admin-only in nav (middleware enforces the same split). */
-const PUBLIC_LINKS = [
-  { href: '/portfolio-equity', label: 'Equity' },
-  { href: '/equity', label: 'Fundamentals' },
-  { href: '/calendar', label: 'Calendar' },
-]
+import { linksFor } from '@/lib/access'
 
 export function Nav() {
   const path = usePathname()
   const router = useRouter()
   const [role, setRole] = useState<string | null>(null)
+  const [surfaces, setSurfaces] = useState<string[] | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [verified, setVerified] = useState<boolean | null>(null)
   const [resent, setResent] = useState(false)
@@ -48,6 +22,7 @@ export function Nav() {
       .then((r) => r.json())
       .then((u) => {
         setRole(u?.role ?? null)
+        setSurfaces(Array.isArray(u?.surfaces) ? u.surfaces : null)
         setVerified(u?.emailVerified ?? null)
       })
       .catch(() => { })
@@ -76,13 +51,13 @@ export function Nav() {
   }
 
   const isAdmin = role === 'admin'
-  // mirror the middleware role map — Group-2 advisory surfaces are
-  // admin-only; every signed-in role gets the public EDGAR surfaces
-  const links = isAdmin
-    ? [...LINKS, ...PUBLIC_LINKS]
-    : role
-      ? PUBLIC_LINKS
-      : []
+  // the JWT 'surfaces' claim (roles.permissions via /admin/access)
+  // decides what renders — middleware enforces the same set. Older
+  // sessions without the claim fall back to the basic floor.
+  const links = role
+    ? linksFor(surfaces ?? ['portfolio-equity', 'equity', 'calendar'],
+               isAdmin)
+    : []
 
   return (
     <nav className="sticky top-0 z-20 border-b border-hairline bg-canvas/85 backdrop-blur">
