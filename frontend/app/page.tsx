@@ -1386,13 +1386,20 @@ async function RegimeBoard() {
               Systematic fragility — selling early warning
             </div>
             <div className="font-mono text-[11px] text-faint">
-              {fragility.as_of} · conf {fragility.confidence}
+              {fragility.as_of} ·{' '}
+              <span title="confidence — how trustworthy this reading is, based on how many of the model's data feeds actually returned data today">
+                conf {fragility.confidence}
+              </span>
               {fragility.coverage_pct != null &&
-                ` · ${Math.round(fragility.coverage_pct)}% observed`}
+                <span title="% of the model's inputs that are directly measured — the rest are estimated proxies or missing feeds (missing is never counted as neutral)">
+                  {' · '}{Math.round(fragility.coverage_pct)}% observed
+                </span>}
             </div>
           </div>
           <div className="pt-3 flex flex-wrap items-center gap-2">
-            <span className={`rounded-full border px-3 py-1 text-xs font-medium ${
+            <span
+              title="How much hidden stress sits under the market (0-100): crowded positions, forced-seller exposure, credit stress, index tripwires. Higher = a small dip can snowball as leveraged traders are forced out. Band: quiet < guarded < elevated < fragile < critical."
+              className={`cursor-help rounded-full border px-3 py-1 text-xs font-medium ${
               (fragility.band ?? '') === 'critical' || (fragility.band ?? '') === 'fragile'
                 ? 'border-defensive/40 text-defensive'
                 : (fragility.band ?? '') === 'elevated'
@@ -1401,7 +1408,9 @@ async function RegimeBoard() {
               {Math.round(fragility.vulnerability)} — {(fragility.band ?? '—').replace(/_/g, ' ')}
             </span>
             {fragility.selling_pressure?.score != null && (
-              <span className={`rounded-full border px-3 py-1 font-mono text-[11px] ${
+              <span
+                title="Estimated intensity of selling right now (0-100) — how much the recent tape looks like forced/momentum selling rather than normal trading."
+                className={`cursor-help rounded-full border px-3 py-1 font-mono text-[11px] ${
                 (fragility.selling_pressure.score ?? 0) >= 45
                   ? 'border-defensive/40 text-defensive'
                   : (fragility.selling_pressure.score ?? 0) >= 20
@@ -1411,11 +1420,13 @@ async function RegimeBoard() {
               </span>
             )}
             {fragility.exhaustion?.score != null && (
-              <span className={`rounded-full border px-3 py-1 font-mono text-[11px] ${
+              <span
+                title="Seller exhaustion (0-100) — how close the selling wave is to running out of fuel. High = the decline is tiring, which is when bounces typically start. 'Developing' = building, not confirmed."
+                className={`cursor-help rounded-full border px-3 py-1 font-mono text-[11px] ${
                 (fragility.exhaustion.score ?? 0) >= 50
                   ? 'border-aggressive/40 text-aggressive'
                   : (fragility.exhaustion.score ?? 0) >= 30
-                    ? 'border-caution/40 text-caution'
+                    ? 'text-caution border-caution/40'
                     : 'border-hairline text-muted'}`}>
                 exhaustion {Math.round(fragility.exhaustion.score)} · {fragility.exhaustion.band}
               </span>
@@ -1423,9 +1434,14 @@ async function RegimeBoard() {
             {(['continuation', 'exhaustion', 'onset'] as const).map((fam) => {
               const p = fragility.probabilities?.[fam]?.['5d']
               if (p == null) return null
+              const tip = fam === 'continuation'
+                ? 'Estimated odds the selling keeps going over the next 5 trading days — model output, not a guarantee.'
+                : fam === 'exhaustion'
+                  ? 'Estimated odds sellers run out of fuel within 5 trading days — model output, not a guarantee.'
+                  : 'Estimated odds a NEW selling wave begins within 5 days — model output, not a guarantee.'
               return (
-                <span key={fam}
-                  className="rounded-full border border-hairline px-3 py-1 font-mono text-[11px] text-muted">
+                <span key={fam} title={tip}
+                  className="cursor-help rounded-full border border-hairline px-3 py-1 font-mono text-[11px] text-muted">
                   {fam === 'continuation' ? 'cont' : fam === 'exhaustion' ? 'exh' : 'onset'} 5d {(p * 100).toFixed(0)}%
                 </span>
               )
@@ -1443,7 +1459,16 @@ async function RegimeBoard() {
                 how much leverage
               </div>
               {Object.entries(fragility.legs).map(([k, l]) => (
-                <div key={k} className="text-faint">
+                <div key={k} className="text-faint"
+                  title={({
+                    positioning: 'how crowded leveraged traders\' positions are — when everyone is already long the same trade, exits get violent',
+                    vol_control: 'funds that must mechanically sell when volatility rises (vol-target, risk-parity) — high = more forced-seller exposure when vol spikes',
+                    market_structure: 'dealer hedging pressure — when market makers are positioned a certain way they are forced to sell into declines, amplifying drops (estimated proxy, not directly measured)',
+                    trigger_proximity: 'how close major indices are to moving-average tripwires — crossing them triggers mechanical selling by trend-following systems',
+                    credit_funding: 'stress in corporate bond markets (junk-bond and similar spreads) — credit usually smells trouble before stocks do',
+                    crowding: 'how concentrated gains are in the AI-leadership group — narrow leadership unwinds harder when it goes',
+                    ai_breadth: 'share of AI-basket stocks below their moving averages or at new lows — de-risking shows up here before the index falls. Higher score = more breakdown',
+                  } as Record<string, string>)[k]}>
                   <span className={
                     (l.score ?? 0) >= 60 ? 'text-defensive'
                     : (l.score ?? 0) >= 40 ? 'text-caution' : 'text-muted'}>
@@ -1458,8 +1483,8 @@ async function RegimeBoard() {
                 </div>
               ))}
               {fragility.leverage_cycle?.phase && (
-                <div className="pt-1.5"
-                  title={`leverage cycle phase — derived from ${Object.entries(fragility.leverage_cycle.basis ?? {}).filter(([, v]) => v).map(([k]) => k.replace(/_/g, ' ')).join(', ') || 'no active flags'} · discharge ${fragility.leverage_cycle.discharge_score ?? '—'} · exhaustion ${fragility.leverage_cycle.exhaustion_score ?? '—'}`}>
+                <div className="pt-1.5 cursor-help"
+                  title={`where we are in the leverage unwind — quiet: no stored leverage · building: positions loading up · firing: model suspects forced selling underway · discharging: unwind draining but not done · discharged: overhang burned off.\nderived from ${Object.entries(fragility.leverage_cycle.basis ?? {}).filter(([, v]) => v).map(([k]) => k.replace(/_/g, ' ')).join(', ') || 'no active flags'} · discharge ${fragility.leverage_cycle.discharge_score ?? '—'} · exhaustion ${fragility.leverage_cycle.exhaustion_score ?? '—'}`}>
                   <span className={`font-mono text-[11px] ${
                     fragility.leverage_cycle.phase === 'firing' || fragility.leverage_cycle.phase === 'building'
                       ? 'text-defensive'
@@ -1509,7 +1534,9 @@ async function RegimeBoard() {
               <span className="font-mono text-[10px] uppercase tracking-wider text-faint">
                 cycle
               </span>
-              <span className={`rounded-full border px-3 py-1 text-xs font-medium ${
+              <span
+                title="short-term direction of the selloff itself — stabilizing: declines slowing but not confirmed over · recovering: bounce gaining evidence · quiet: no active stress cycle. This is a DAYS-scale read and can look calm while the bigger picture stays fragile."
+                className={`cursor-help rounded-full border px-3 py-1 text-xs font-medium ${
                 fragility.resolution.phase === 'recovering' || fragility.resolution.phase === 'quiet'
                   ? 'border-aggressive/40 text-aggressive'
                   : fragility.resolution.phase === 'stabilizing'
@@ -1518,12 +1545,16 @@ async function RegimeBoard() {
                 {fragility.resolution.phase}
               </span>
               {fragility.resolution.discharge_score != null && (
-                <span className="rounded-full border border-hairline px-3 py-1 font-mono text-[11px] text-muted">
+                <span
+                  title="how much of the leverage overhang has unwound (0-100) — low = forced sellers likely still active, high = mostly cleared"
+                  className="cursor-help rounded-full border border-hairline px-3 py-1 font-mono text-[11px] text-muted">
                   discharge {Math.round(fragility.resolution.discharge_score)}
                 </span>
               )}
               {fragility.resolution.bottom_score != null && (
-                <span className="rounded-full border border-hairline px-3 py-1 font-mono text-[11px] text-muted">
+                <span
+                  title="bottoming evidence (0-100) — how much of the classic bottoming pattern (sellers spent, up-days returning, volume shifting) is present"
+                  className="cursor-help rounded-full border border-hairline px-3 py-1 font-mono text-[11px] text-muted">
                   bottoming {Math.round(fragility.resolution.bottom_score)}
                 </span>
               )}
@@ -1774,7 +1805,9 @@ async function RegimeBoard() {
                   : ''
               })()}
               {typeof liq.coverage === 'number' &&
-                ` · ${Math.round((liq.coverage as number) * 100)}% feeds`}
+                <span title="% of the expected data feeds (Fed, Treasury, bond markets) that actually returned data — a feed being down weakens the read, it is never silently treated as neutral">
+                  {` · ${Math.round((liq.coverage as number) * 100)}% feeds`}
+                </span>}
             </span>
           </div>
           <div className="pt-4 flex items-baseline gap-6">
@@ -1786,7 +1819,8 @@ async function RegimeBoard() {
                     ? 'text-caution' : 'text-defensive'}`}>
                   {String(liq.liquidity_score)}
                 </div>
-                <div className="text-[10px] uppercase tracking-wider text-faint">
+                <div className="cursor-help text-[10px] uppercase tracking-wider text-faint"
+                  title="Liquidity impulse (0-100) — how much cash is flowing into the financial system via Fed operations, bank reserves and credit. High = fuel available for risk-taking; low = fuel being drained. This is plumbing, not a buy signal.">
                   impulse / 100
                 </div>
               </div>
@@ -1798,7 +1832,7 @@ async function RegimeBoard() {
                 </span>
               )}
               {liq.liquidity_direction != null && (
-                <span>
+                <span title="is the flow of system cash growing or shrinking lately">
                   <span className="text-faint">direction </span>
                   <span className={liqChipTone(String(liq.liquidity_direction))}>
                     {String(liq.liquidity_direction)}
@@ -1806,7 +1840,7 @@ async function RegimeBoard() {
                 </span>
               )}
               {liq.liquidity_acceleration != null && (
-                <span>
+                <span title="is that change speeding up or slowing down — the second derivative">
                   <span className="text-faint">accel </span>
                   <span className={liqChipTone(String(liq.liquidity_acceleration))}>
                     {String(liq.liquidity_acceleration)}
@@ -1814,7 +1848,7 @@ async function RegimeBoard() {
                 </span>
               )}
               {liq.equity_transmission != null && (
-                <span>
+                <span title="whether the liquidity actually reaches stocks — cash can sit in the banking system without ever lifting equities. This measures the handoff, not the level">
                   <span className="text-faint">→ equities </span>
                   <span className={liqChipTone(String(liq.equity_transmission))}>
                     {String(liq.equity_transmission)}
@@ -1847,7 +1881,18 @@ async function RegimeBoard() {
           {Object.keys(liqImpulses).length > 0 && (
             <div className="pt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
               {Object.entries(liqImpulses).map(([k, v]) => (
-                <span key={k}>
+                <span key={k}
+                  title={({
+                    fed_assets: 'size of the Fed\'s balance sheet — QE expands it (adds cash to the system), QT shrinks it (drains cash)',
+                    tga: 'Treasury General Account — the government\'s checking account at the Fed; a falling balance pushes cash into the banking system, a rising one pulls it out',
+                    rrp: 'Reverse Repo facility — a buffer where money-market funds park cash at the Fed; near-empty means that cushion is used up',
+                    reserves: 'cash banks hold at the Fed — the raw fuel of the banking system; growing reserves = more capacity to lend and buy assets',
+                    bank_credit: 'whether banks are expanding or contracting their lending — the private-sector leg of money creation',
+                    hy_spread: 'junk-bond spread — the extra yield investors demand to lend to weaker companies; widening = fear rising, narrowing = calm',
+                    credit: 'corporate credit conditions — how freely companies can borrow; tight credit starves the economy',
+                    breadth: 'how many stocks are participating in the move — a rally carried by a handful of names is weaker than a broad one',
+                    risk_appetite: 'a proxy for how aggressively traders are positioning — price-based, not actual fund flows',
+                  } as Record<string, string>)[k] ?? 'impulse state for this liquidity leg — expanding / neutral / contracting'}>
                   <span className="text-faint">{k.replace(/_/g, ' ')} </span>
                   <span className={liqChipTone(v)}>{String(v)}</span>
                 </span>
@@ -1898,22 +1943,21 @@ async function RegimeBoard() {
                   </div>
                 )}
                 {sd && (
-                  <div className="pt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] font-mono text-faint"
-                    title="verified structural numbers — each at its own frequency, signed">
+                  <div className="pt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] font-mono text-faint">
                     {sd.fed_asset_trend_4w_b != null &&
-                      <span>WALCL 4w {Number(sd.fed_asset_trend_4w_b) > 0 ? '+' : ''}{String(sd.fed_asset_trend_4w_b)}B</span>}
+                      <span title="Fed balance sheet change over 4 weeks (billions $) — negative = QT still draining cash from the system">WALCL 4w {Number(sd.fed_asset_trend_4w_b) > 0 ? '+' : ''}{String(sd.fed_asset_trend_4w_b)}B</span>}
                     {sd.qt_runoff_actual_b_wk != null &&
-                      <span>SOMA runoff {Number(sd.qt_runoff_actual_b_wk) > 0 ? '' : '+'}{String(-(sd.qt_runoff_actual_b_wk as number))}B/wk</span>}
+                      <span title="how fast the Fed is shrinking its bond portfolio per week — quantitative tightening, a steady liquidity drain">SOMA runoff {Number(sd.qt_runoff_actual_b_wk) > 0 ? '' : '+'}{String(-(sd.qt_runoff_actual_b_wk as number))}B/wk</span>}
                     {sd.tga_delta_1w_b != null &&
-                      <span>TGA 1w {Number(sd.tga_delta_1w_b) > 0 ? '+' : ''}{String(sd.tga_delta_1w_b)}B</span>}
+                      <span title="change in the government's Fed checking account this week — a DOWN move pushes cash into the banking system (supportive), up pulls it out">TGA 1w {Number(sd.tga_delta_1w_b) > 0 ? '+' : ''}{String(sd.tga_delta_1w_b)}B</span>}
                     {sd.tga_delta_4w_b != null &&
-                      <span>4w {Number(sd.tga_delta_4w_b) > 0 ? '+' : ''}{String(sd.tga_delta_4w_b)}B</span>}
+                      <span title="same account, 4-week change — the slower trend">4w {Number(sd.tga_delta_4w_b) > 0 ? '+' : ''}{String(sd.tga_delta_4w_b)}B</span>}
                     {sd.on_rrp_remaining_b != null &&
-                      <span>RRP ${Number(sd.on_rrp_remaining_b) < 1 ? Math.round(Number(sd.on_rrp_remaining_b) * 1000) + 'M' : String(sd.on_rrp_remaining_b) + 'B'}{sd.buffer_depleted === true ? ' ⚠' : ''}</span>}
+                      <span title="cash parked in the Fed's overnight Reverse Repo buffer — this cushion absorbed QT for two years; near-empty means drains now hit bank reserves directly">RRP ${Number(sd.on_rrp_remaining_b) < 1 ? Math.round(Number(sd.on_rrp_remaining_b) * 1000) + 'M' : String(sd.on_rrp_remaining_b) + 'B'}{sd.buffer_depleted === true ? ' ⚠' : ''}</span>}
                     {sd.reserves_delta_1w_b != null &&
-                      <span>res 1w {Number(sd.reserves_delta_1w_b) > 0 ? '+' : ''}{String(sd.reserves_delta_1w_b)}B</span>}
+                      <span title="change in bank reserves at the Fed this week — reserves are the raw fuel of the financial system">res 1w {Number(sd.reserves_delta_1w_b) > 0 ? '+' : ''}{String(sd.reserves_delta_1w_b)}B</span>}
                     {sd.reserves_delta_4w_b != null &&
-                      <span>4w {Number(sd.reserves_delta_4w_b) > 0 ? '+' : ''}{String(sd.reserves_delta_4w_b)}B</span>}
+                      <span title="bank reserves, 4-week change — the slower trend">4w {Number(sd.reserves_delta_4w_b) > 0 ? '+' : ''}{String(sd.reserves_delta_4w_b)}B</span>}
                     {(() => {
                       const bd = liq.breadth_detail as Record<string, unknown> | undefined
                       return bd && (['nyse', 'nasdaq', 'semis'] as const).map(k => bd[k] != null && (
@@ -1939,7 +1983,8 @@ async function RegimeBoard() {
             return (
               <>
                 {fm?.destination != null && (
-                  <div className="pt-2 text-[11px]">
+                  <div className="pt-2 text-[11px]"
+                    title="where money is actually moving — risk assets (stocks, credit) or safety (cash, treasuries). This answers 'who is getting the liquidity', not whether liquidity exists">
                     <span className="text-faint">flow destination </span>
                     <span className={liqChipTone(String(fm.destination).includes('safety') || String(fm.destination).includes('outflow') ? 'decelerating' : 'improving')}>
                       {String(fm.destination).replace(/_/g, ' ')}
@@ -1947,13 +1992,21 @@ async function RegimeBoard() {
                   </div>
                 )}
                 {subs && (
-                  <div className="pt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-mono">
+                  <div className="pt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-mono"
+                    title="five separate reads — deliberately NOT averaged into the headline score, because they measure different things (hover each for what it means)">
                     {(['liquidity', 'credit_stress', 'equity_flows',
                        'market_confirmation', 'recovery'] as const)
                       .filter(k => subs[k] != null)
                       .map(k => (
-                        <span key={k}>
-                          <span className="text-faint">{k.replace(/_/g, ' ')} </span>
+                        <span key={k}
+                          title={({
+                            liquidity: 'structural liquidity: Fed balance sheet, bank reserves, TGA, bank credit — the weekly plumbing (higher = more fuel available)',
+                            credit_stress: 'credit health despite the name: junk-bond spreads + depth. Higher = CALMER credit markets, lower = stress building',
+                            equity_flows: 'equity risk appetite inferred from price/relative-strength — a market proxy, NOT actual measured fund flows',
+                            market_confirmation: 'how many stocks are participating (breadth) — confirms or denies that liquidity is reaching the tape',
+                            recovery: '% of the 5-step recovery checklist met: credit stabilizes → outflows slow → semis lead → breadth improves → risk groups bid',
+                          } as Record<string, string>)[k]}>
+                          <span className="text-faint cursor-help">{k.replace(/_/g, ' ')} </span>
                           <span className={(subs[k] as number) >= 65 ? 'text-aggressive'
                             : (subs[k] as number) >= 45 ? 'text-caution' : 'text-defensive'}>
                             {String(subs[k])}
@@ -2012,15 +2065,16 @@ async function RegimeBoard() {
                   )}
                 </div>
                 {sched && (
-                  <div className="pt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-faint">
+                  <div className="pt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-faint"
+                    title="scheduled/measured plumbing events on the calendar — these drive the forward projection above">
                     {sched.weeks_to_rrp_zero != null &&
-                      <span>RRP empties ~{String(sched.weeks_to_rrp_zero)}wk</span>}
+                      <span title="estimated weeks until the Fed's Reverse Repo buffer hits zero — after that, QT drains bank reserves directly, which bites harder">RRP empties ~{String(sched.weeks_to_rrp_zero)}wk</span>}
                     {sched.rrp_buffer_depleted === true &&
-                      <span className="text-caution">RRP buffer empty</span>}
+                      <span className="text-caution" title="the Reverse Repo cushion is already empty — every dollar of QT runoff now comes straight out of bank reserves">RRP buffer empty</span>}
                     {sched.tga_refill_b_wk != null && Number(sched.tga_refill_b_wk) > 0 &&
-                      <span>TGA refill {String(sched.tga_refill_b_wk)}B/wk</span>}
+                      <span title="Treasury is rebuilding its Fed checking account at this pace — each dollar refilled pulls cash out of the banking system">TGA refill {String(sched.tga_refill_b_wk)}B/wk</span>}
                     {sched.qt_measured_b_wk != null && Number(sched.qt_measured_b_wk) > 0 &&
-                      <span>QT ~{String(sched.qt_measured_b_wk)}B/wk</span>}
+                      <span title="the Fed is letting this much of its bond portfolio roll off per week — a steady, mechanical drain on system cash">QT ~{String(sched.qt_measured_b_wk)}B/wk</span>}
                   </div>
                 )}
               </div>
