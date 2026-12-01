@@ -19,6 +19,20 @@ rules → engineering charter → compliance rules.
 - When a bug class is found twice, stop patching instances — close
   the class (rule + enforcement), so it cannot recur.
 
+## Before building anything new — check the service catalog
+- ALWAYS run the DRY check first: `GET /admin/service-catalog` (or
+  read `app/service_catalog.py`) inventories every `app/services`
+  module — purpose, live consumers, write-tables, and a status:
+  `live` / `planned` / `blocked` / `unwired`.
+- `planned` rows are the future-implementation base (blog pipeline,
+  market surfaces, watchlist/portfolio, multi-timeframe). If one
+  covers the need, finish that service — never build a parallel one.
+- `blocked` = writes to a table that doesn't exist — it needs a
+  migration before any code works; port the table, don't bypass it.
+- Adding a new service = add an `_OVERRIDES` note if it's
+  deliberately dormant; the `service-catalog` validator flags
+  orphans (no consumers + no note) and stale entries automatically.
+
 ## Project map
 - `frontend/` — Next.js App Router UI. Server components fetch the
   worker directly (`lib/api.ts` → `WORKER_URL`); user-scoped calls go
