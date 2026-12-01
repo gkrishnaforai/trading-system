@@ -125,7 +125,12 @@ async def _tracked_symbols() -> list[str]:
 async def _j_momentum():
     """Canonical momentum flags for every tracked symbol (~90s)."""
     from app.signals.momentum_regime import refresh_momentum_all
-    return await asyncio.to_thread(refresh_momentum_all)
+    res = await asyncio.to_thread(refresh_momentum_all)
+    # the readiness board derives from momentum_state/detail — fresh
+    # data must not serve a stale cached board, so bust it now
+    from app.support.cache import invalidate
+    invalidate("readiness_board")
+    return res
 
 
 async def _j_swing_scan():
@@ -3379,9 +3384,13 @@ async def symbol_thesis_history(sym: SymPath, days: int = 180, limit: int = 50):
 async def readiness_board():
     """Board-wide readiness screen — the per-symbol swing / invest /
     LEAP-call / LEAP-put checklists computed over stored engine data,
-    grouped ready → close → no."""
+    grouped ready → close → no. The eval walks the whole universe
+    (~5s CPU), so it's TTL-cached — the payload only changes when the
+    momentum/daily-bar ingest does, and that job busts the key."""
     from app.signals.stock_health import board
-    return await asyncio.to_thread(board)
+    from app.support.cache import cached
+    return await asyncio.to_thread(
+        cached, "readiness_board", 60, board)
 
 
 @router.get("/symbol/{sym}/tailwinds")

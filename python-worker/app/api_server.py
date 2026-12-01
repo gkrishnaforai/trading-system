@@ -242,6 +242,26 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+# Per-request timing — the answers to "why is it slow right now".
+# X-Response-Ms rides every response (browser devtools shows it);
+# only requests over the slow threshold log, so prod doesn't spam.
+# Deliberately NOT the verbose APILoggingMiddleware: that one reads
+# every request body and logs each call at INFO — real overhead for
+# the question we're actually asking.
+@app.middleware("http")
+async def _request_timer(request, call_next):
+    import time as _t
+    t0 = _t.monotonic()
+    resp = await call_next(request)
+    ms = (_t.monotonic() - t0) * 1000
+    resp.headers["X-Response-Ms"] = f"{ms:.0f}"
+    if ms > 1000:
+        logger.warning(
+            "slow request %s %s %.0fms",
+            request.method, request.url.path, ms)
+    return resp
+
 # Initialize services
 refresh_manager = DataRefreshManager()
 signal_readiness_validator = SignalReadinessValidator()
