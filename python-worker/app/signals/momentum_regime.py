@@ -62,6 +62,54 @@ STATES = {
     "unknown":      ("⚪", "insufficient data"),
 }
 
+# state → the deterministic rule that fires it (precedence order in
+# classify: violence & climax first, extremes before trend). These are
+# the hover-tooltips — the 'when does a stock show X' answers.
+_STATE_TRIGGERS = {
+    "climax": "RSI≥75 or %B>0.95",
+    "knife": "washed dip + MACD hist<0 + %B<0.35",
+    "capitulation": "trend broken + RSI≤30 or %B≤0.05",
+    "breakout": "close above prior 60d high + MACD hist>0",
+    "breakdown": "close below prior 60d low + MACD hist<0",
+    "rolling_over": "extended + fresh MACD-hist crack",
+    "pullback": "uptrend + washed dip stabilizing",
+    "basing": "20d range <12% + within 4% of 50dma",
+    "downtrend": "price below 200dma",
+    "recovery": "reclaimed 200dma, 50dma still below it",
+    "uptrend": "px>200dma & 50dma>200dma",
+    "unknown": "insufficient data",
+}
+
+# dip_phase → what the label means inside a decline
+_DIP_TIPS = {
+    "still_falling": "sellers in control — no repair legs firing yet",
+    "stabilizing": "first repair legs — sellers weakening, "
+                   "no structure yet",
+    "turning_up": "≥3 healing legs — buyers gaining control "
+                  "inside the dip",
+    "confirmed": "the dip resolved up — repair delivered",
+}
+
+
+def state_tip(state: Optional[str]) -> Optional[str]:
+    """Hover text for a momentum_state chip: the deterministic trigger
+    rule + the action guidance, e.g. 'climax — RSI≥75 or %B>0.95 →
+    euphoria; trim, enter nothing'. The live values already sit on the
+    panel; this answers 'when does this state fire'."""
+    if not state:
+        return None
+    trig = _STATE_TRIGGERS.get(state)
+    guide = (STATES.get(state) or ("", ""))[1]
+    if trig and guide:
+        return f"{trig} → {guide}"
+    return guide or trig
+
+
+def dip_tip(phase: Optional[str]) -> Optional[str]:
+    """Hover text for a dip_phase chip — direction-of-travel inside
+    the decline, scored from the dip_health legs."""
+    return _DIP_TIPS.get(phase or "")
+
 
 def classify(tech: dict, hist_prev: Optional[float],
              bars=None, dip: Optional[dict] = None) -> str:

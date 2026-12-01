@@ -603,8 +603,11 @@ def card(sym: str) -> dict[str, Any]:
     # was building and aborted shows as still_falling today).
     reversal = None
     prev = None
+    _state_tip = _dip_tip = lambda *a: None
     try:
-        from app.signals.momentum_regime import reversal_stage
+        from app.signals.momentum_regime import (
+            reversal_stage, state_tip as _state_tip,
+            dip_tip as _dip_tip)
         prev = db.execute_query(
             "SELECT detail->>'dip_phase' AS dip"
             " FROM momentum_state_log WHERE symbol=:s"
@@ -1101,6 +1104,9 @@ def card(sym: str) -> dict[str, Any]:
                             "data_as_of": _fund_as_of,
                             "detail": fdet},
             "technical": {"state": st.get("momentum_state"),
+                          "state_tip": _state_tip(
+                              st.get("momentum_state")),
+                          "dip_tip": _dip_tip(det.get("dip_phase")),
                           "reversal": reversal,
                           "as_of": (str(st.get("momentum_updated_at"))
                                     if st.get("momentum_updated_at")

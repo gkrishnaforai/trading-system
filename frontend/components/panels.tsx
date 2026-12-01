@@ -79,7 +79,8 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   )
 }
 
-function Chip({ v, map }: { v: unknown; map?: Record<string, string> }) {
+function Chip({ v, map, tip }: { v: unknown;
+  map?: Record<string, string>; tip?: string | null }) {
   const s = String(v ?? '—').toLowerCase().replace(/_/g, ' ')
   const cls =
     map?.[String(v ?? '').toLowerCase()] ??
@@ -89,7 +90,8 @@ function Chip({ v, map }: { v: unknown; map?: Record<string, string> }) {
         .some((t) => s.includes(t)) ? 'border-aggressive/40 text-aggressive'
         : 'border-caution/40 text-caution')
   return (
-    <span className={`rounded-full border px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider ${cls}`}>
+    <span title={tip ?? undefined}
+      className={`rounded-full border px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider ${cls} ${tip ? 'cursor-help' : ''}`}>
       {s}
     </span>
   )
@@ -311,7 +313,7 @@ export function TapePanel({ d, spot }: { d: Record<string, unknown>; spot?: numb
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2">
-        <Chip v={d.state} />
+        <Chip v={d.state} tip={(d as any).state_tip} />
         {(d as any).reversal?.stage && (
           <span
             title={(d as any).reversal.note ?? 'trend reversal stage'}
@@ -327,7 +329,9 @@ export function TapePanel({ d, spot }: { d: Record<string, unknown>; spot?: numb
             ⟲ reversal {(d as any).reversal.stage}
           </span>
         )}
-        {d.dip_phase != null && <Chip v={`dip ${d.dip_phase}`} />}
+        {d.dip_phase != null && (
+          <Chip v={`dip ${d.dip_phase}`} tip={(d as any).dip_tip} />
+        )}
         {d.turn_conf != null && d.turn_conf !== 'daily_only' && (
           <Chip v={`turn ${d.turn_conf}`} />
         )}
