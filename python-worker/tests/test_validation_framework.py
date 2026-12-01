@@ -34,17 +34,19 @@ class RecordingDB:
     substrings; execute_update records (sql, params) so lifecycle and
     resolution writes are assertable."""
     def __init__(self, open_by_entity=None):
-        # {entity_id: [fingerprint, ...]} — simulates the DISTINCT
-        # fingerprint WHERE entity_id = ANY(:ents) scan
+        # {entity_id: [fingerprint, ...]} — simulates the open-
+        # fingerprint scan (DISTINCT ON latest report, filtered to
+        # ANY(:ents) when the run is entity-scoped)
         self.open_by_entity = open_by_entity or {}
         self.updates: list[tuple] = []
 
     def execute_query(self, sql, params=None):
         params = params or {}
-        if "DISTINCT fingerprint" in sql:
+        if "d.fingerprint" in sql and "validation_findings" in sql:
+            ents = params.get("ents") or self.open_by_entity.keys()
             out = []
-            for ent in params.get("ents") or []:
-                out += [{"fingerprint": fp}
+            for ent in ents:
+                out += [{"fingerprint": fp, "entity_id": ent}
                         for fp in self.open_by_entity.get(ent, [])]
             return out
         if "FROM validation_findings" in sql:
@@ -75,7 +77,7 @@ def test_all_pipeline_validators_registered():
     assert set(reg.VALIDATORS) == {
         "company-health", "data-lineage", "financial-statements",
         "golden-company-health", "quarterly-resolver", "sec-facts",
-        "sec-ingestion", "test-suite"}
+        "sec-ingestion", "service-catalog", "test-suite"}
 
 
 def test_unknown_validator_raises():
@@ -275,6 +277,56 @@ def test_fresh_finding_keeps_its_fingerprint_open(monkeypatch):
     finally:
         reg.VALIDATORS.clear()
         reg.VALIDATORS.update(backup)
+    assert out["resolved"] == 0
+    assert _resolution_inserts(fake) == []
+
+
+def test_closed_domain_all_scope_resolves_every_unfreshed(monkeypatch):
+    """A full-domain run resolves open fingerprints it didn't
+    re-report anywhere — including entities outside any entity list:
+    the validator saw its whole domain, so absent = gone."""
+    kept = Finding(rule="r", severity="fail",
+                   entity_id="COHR").fingerprint("tmp-closed")
+    fp_gone = "c" * 40
+    fake = patch_db(monkeypatch, RecordingDB(
+        open_by_entity={"COHR": [kept], "OLD": [fp_gone]}))
+    backup = dict(reg.VALIDATORS)
+    reg.VALIDATORS["tmp-closed"] = (
+        "t", lambda db, p:
+        {"checks_run": 2, "closed_domain": True,
+         "findings": [{"rule": "r", "severity": "fail",
+                       "entity_type": "symbol",
+                       "entity_id": "COHR"}],
+         "entities": ["COHR"]})
+    try:
+        out = reg.run("tmp-closed")
+    finally:
+        reg.VALIDATORS.clear()
+        reg.VALIDATORS.update(backup)
+    assert out["resolved"] == 1
+    resolutions = _resolution_inserts(fake)
+    assert [p["fp"] for p in resolutions] == [fp_gone]
+
+
+def test_closed_domain_ignored_on_scoped_run(monkeypatch):
+    """A symbols-scoped run can never claim full coverage — a report
+    carrying closed_domain must still resolve entity-scoped only."""
+    fp_nvda = "e" * 40
+    fake = patch_db(monkeypatch, RecordingDB(
+        open_by_entity={"NVDA": [fp_nvda]}))
+    backup = dict(reg.VALIDATORS)
+    reg.VALIDATORS["tmp-part"] = (
+        "t", lambda db, p:
+        {"checks_run": 1, "closed_domain": True,
+         "findings": [], "entities": ["COHR"]})
+    try:
+        out = reg.run("tmp-part",
+                      {"scope": {"symbols": ["COHR"]}})
+    finally:
+        reg.VALIDATORS.clear()
+        reg.VALIDATORS.update(backup)
+    # NVDA was out of scope — its fingerprint must survive even though
+    # the report claimed closed_domain
     assert out["resolved"] == 0
     assert _resolution_inserts(fake) == []
 
