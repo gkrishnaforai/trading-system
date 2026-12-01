@@ -1265,6 +1265,14 @@ export type ReadinessBoard = {
     fv_upside?: number | null; dip_phase?: string | null
     catalyst?: string | null
   }[]
+  reversals?: {
+    symbol: string; name?: string | null
+    stage?: string | null; note?: string | null; mom?: string | null
+    fund?: string | null; swing_state?: string | null
+    rank?: number | null; dip_phase?: string | null
+    stab?: number | null; fv_upside?: number | null
+    catalyst?: string | null
+  }[]
   counts?: Record<string, { ready?: number; close?: number; no?: number }>
 }
 

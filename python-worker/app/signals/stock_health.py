@@ -1615,6 +1615,7 @@ def board() -> dict[str, Any]:
     latest = None
     skipped: list[str] = []
     breakouts: list[dict] = []
+    reversals: list[dict] = []
     for st in stocks:
         s = st["symbol"]
         try:
@@ -1696,6 +1697,25 @@ def board() -> dict[str, Any]:
                     "dip_phase": det.get("dip_phase"),
                     "catalyst": catalyst,
                 })
+            # reversal bucket — cross-lane view like breakouts, one
+            # classification per symbol. The stages answer 'is the
+            # decline turning' — orthogonal to where price sits vs
+            # averages, so bucket separately rather than fuse scores.
+            rev = pe_reversal(st.get("momentum_state"), det,
+                              st.get("prev_dip"))
+            if rev:
+                reversals.append({
+                    "symbol": s, "name": st.get("company_name"),
+                    "stage": rev["stage"], "note": rev.get("note"),
+                    "mom": cur,
+                    "fund": st.get("fundamental_state"),
+                    "swing_state": rd["swing"]["state"],
+                    "rank": pe.rank("swing", _rk_c)["rank"],
+                    "dip_phase": det.get("dip_phase"),
+                    "stab": det.get("stabilization_score"),
+                    "fv_upside": fv_up,
+                    "catalyst": catalyst,
+                })
             for key in sections:
                 r = rd[key]
                 _rk = ({"rank": r["score"], "parts": {"put_entry":
@@ -1724,10 +1744,9 @@ def board() -> dict[str, Any]:
                     # read as a flat rejection
                     "dip_phase": det.get("dip_phase"),
                     # independent signal — a 'no' row can carry a
-                    # confirmed reversal (the upside case)
-                    "reversal": pe_reversal(
-                        st.get("momentum_state"), det,
-                        st.get("prev_dip")),
+                    # confirmed reversal (the upside case); same
+                    # classification the reversals bucket groups on
+                    "reversal": rev,
                     "stab": det.get("stabilization_score"),
                     "vol_dip": det.get("vol_dip"),
                     "fund": st.get("fundamental_state"),
@@ -1782,8 +1801,15 @@ def board() -> dict[str, Any]:
     except Exception:
         pass
     breakouts.sort(key=lambda r: (-(r["rank"] or 0), r["symbol"]))
+    # confirmed first — then developing, early, failed; rank breaks
+    # ties inside a stage so the strongest names lead each tier
+    _STAGE_ORDER = {"confirmed": 0, "developing": 1, "early": 2,
+                    "failed": 3}
+    reversals.sort(key=lambda r: (_STAGE_ORDER.get(r["stage"], 4),
+                                  -(r["rank"] or 0), r["symbol"]))
     return {"as_of": latest, "sections": sections,
             "skipped": skipped, "breakouts": breakouts,
+            "reversals": reversals,
             "counts": {k: {s: sum(1 for r in v if r["state"] == s)
                            for s in ("ready", "close", "no")}
                        for k, v in sections.items()}}
