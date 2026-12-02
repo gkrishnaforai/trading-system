@@ -63,10 +63,10 @@ def _extract(sym: str, label: str, evidence: str) -> list[dict]:
     plus a product. Stage must be the LOWEST defensible step —
     'sampling' stays sampling until qual-complete evidence exists."""
     try:
-        from litellm import completion
+        from app.llm.client import llm_completion
         from app.config import settings
         mdl = getattr(settings, "litellm_model", None) or "gpt-4o-mini"
-        resp = completion(
+        resp = llm_completion(
             model=mdl, temperature=0.1, max_tokens=1400, timeout=60,
             messages=[
                 {"role": "system", "content":

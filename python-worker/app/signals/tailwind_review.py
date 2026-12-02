@@ -101,12 +101,12 @@ def _context_rows(picks: list[dict]) -> list[dict]:
 def _classify(rows: list[dict]) -> dict[str, dict]:
     """One bounded call → {symbol: review}; drops invalid output."""
     try:
-        from litellm import completion
+        from app.llm.client import llm_completion
         from app.config import settings
         import os
         model = os.getenv("TAILWIND_MODEL") or \
             getattr(settings, "litellm_model", None) or "gpt-4o-mini"
-        r = completion(
+        r = llm_completion(
             model=model, temperature=0.1, timeout=60, max_tokens=2000,
             messages=[{"role": "user", "content": _PROMPT.replace(
                 "ROWS_PLACEHOLDER", json.dumps(rows))}])

@@ -45,12 +45,11 @@ def extract_claims(symbol: str, text: str, source: str,
     unconfigured. Caller persists via demand_evidence.record_claim —
     drafts only, nothing here is auto-applied."""
     try:
+        from app.llm import config as llm_config
         from app.llm.client import llm_completion
     except ImportError:
         return None
-    from app.config import settings
-    if not (settings.openai_api_key or settings.anthropic_api_key
-            or getattr(settings, "litellm_proxy_url", None)):
+    if not llm_config.configured():
         return None
     if not (text or "").strip():
         return []
@@ -79,7 +78,6 @@ EXCERPT:
 {text[:6000]}"""
     try:
         resp = llm_completion(
-            model=getattr(settings, "llm_model", "gpt-4o-mini"),
             messages=[{"role": "user", "content": prompt}],
             temperature=0.1, max_tokens=1200)
         raw = resp.choices[0].message.content or ""

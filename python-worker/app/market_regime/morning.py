@@ -454,13 +454,13 @@ def _plain(*, canonical: str, regime: str, composite: int,
 def _explain_llm(score: int, regime: str, ctx: dict) -> dict[str, Any]:
     """LLM explains the computed regime — evidence must cite inputs."""
     try:
-        from litellm import completion
+        from app.llm.client import llm_completion
         from app.config import settings
         model = getattr(settings, "litellm_model", None) or \
             "gpt-4o-mini"
         compact = json.dumps(ctx.get("buckets") or {}, default=str)[:2800]
         evts = json.dumps(ctx.get("events") or [], default=str)[:1400]
-        r = completion(
+        r = llm_completion(
             model=model, temperature=0.1, timeout=30, max_tokens=450,
             messages=[{"role": "user", "content": _PROMPT
                        .replace("SCORE_PLACEHOLDER", str(score))
@@ -533,11 +533,11 @@ def _scenarios_llm(regime: str, score: int, conf_label: str,
     scenario gets observable triggers so 'what would change the call'
     is checkable."""
     try:
-        from litellm import completion
+        from app.llm.client import llm_completion
         from app.config import settings
         model = getattr(settings, "litellm_model", None) or \
             "gpt-4o-mini"
-        r = completion(
+        r = llm_completion(
             model=model, temperature=0.1, timeout=35, max_tokens=500,
             messages=[{"role": "user", "content": _SCENARIO_PROMPT
                 .replace("REGIME_PLACEHOLDER", regime)

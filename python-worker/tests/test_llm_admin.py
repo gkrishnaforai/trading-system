@@ -217,3 +217,50 @@ class TestProbeStates(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------- door coverage — nothing bypasses llm_completion ----------
+
+def test_no_raw_litellm_callsites():
+    """Every LLM call goes through llm_completion — a raw
+    `from litellm import completion` bypasses admin config (model,
+    keys, enabled gate), the breaker, the timeout defaults and the
+    failure ledger. The only allowed raw litellm imports:
+      - app/llm/client.py — the door itself
+      - app/research/llm_health.py — the provider probe (diagnoses
+        the door's path; needs num_retries=0 / no gate)"""
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "app"
+    allowed = {"llm/client.py", "research/llm_health.py"}
+    offenders = []
+    for p in sorted(root.rglob("*.py")):
+        rel = p.relative_to(root).as_posix()
+        if rel in allowed:
+            continue
+        for i, line in enumerate(p.read_text().splitlines(), 1):
+            if re.search(r"(from|import)\s+litellm", line):
+                offenders.append(f"{rel}:{i}")
+    assert not offenders, f"raw litellm imports: {offenders}"
+
+
+def test_no_bare_completion_calls_without_the_door():
+    """A bare completion( call is only legal when the name resolves
+    to the door (llm_completion aliased) — catches files that call
+    completion() without importing it from app.llm.client."""
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "app"
+    probe = "research/llm_health.py"
+    offenders = []
+    for p in sorted(root.rglob("*.py")):
+        rel = p.relative_to(root).as_posix()
+        if rel == probe:
+            continue
+        src = p.read_text()
+        if not re.search(r"(?<![_a-zA-Z.])completion\(", src):
+            continue
+        if "llm_completion" not in src and rel != "llm/client.py":
+            offenders.append(rel)
+    assert not offenders, \
+        f"bare completion() without door import: {offenders}"

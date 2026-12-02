@@ -6,6 +6,7 @@ from typing import Dict, Any, Optional, List
 import json
 
 try:
+    from app.llm import config as llm_config
     from app.llm.client import llm_completion as completion
     LITELLM_AVAILABLE = True
 except ImportError:
@@ -22,11 +23,8 @@ class LLMAgent:
     """LLM agent for generating trading reports and explanations"""
     
     def __init__(self):
-        self.enabled = LITELLM_AVAILABLE and (
-            settings.openai_api_key or
-            settings.anthropic_api_key or
-            settings.litellm_proxy_url
-        )
+        self.enabled = (LITELLM_AVAILABLE
+                        and llm_config.configured())
         
         if not self.enabled:
             logger.warning("LLM agent disabled: no API keys configured")

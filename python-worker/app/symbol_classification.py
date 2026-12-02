@@ -45,7 +45,7 @@ def _agent_verdict(fmp, sym: str) -> Optional[dict]:
     actual boom/bust signature, not just the sector label."""
     import json
     import re
-    from litellm import completion
+    from app.llm.client import llm_completion
     try:
         prof = (fmp._make_request("/profile", {"symbol": sym})
                 or [{}])[0]
@@ -63,7 +63,7 @@ def _agent_verdict(fmp, sym: str) -> Optional[dict]:
                 "description": (prof.get("description") or "")[:700],
                 "quarterly_revenue_$M": revs,
                 "quarterly_gross_margin": gms}
-        resp = completion(
+        resp = llm_completion(
             model="gpt-4o-mini",
             messages=[{
                 "role": "system",

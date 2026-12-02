@@ -45,10 +45,10 @@ def _extract(sym: str, label: str, evidence: str) -> list[dict]:
     rows carry source='guidance' and their stated period — a FY27
     expectation is NEVER journaled as a reported actual."""
     try:
-        from litellm import completion
+        from app.llm.client import llm_completion
         from app.config import settings
         mdl = getattr(settings, "litellm_model", None) or "gpt-4o-mini"
-        resp = completion(
+        resp = llm_completion(
             model=mdl, temperature=0.1, max_tokens=1400, timeout=60,
             messages=[
                 {"role": "system", "content":

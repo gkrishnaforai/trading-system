@@ -188,14 +188,14 @@ def _slice(text: str, limit: int = 16000) -> str:
 
 
 def _score_llm(sym: str, role: str, period: str, text: str) -> dict | None:
-    from litellm import completion
+    from app.llm.client import llm_completion
     lens = ("demand trajectory + capex guidance" if role == "hyperscaler"
             else "orders/backlog/cancellation language + demand tone")
     user = {"task": f"Score the {period} earnings release for {sym}. "
                     f"Lens: {lens}. Return the JSON schema exactly.",
             "document": text}
     try:
-        resp = completion(
+        resp = llm_completion(
             model="gpt-4o-mini",
             messages=[{"role": "system", "content": SYSTEM_ROLE},
                       {"role": "user", "content": json.dumps(user)}],

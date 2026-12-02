@@ -34,12 +34,11 @@ def suggest(symbol: str) -> Optional[Dict[str, Any]]:
     """Return {current, proposed, rationale, confidence, evidence} or
     None when the LLM tier isn't configured. Read-only by contract."""
     try:
-        from litellm import completion
+        from app.llm import config as llm_config
+        from app.llm.client import llm_completion
     except ImportError:
         return None
-    from app.config import settings
-    if not (settings.openai_api_key or settings.anthropic_api_key
-            or getattr(settings, "litellm_proxy_url", None)):
+    if not llm_config.configured():
         return None
 
     from app.fair_value_v2.feature_store.postgres_point_in_time import (
@@ -82,8 +81,7 @@ Return ONLY compact JSON:
   "rationale": "one sentence on revenue economics",
   "evidence": ["up to 3 phrases from the description supporting it"]}}"""
     try:
-        resp = completion(
-            model=getattr(settings, "llm_model", "gpt-4o-mini"),
+        resp = llm_completion(
             messages=[{"role": "user", "content": prompt}],
             temperature=0.1, max_tokens=300)
         text = resp.choices[0].message.content or ""

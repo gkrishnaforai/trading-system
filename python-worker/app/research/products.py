@@ -82,10 +82,10 @@ def _extract(sym: str, label: str, evidence: str,
                  "evidence states it — never estimate)"
                  if with_importance else "")
     try:
-        from litellm import completion
+        from app.llm.client import llm_completion
         from app.config import settings
         mdl = getattr(settings, "litellm_model", None) or "gpt-4o-mini"
-        resp = completion(
+        resp = llm_completion(
             model=mdl, temperature=0.1, max_tokens=1400, timeout=60,
             messages=[
                 {"role": "system", "content":

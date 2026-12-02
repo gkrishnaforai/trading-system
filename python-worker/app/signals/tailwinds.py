@@ -66,11 +66,11 @@ def _extract(sym: str, items: list[dict],
              for i, r in enumerate(items)]
     existing = [r["channel"] for r in for_symbol(sym)]
     try:
-        from litellm import completion
+        from app.llm.client import llm_completion
         from app.config import settings
         mdl = model or getattr(settings, "litellm_model", None) \
             or "gpt-4o-mini"
-        resp = completion(
+        resp = llm_completion(
             model=mdl, temperature=0.1, max_tokens=900, timeout=45,
             response_format={"type": "json_object"},
             messages=[
@@ -319,11 +319,11 @@ def _review_symbol(sym: str, rows: list[dict],
             f"tier={r['tier']} | hits={r['hit_count']} | "
             f"summary={r.get('summary') or '—'} | evidence: {srcs}")
     try:
-        from litellm import completion
+        from app.llm.client import llm_completion
         from app.config import settings
         mdl = model or getattr(settings, "litellm_model", None) \
             or "gpt-4o-mini"
-        resp = completion(
+        resp = llm_completion(
             model=mdl, temperature=0.1, max_tokens=700, timeout=45,
             response_format={"type": "json_object"},
             messages=[

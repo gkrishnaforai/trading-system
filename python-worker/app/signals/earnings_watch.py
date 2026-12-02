@@ -219,7 +219,7 @@ def _synthesize(sym: str, detail: dict) -> Optional[str]:
     evidence or the whole narrative is dropped. Advisory prose on top
     of the deterministic verdict; never feeds scores or sizing."""
     try:
-        from litellm import completion
+        from app.llm.client import llm_completion
         from app.config import settings
         # the 8-K extraction wrote verbatim-grounded claims to
         # doc_analyses — that's the release evidence the narrative may
@@ -245,7 +245,7 @@ def _synthesize(sym: str, detail: dict) -> Optional[str]:
                                 claims][:10]},
             default=str)[:9000]
         mdl = getattr(settings, "litellm_model", None) or "gpt-4o-mini"
-        resp = completion(
+        resp = llm_completion(
             model=mdl, temperature=0.1, max_tokens=700, timeout=45,
             messages=[
                 {"role": "system", "content":

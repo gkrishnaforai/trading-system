@@ -381,7 +381,7 @@ _PROMPT_V = "v4"   # v4: engine prior — judge reaction within regime
 def judge(context: dict, event: dict) -> dict[str, Any]:
     """LLM judge over the deterministic bundle; rules fallback."""
     try:
-        from litellm import completion
+        from app.llm.client import llm_completion
         from app.config import settings
         model = (getattr(settings, "litellm_model", None) or
                  "gpt-4o-mini")
@@ -406,7 +406,7 @@ def judge(context: dict, event: dict) -> dict[str, Any]:
         print_txt = json.dumps(context.get("print_data") or
                                "not yet released / unavailable",
                                default=str)[:600]
-        r = completion(
+        r = llm_completion(
             model=model, temperature=0.1, timeout=30, max_tokens=300,
             messages=[{"role": "user", "content": _PROMPT
                        .replace("NAME_PLACEHOLDER", event["name"])
@@ -563,11 +563,11 @@ def evaluate() -> dict[str, Any]:
         debrief = None
         if not correct and str(r.get("judge") or "").startswith("llm"):
             try:
-                from litellm import completion
+                from app.llm.client import llm_completion
                 from app.config import settings
                 model = getattr(settings, "litellm_model", None) or \
                     "gpt-4o-mini"
-                resp = completion(
+                resp = llm_completion(
                     model=model, temperature=0.1, timeout=30,
                     max_tokens=200,
                     messages=[{"role": "user", "content": _DEBRIEF

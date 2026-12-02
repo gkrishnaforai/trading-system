@@ -18,12 +18,12 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 try:
-    from litellm import completion
+    from app.llm import config as llm_config
+    from app.llm.client import llm_completion
     LITELLM_AVAILABLE = True
 except ImportError:
     LITELLM_AVAILABLE = False
 
-from app.config import settings
 from app.agents.base import AgentCapability, AgentResult, BaseAgent
 from app.market_data import MarketDataService
 
@@ -152,9 +152,8 @@ def analyze_regime(
     facts = facts or derive_facts(snapshot)
     rules = _compose_rules(snapshot, facts)
 
-    llm_ok = (use_llm and LITELLM_AVAILABLE and (
-        settings.openai_api_key or settings.anthropic_api_key
-        or getattr(settings, "litellm_proxy_url", None)))
+    llm_ok = (use_llm and LITELLM_AVAILABLE
+              and llm_config.configured())
     if not llm_ok:
         return rules
 
@@ -251,16 +250,9 @@ def _analyze_with_llm(
     snapshot: MarketSnapshot, facts: DimensionFacts,
     rules: MarketRegime, model: str,
 ) -> MarketRegime:
-    api_key = None
-    if model.startswith(("claude", "anthropic")):
-        api_key = settings.anthropic_api_key
-    elif not model.startswith(("ollama", "local")):
-        api_key = settings.openai_api_key
-
     t0 = time.monotonic()
-    response = completion(
+    response = llm_completion(
         model=model,
-        api_key=api_key,
         messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": _prompt(snapshot, facts, rules)},

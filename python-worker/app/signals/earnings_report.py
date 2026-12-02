@@ -325,7 +325,7 @@ def _bull_bear(sym: str) -> dict:
     if not bull and not bear:
         return out
     try:
-        from litellm import completion
+        from app.llm.client import llm_completion
         from app.config import settings
         import json as _j
         mdl = getattr(settings, "litellm_model", None)
@@ -334,7 +334,7 @@ def _bull_bear(sym: str) -> dict:
         for side, items in (("bull", bull[:6]), ("bear", bear[:6])):
             if not items:
                 continue
-            resp = completion(
+            resp = llm_completion(
                 model=mdl, temperature=0.1, max_tokens=140, timeout=20,
                 messages=[{"role": "system", "content":
                            "Summarize these verbatim earnings claims "

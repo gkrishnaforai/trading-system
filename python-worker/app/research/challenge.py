@@ -38,10 +38,10 @@ def run(sym: str, evidence: dict) -> dict:
     from app.signals.earnings_watch import _grounded_narrative
     ev_text = json.dumps(evidence, default=str)[:12000]
     try:
-        from litellm import completion
+        from app.llm.client import llm_completion
         from app.config import settings
         mdl = getattr(settings, "litellm_model", None) or "gpt-4o-mini"
-        resp = completion(
+        resp = llm_completion(
             model=mdl, temperature=0.1, max_tokens=1200, timeout=60,
             messages=[
                 {"role": "system", "content":

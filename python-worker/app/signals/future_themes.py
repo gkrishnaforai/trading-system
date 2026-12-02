@@ -223,11 +223,11 @@ def _discover(model: Optional[str] = None) -> list[dict]:
     if len(titles) < 30:
         return []
     try:
-        from litellm import completion
+        from app.llm.client import llm_completion
         from app.config import settings
         mdl = model or getattr(settings, "litellm_model", None) \
             or "gpt-4o-mini"
-        resp = completion(
+        resp = llm_completion(
             model=mdl, temperature=0.2, max_tokens=1200, timeout=45,
             response_format={"type": "json_object"},
             messages=[

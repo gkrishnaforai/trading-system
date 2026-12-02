@@ -14,15 +14,15 @@ from typing import Optional
 from pydantic import BaseModel, Field
 from typing_extensions import Literal
 
-from app.config import settings
 
 logger = logging.getLogger(__name__)
 
 try:
-    from litellm import completion
+    from app.llm import config as llm_config
+    from app.llm.client import llm_completion
     _LITELLM = True
 except ImportError:
-    completion = None
+    llm_completion = None
     _LITELLM = False
 
 
@@ -36,13 +36,7 @@ class HeadlineVerdict(BaseModel):
 class HeadlineClassifier:
     def __init__(self, *, model: str = "gpt-4o-mini"):
         self.model = model
-        self.enabled = bool(
-            _LITELLM and (
-                getattr(settings, "openai_api_key", None)
-                or getattr(settings, "anthropic_api_key", None)
-                or getattr(settings, "litellm_proxy_url", None)
-            )
-        )
+        self.enabled = bool(_LITELLM and llm_config.configured())
 
     def classify(self, symbol: str, titles: list[str]) -> Optional[list[HeadlineVerdict]]:
         """Return per-title verdicts, or None when LLM is unavailable/fails."""
@@ -76,11 +70,7 @@ Headlines:
                 "max_tokens": 600,
                 "response_format": {"type": "json_object"},
             }
-            api_key = (getattr(settings, "openai_api_key", None)
-                       or getattr(settings, "anthropic_api_key", None))
-            if api_key:
-                kwargs["api_key"] = api_key
-            response = completion(**kwargs)
+            response = llm_completion(**kwargs)
             raw = json.loads(response.choices[0].message.content)
         except Exception as exc:
             logger.warning("headline classification failed for %s: %s", symbol, exc)

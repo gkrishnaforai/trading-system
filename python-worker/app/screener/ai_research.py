@@ -172,7 +172,7 @@ def _evidence_pack(fmp, sym: str, segments: dict,
 
 
 def _call_llm(pack: dict, prior: dict) -> Optional[dict]:
-    from litellm import completion
+    from app.llm.client import llm_completion
     user = {
         "task": "Determine AI-infrastructure revenue exposure for this "
                 "company. Return the JSON schema exactly.",
@@ -182,7 +182,7 @@ def _call_llm(pack: dict, prior: dict) -> Optional[dict]:
             k: prior.get(k) for k in
             ("ai_rev_pct", "ai_segments", "ai_rev_pct_source") if prior.get(k)},
     }
-    resp = completion(
+    resp = llm_completion(
         model="gpt-4o-mini",
         messages=[{"role": "system", "content": SYSTEM_ROLE},
                   {"role": "user", "content": json.dumps(user)}],

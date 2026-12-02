@@ -1034,7 +1034,7 @@ def _llm():
     The suite skips judge work cleanly with no key; a missing judge
     is never a failure (deterministic checks always run)."""
     try:
-        from litellm import completion  # noqa: F401
+        from app.llm.client import llm_completion  # noqa: F401
     except ImportError:
         return None
     import os
@@ -1045,7 +1045,7 @@ def _llm():
     model = os.getenv(_LLM_MODEL_ENV, "gpt-4o-mini")
 
     def call(system: str, user: str) -> str:
-        r = completion(
+        r = llm_completion(
             model=model,
             messages=[{"role": "system", "content": system},
                       {"role": "user", "content": user}],

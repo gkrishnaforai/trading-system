@@ -246,7 +246,7 @@ def extract(sym: str, claims: list[dict]) -> dict[str, Any]:
     guessed symbols. Output lands as reviewer_status='extracted'
     (awaiting review), never auto-approved.
     """
-    from litellm import completion
+    from app.llm.client import llm_completion
     from app.config import settings
     sym = sym.upper()
     if not claims:
@@ -270,7 +270,7 @@ def extract(sym: str, claims: list[dict]) -> dict[str, Any]:
         "counterparties stay null. Quotes must appear verbatim in the "
         "evidence. No quote → drop the edge. No edges → {\"edges\":[]}.")
     try:
-        r = completion(
+        r = llm_completion(
             model=getattr(settings, "litellm_model", None)
             or "gpt-4o-mini",
             temperature=0, timeout=45, max_tokens=1200,

@@ -5,17 +5,17 @@ import json
 import logging
 from typing import Any
 
-from app.config import settings
 
 from .models import TradingExplanation
 
 logger = logging.getLogger(__name__)
 
 try:
-    from litellm import completion
+    from app.llm import config as llm_config
+    from app.llm.client import llm_completion
     LITELLM_AVAILABLE = True
 except ImportError:
-    completion = None
+    llm_completion = None
     LITELLM_AVAILABLE = False
 
 
@@ -26,11 +26,8 @@ class TradingExplanationService:
         self.use_llm = use_llm
         self.model = model
         self.enabled = bool(
-            use_llm and LITELLM_AVAILABLE and (
-                getattr(settings, "openai_api_key", None)
-                or getattr(settings, "anthropic_api_key", None)
-                or getattr(settings, "litellm_proxy_url", None)
-            )
+            use_llm and LITELLM_AVAILABLE
+            and llm_config.configured()
         )
 
     def explain(self, agent: str, result: dict[str, Any]) -> TradingExplanation:
@@ -82,10 +79,7 @@ Deterministic result:
             "max_tokens": 900,
             "response_format": {"type": "json_object"},
         }
-        api_key = getattr(settings, "openai_api_key", None) or getattr(settings, "anthropic_api_key", None)
-        if api_key:
-            kwargs["api_key"] = api_key
-        response = completion(**kwargs)
+        response = llm_completion(**kwargs)
         content = response.choices[0].message.content
         return json.loads(content)
 
