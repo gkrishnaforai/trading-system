@@ -4072,7 +4072,9 @@ async def perf_summary(hours: int = 24):
         FROM request_perf_log
         WHERE ts > now() - (:h || ' hours')::interval
         ORDER BY ts DESC LIMIT 20""", {"h": h})
-    return {"hours": h, "by_path": by_path, "recent": recent}
+    from app.api_server import slow_journal_dropped
+    return {"hours": h, "by_path": by_path, "recent": recent,
+            "dropped_since_boot": slow_journal_dropped}
 
 
 @router.get("/system-health")

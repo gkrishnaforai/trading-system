@@ -299,9 +299,13 @@ async function AdminContent() {
           <span className="text-[11px] uppercase tracking-[0.2em] text-faint">
             Slow requests
           </span>
-          <span className="font-mono text-[11px] text-faint">
+          <span className="font-mono text-[11px] text-faint"
+            title={perf?.dropped_since_boot
+              ? `${perf.dropped_since_boot} rows dropped since boot — the journal sheds load rather than pile up during DB distress; a nonzero count here means the ledger under-counted the slow window`
+              : 'buffered single-writer journal — rows dropped only under DB distress'}>
             &gt;1s · {perf?.hours ?? 24}h ·{' '}
             {perf?.by_path?.length ?? 0} routes
+            {perf?.dropped_since_boot ? ` · ${perf.dropped_since_boot} dropped` : ''}
           </span>
         </div>
         {(perf?.by_path?.length ?? 0) === 0 ? (

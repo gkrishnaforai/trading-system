@@ -259,6 +259,7 @@ export type PerfSummary = {
   hours?: number
   by_path?: PerfPath[]
   recent?: PerfRecent[]
+  dropped_since_boot?: number
 }
 
 export async function perfSummary(hours = 24): Promise<PerfSummary | null> {

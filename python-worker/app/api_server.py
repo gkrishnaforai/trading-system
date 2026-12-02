@@ -10,6 +10,7 @@ CANONICAL ENTRYPOINT (Docker/Runtime):
 - Register ALL routers/endpoints in THIS FILE via `app.include_router(...)`
 - This is the only supported runtime entrypoint; do not add routers to retired alternate apps
 """
+import collections
 import logging
 import json
 import asyncio
@@ -268,29 +269,59 @@ async def _request_timer(request, call_next):
     return resp
 
 
+# Slow-request journal — buffered, single-writer drain. Naive
+# fire-and-forget is a feedback loop under DB distress: slow DB →
+# requests cross the threshold → each spawns a write that competes
+# for the SAME exhausted pool → slower DB → more journal writes.
+# Instead rows queue in memory and ONE task drains serially: a hung
+# DB costs the app a single blocked thread, never a growing pile.
+# Buffer full drops the NEWEST row (keep the incident's first reads);
+# a dead writer is restarted by the next journal call since the
+# deque survives it.
+_SLOW_JOURNAL: collections.deque = collections.deque()
+_SLOW_JOURNAL_WRITER: Optional[asyncio.Task] = None
+_SLOW_JOURNAL_LAST_PRUNE = 0.0
+slow_journal_dropped = 0       # rows lost to a full buffer or failed write
+
+
 def _journal_slow_request(request, ms: int, status: int | None) -> None:
-    """Fire-and-forget insert — the response is already built, and a
-    bookkeeping write must never hold it. Route template is the
-    groupable key; raw path keeps symbol-level detail. Failures are
-    swallowed: a perf ledger must not break the request it watched.
-    Retention prunes inline — only slow requests insert, so the table
-    stays small and the occasional delete is amortized-free."""
-    async def _write():
+    """Enqueue a slow-request row — never blocks the response, never
+    contends the pool itself. Route template is the groupable key;
+    raw path keeps symbol-level detail."""
+    global _SLOW_JOURNAL_WRITER, slow_journal_dropped
+    row = (request.method, request.url.path[:300],
+           getattr(request.scope.get("route"), "path", None),
+           ms, status)
+    if len(_SLOW_JOURNAL) >= 500:
+        slow_journal_dropped += 1
+        return
+    _SLOW_JOURNAL.append(row)
+    if _SLOW_JOURNAL_WRITER is None or _SLOW_JOURNAL_WRITER.done():
+        _SLOW_JOURNAL_WRITER = _spawn(_drain_slow_journal())
+
+
+async def _drain_slow_journal() -> None:
+    global _SLOW_JOURNAL_LAST_PRUNE, slow_journal_dropped
+    import time as _t
+    while _SLOW_JOURNAL:
+        m, p, r, ms, s = _SLOW_JOURNAL.popleft()
         try:
-            route = getattr(request.scope.get("route"), "path", None)
             await asyncio.to_thread(
                 db.execute_update,
                 "INSERT INTO request_perf_log (method, path, route,"
                 " ms, status) VALUES (:m, :p, :r, :ms, :s)",
-                {"m": request.method, "p": request.url.path[:300],
-                 "r": route, "ms": ms, "s": status})
-            await asyncio.to_thread(
-                db.execute_update,
-                "DELETE FROM request_perf_log"
-                " WHERE ts < now() - interval '14 days'")
+                {"m": m, "p": p, "r": r, "ms": ms, "s": s})
         except Exception:
-            pass
-    _spawn(_write())
+            slow_journal_dropped += 1
+        if _t.monotonic() - _SLOW_JOURNAL_LAST_PRUNE > 6 * 3600:
+            _SLOW_JOURNAL_LAST_PRUNE = _t.monotonic()
+            try:                # retention prune — at most every 6h,
+                await asyncio.to_thread(  # not per write
+                    db.execute_update,
+                    "DELETE FROM request_perf_log"
+                    " WHERE ts < now() - interval '14 days'")
+            except Exception:
+                pass
 
 # Initialize services
 refresh_manager = DataRefreshManager()
