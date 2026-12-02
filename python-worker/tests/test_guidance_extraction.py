@@ -160,20 +160,28 @@ def test_driver_claim_journals_commitment_and_watch(monkeypatch):
 # ---------- E. accession dedupe + reprocess ----------
 
 def _rel(acc):
-    return {"accession": acc, "filed": "2026-11-01",
-            "url": "http://x", "text": "body"}
+    return {"accession": acc, "filed": "2026-11-01", "form": "8-K",
+            "primary_document": "c.htm", "report_period": None}
 
 
-def _release_env(monkeypatch, processed):
-    """earnings_release.run harness — `processed` = accession→claims."""
+def _release_env(monkeypatch, processed, candidates=None):
+    """earnings_release.run harness — `processed` = accession→claims.
+    run() is spine-driven: release_candidates yields the docs,
+    edgar_documents.exhibit_text supplies text, doc_extract.analyze
+    does the LLM work — all three mocked at their seams."""
     from app.providers import sec_edgar
     import app.signals.sec_fundamentals as sf
+    import app.signals.edgar_documents as edm
     import app.signals.doc_extract as dx
+    import app.signals.event_review as ev
 
     analyzed = []
     monkeypatch.setattr(sf, "ensure_table", lambda: None)
-    monkeypatch.setattr(sec_edgar, "recent_8k_releases",
-                        lambda s, days, max_filings: [_rel("acc-x")])
+    monkeypatch.setattr(
+        er, "release_candidates",
+        lambda s, days=120, max_filings=3:
+            candidates if candidates is not None else [_rel("acc-x")])
+    monkeypatch.setattr(sec_edgar, "cik_for", lambda s: "0000320193")
     monkeypatch.setattr(
         db, "execute_query",
         lambda sql, p=None: (
@@ -182,8 +190,13 @@ def _release_env(monkeypatch, processed):
             if "sec_filings_processed" in sql else []))
     monkeypatch.setattr(db, "execute_update", lambda *a, **k: 1)
     monkeypatch.setattr(
+        edm, "exhibit_text",
+        lambda *a, **k: {"text": "body", "url": "http://x",
+                         "name": "ex.htm", "cached": False})
+    monkeypatch.setattr(
         dx, "analyze",
         lambda s, **k: (analyzed.append(s) or {"claims": []}))
+    monkeypatch.setattr(ev, "maybe_review", lambda *a, **k: None)
     return analyzed
 
 
@@ -215,3 +228,141 @@ def test_nonzero_claims_never_reprocessed(monkeypatch):
     res = er.run(["AAPL"], days=120, max_filings=3,
                  reprocess_zero_claims=True)
     assert analyzed == [] and res["analyzed"] == 0
+
+
+# ---------- F. spine-driven candidates + doc cache (Phase C/D) ----------
+
+import app.signals.edgar_documents as edm
+
+
+def _spine_env(monkeypatch, filings, coverage_min, earnings=()):
+    """db dispatch for release_candidates: 8-K spine rows, 6-K
+    earnings-anchored rows, coverage probe, dedup."""
+    def _q(sql, params=None):
+        if "sec_filings_processed" in sql:
+            return []
+        if "min(filing_date)" in sql:
+            return [{"m": coverage_min}]
+        if "form = '6-K'" in sql:
+            return [f for f in filings if f["form"] == "6-K"]
+        if "form = '8-K'" in sql and "2.02" in sql:
+            return [f for f in filings
+                    if f["form"] == "8-K" and "2.02" in
+                    (f.get("items") or "")]
+        return []
+    monkeypatch.setattr(db, "execute_query", _q)
+
+
+def test_candidates_spine_first_no_live_call(monkeypatch):
+    """When the spine covers the window, EDGAR is never consulted —
+    the scan job already paid for the submissions fetch."""
+    from app.providers import sec_edgar
+    monkeypatch.setattr(sec_edgar, "cik_for", lambda s: "0000320193")
+    monkeypatch.setattr(
+        sec_edgar, "recent_8k_releases",
+        lambda *a, **k: (_ for _ in ()).throw(
+            AssertionError("live EDGAR hit on covered spine")))
+    _spine_env(monkeypatch,
+               [{"accession_number": "acc-s1", "form": "8-K",
+                 "items": "2.02,9.01", "filing_date": "2026-11-01",
+                 "primary_document": "c.htm", "report_period": None},
+                {"accession_number": "acc-skip", "form": "8-K",
+                 "items": "5.02", "filing_date": "2026-10-01",
+                 "primary_document": "c.htm", "report_period": None}],
+               coverage_min="2020-01-01")
+    cands = er.release_candidates("AAPL", days=120, max_filings=3)
+    assert [c["accession"] for c in cands] == ["acc-s1"]
+    assert cands[0]["form"] == "8-K"
+
+
+def test_candidates_live_fallback_when_spine_empty(monkeypatch):
+    """Unscanned symbol (or a window deeper than the scan lookback) →
+    the live EDGAR path fills in, carrying its own text."""
+    from app.providers import sec_edgar
+    monkeypatch.setattr(sec_edgar, "cik_for", lambda s: "0000320193")
+    monkeypatch.setattr(
+        sec_edgar, "recent_8k_releases",
+        lambda s, days, max_filings: [
+            {"accession": "acc-live", "filed": "2026-11-01",
+             "url": "http://x", "text": "body"}])
+    _spine_env(monkeypatch, [], coverage_min=None)
+    cands = er.release_candidates("NEWCO", days=120, max_filings=3)
+    assert len(cands) == 1
+    assert cands[0]["accession"] == "acc-live"
+    assert cands[0]["text"] == "body"
+
+
+def test_candidates_shallow_spine_gap_triggers_live(monkeypatch):
+    """Spine exists but only reaches back to 2025 — a 1500d backfill
+    asks for 2022+ → live must fill the uncovered tail."""
+    from app.providers import sec_edgar
+    monkeypatch.setattr(sec_edgar, "cik_for", lambda s: "0000320193")
+    monkeypatch.setattr(
+        sec_edgar, "recent_8k_releases",
+        lambda s, days, max_filings: [
+            {"accession": "acc-old", "filed": "2023-01-01",
+             "url": "http://x", "text": "old"}])
+    _spine_env(monkeypatch,
+               [{"accession_number": "acc-s1", "form": "8-K",
+                 "items": "2.02", "filing_date": "2026-11-01",
+                 "primary_document": "c.htm", "report_period": None}],
+               coverage_min="2025-06-01")
+    cands = er.release_candidates("AAPL", days=1500, max_filings=5)
+    assert {c["accession"] for c in cands} == {"acc-s1", "acc-old"}
+
+
+def test_candidates_fpi_6k_via_earnings_anchor(monkeypatch):
+    """FPI: a 6-K near a known earnings date is a candidate even
+    though 6-Ks carry no item codes — TSM/ASML/NOK land here."""
+    from app.providers import sec_edgar
+    monkeypatch.setattr(sec_edgar, "cik_for", lambda s: "0001046179")
+    monkeypatch.setattr(sec_edgar, "recent_8k_releases",
+                        lambda *a, **k: [])
+    _spine_env(monkeypatch,
+               [{"accession_number": "acc-6k", "form": "6-K",
+                 "items": "", "filing_date": "2026-10-15",
+                 "primary_document": "r.htm",
+                 "report_period": None}],
+               coverage_min="2024-01-01")
+    cands = er.release_candidates("TSM", days=120, max_filings=3)
+    assert [c["accession"] for c in cands] == ["acc-6k"]
+    assert cands[0]["form"] == "6-K"
+
+
+def test_exhibit_text_cache_hit_zero_edgar_calls(monkeypatch):
+    """A cached document satisfying the pick rule returns without
+    touching the provider — reprocess costs zero EDGAR fetches."""
+    from app.providers import sec_edgar
+    monkeypatch.setattr(
+        db, "execute_query",
+        lambda sql, p=None:
+            [{"name": "ex991.htm", "text": "the press release " * 40,
+              "doc_type": "EX-99.1", "byte_size": 760}]
+            if "edgar_documents" in sql else [])
+    monkeypatch.setattr(db, "execute_update", lambda *a, **k: 1)
+    monkeypatch.setattr(
+        sec_edgar, "filing_document_by_type",
+        lambda *a, **k: (_ for _ in ()).throw(
+            AssertionError("provider hit on warm cache")))
+    pick = edm.exhibit_text("320193", "acc-1", want=("EX-99",))
+    assert pick["cached"] is True and pick["name"] == "ex991.htm"
+
+
+def test_exhibit_text_miss_fetches_and_stores(monkeypatch):
+    """Cache miss → provider typed pick → the doc lands in
+    edgar_documents before returning."""
+    from app.providers import sec_edgar
+    writes = []
+    monkeypatch.setattr(db, "execute_query", lambda sql, p=None: [])
+    monkeypatch.setattr(db, "execute_update",
+                        lambda sql, p=None: writes.append((sql, p)))
+    monkeypatch.setattr(
+        sec_edgar, "filing_document_by_type",
+        lambda *a, **k: {"name": "pr.htm", "url": "u",
+                         "text": "x" * 600, "type": "EX-99.1"})
+    pick = edm.exhibit_text("320193", "acc-1", want=("EX-99",))
+    assert pick["cached"] is False
+    ins = [p for sql, p in writes
+           if "INSERT INTO edgar_documents" in sql]
+    assert ins and ins[0]["n"] == "pr.htm" \
+        and ins[0]["t"] == "EX-99.1"

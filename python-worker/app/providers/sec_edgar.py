@@ -397,7 +397,7 @@ def filing_document_by_type(cik: str, accession: str,
     (the old heuristic) when types are absent, then to the primary
     doc. Returns {name, url, text} or None."""
     items = document_index(cik, accession)
-    pick = None
+    pick = ptype = None
     if items:
         real = [it for it in items if _is_real_htm(it["name"], primary)]
         typed = [it for it in real
@@ -405,7 +405,8 @@ def filing_document_by_type(cik: str, accession: str,
                         for w in want)]
         pool = typed or real
         if pool:
-            pick = max(pool, key=lambda it: it["size"])["name"]
+            sel = max(pool, key=lambda it: it["size"])
+            pick, ptype = sel["name"], sel["type"]
     name = pick or primary
     if not name:
         return None
@@ -413,4 +414,5 @@ def filing_document_by_type(cik: str, accession: str,
     if text is None or len(text) < min_chars:
         return None
     return {"name": name,
-            "url": doc_url(cik, accession, name), "text": text}
+            "url": doc_url(cik, accession, name), "text": text,
+            "type": ptype}

@@ -93,32 +93,30 @@ RULES:
 # ------------------------------------------------------------------
 
 def _recent_earnings_docs(sym: str, n: int = _DOCS_BACK) -> list[dict]:
-    """Latest n earnings-release filings: {period, text}. All EDGAR
-    I/O rides the shared gateway — typed EX-99 exhibit pick, shared
-    throttle + breaker + ledger."""
+    """Latest n earnings-release filings: {period, text}. Spine-first
+    (edgar_filings) + bronze doc cache — no EDGAR round-trips once the
+    scan + extraction jobs have touched the filing."""
     from app.providers import sec_edgar as E
+    from app.signals import earnings_release as _er
+    from app.signals import edgar_documents as _ed
     cik = E.cik_for(sym)
     if not cik:
         return []
-    hits = []
-    for e in (E.submissions(sym) or {}).get("events") or []:
-        if e.get("form") != "8-K":
-            continue
-        if "2.02" not in str(e.get("items") or "").replace(" ", ""):
-            continue                            # earnings-release 8-Ks
-        hits.append({"acc": e["accession_number"],
-                     "date": str(e.get("report_period") or
-                                 e.get("filing_date") or "")[:10]})
-        if len(hits) >= n + 1:
-            break
     docs = []
-    for h in hits[:n]:
-        pick = E.filing_document_by_type(cik, h["acc"], want=("EX-99",))
-        if not pick or len(pick["text"]) < 1500:
+    # ~18 months covers n+1 quarterly releases for any fiscal calendar
+    for c in _er.release_candidates(sym, days=550,
+                                    max_filings=n + 1)[:n]:
+        text = c.get("text")
+        if not text:
+            pick = _ed.exhibit_text(cik, c["accession"],
+                                    primary=c.get("primary_document"),
+                                    want=("EX-99",))
+            text = pick["text"] if pick else None
+        if not text or len(text) < 1500:
             continue
-        d = h["date"]
+        d = str(c.get("report_period") or c.get("filed") or "")[:10]
         q = (int(d[5:7]) - 1) // 3 + 1          # quarter of report date
-        docs.append({"period": f"{d[:4]}Q{q}", "text": pick["text"]})
+        docs.append({"period": f"{d[:4]}Q{q}", "text": text})
     return docs
 
 
