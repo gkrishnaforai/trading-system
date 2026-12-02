@@ -88,9 +88,9 @@ def _semi_alerts(spec: dict) -> Optional[dict[str, Any]]:
             "SELECT symbol, title, created_at FROM alert_items"
             " WHERE direction = 'NEGATIVE' AND materiality = 'HIGH'"
             " AND symbol = ANY(:s)"
-            " AND created_at >= now() - interval :days"
+            " AND created_at >= now() - make_interval(days => :days)"
             " ORDER BY created_at DESC LIMIT 10",
-            {"s": syms, "days": f"{days} days"})
+            {"s": syms, "days": days})
         return {"count": len(rows),
                 "items": [{"symbol": r["symbol"],
                            "title": (r["title"] or "")[:80]}

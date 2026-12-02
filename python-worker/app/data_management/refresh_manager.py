@@ -606,7 +606,8 @@ class DataRefreshManager(BaseService):
             return "5m"
         return "daily"
 
-    def _refresh_data_type_with_result(self, symbol: str, data_type) -> DataTypeRefreshResult:
+    def _refresh_data_type_with_result(self, symbol: str, data_type,
+                                       force: bool = False) -> DataTypeRefreshResult:
         """Refresh a specific data type with detailed result"""
         start_time = datetime.now()
         

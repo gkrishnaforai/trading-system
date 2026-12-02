@@ -181,6 +181,12 @@ _OVERRIDES: dict[str, dict[str, str]] = {
 def catalog(db) -> list[dict[str, Any]]:
     """Full inventory of app/services — one row per module."""
     di = _di_registrations()
+    # one relname fetch for every missing-table check — per-table
+    # to_regclass queries were a roundtrip each and made this a ~9s
+    # endpoint through pgbouncer
+    existing = {r["relname"] for r in db.execute_query(
+        "SELECT relname FROM pg_catalog.pg_class"
+        " WHERE relnamespace = 'public'::regnamespace")}
     rows: list[dict[str, Any]] = []
     for fn in sorted(os.listdir(_SERVICES_DIR)):
         if not fn.endswith(".py") or fn.startswith("__"):
@@ -196,8 +202,7 @@ def catalog(db) -> list[dict[str, Any]]:
         purpose = doc.split("\n")[0][:140] if doc else ""
         writes = sorted(set(_INSERT_RE.findall(src)))
         missing = [t for t in writes if t != "database" and
-                   not db.execute_query(
-                       "SELECT to_regclass(:t) x", {"t": t})[0]["x"]]
+                   t not in existing]
         consumers = _consumers(stem)
         in_di = stem in di
         over = _OVERRIDES.get(stem, {})
