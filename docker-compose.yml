@@ -1,3 +1,77 @@
+# Job-runtime env — every container that executes job code (the API
+# via dispatch-adjacent paths, the stream workers, the batch worker)
+# needs the same provider/LLM/DB surface. Single-sourced here: a job
+# that worked inside python-worker MUST work inside a worker — env
+# drift between the two is a silent-kill bug class (workers shipped
+# without OPENAI_API_KEY → every LLM call raised OpenAIException
+# while doc fetches still succeeded).
+x-job-runtime-env: &job-runtime-env
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  ENVIRONMENT: ${ENVIRONMENT:-development}
+  PYTHONPATH: /app
+  PYTHON_GRPC_URL: go-api:50051
+  REDIS_URL: redis://redis:6379/0
+  DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-trading}:${POSTGRES_PASSWORD:-trading-dev}@pgbouncer:5432/${POSTGRES_DB:-trading_system}?sslmode=disable}
+  SUPABASE_URL: ${SUPABASE_URL:-}
+  SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
+  SUPABASE_DB_URL: ${SUPABASE_DB_URL:-}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  LITELLM_PROXY_URL: ${LITELLM_PROXY_URL:-}
+  LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-}
+  FMP_API_KEY: ${FMP_API_KEY:-}
+  FINNHUB_API_KEY: ${FINNHUB_API_KEY:-}
+  ALPHAVANTAGE_API_KEY: ${ALPHAVANTAGE_API_KEY:-}
+  MASSIVE_API_KEY: ${MASSIVE_API_KEY:-}
+  MASSIVE_ENABLED: ${MASSIVE_ENABLED:-false}
+  MASSIVE_RATE_LIMIT_CALLS: ${MASSIVE_RATE_LIMIT_CALLS:-4}
+  MASSIVE_RATE_LIMIT_WINDOW: ${MASSIVE_RATE_LIMIT_WINDOW:-60.0}
+  PRIMARY_DATA_PROVIDER: ${PRIMARY_DATA_PROVIDER:-}
+  FALLBACK_DATA_PROVIDER: ${FALLBACK_DATA_PROVIDER:-}
+  DEFAULT_DATA_PROVIDER: ${DEFAULT_DATA_PROVIDER:-fallback}
+  DB_POOL_SIZE: ${DB_POOL_SIZE:-5}
+  DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-5}
+  DB_POOL_TIMEOUT_SECONDS: ${DB_POOL_TIMEOUT_SECONDS:-30}
+  PORTFOLIO_TARGET_PCT: ${PORTFOLIO_TARGET_PCT:-24}
+  # mailer reads MP_* first; the unprefixed vars are the fallback
+  SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  MP_SMTP_HOST: ${MP_SMTP_HOST:-${SMTP_HOST:-}}
+  MP_SMTP_PORT: ${MP_SMTP_PORT:-${SMTP_PORT:-587}}
+  MP_SMTP_USER: ${MP_SMTP_USER:-${SMTP_USER:-}}
+  MP_SMTP_PASS: ${MP_SMTP_PASS:-${SMTP_PASSWORD:-}}
+  MP_SMTP_FROM: ${MP_SMTP_FROM:-${SMTP_FROM:-}}
+  MP_APP_URL: ${MP_APP_URL:-${APP_URL:-http://localhost:3000}}
+
+# Stream-consumer plumbing — shared by all redis_stream_job_worker
+# containers; per-service values below only differ on lane routing.
+x-job-stream-env: &job-stream-env
+  JOB_DISABLE_POSTPROCESSING: ${JOB_DISABLE_POSTPROCESSING:-true}
+  JOB_STREAM_GROUP: python-workers
+  JOB_STREAM_MAXLEN: ${JOB_STREAM_MAXLEN:-10000}
+  JOB_DLQ_MAXLEN: ${JOB_DLQ_MAXLEN:-2000}
+  JOB_PENDING_MIN_IDLE_MS: ${JOB_PENDING_MIN_IDLE_MS:-60000}
+  JOB_PENDING_CLAIM_BATCH: ${JOB_PENDING_CLAIM_BATCH:-10}
+  JOB_PENDING_CLAIM_INTERVAL_SECONDS: ${JOB_PENDING_CLAIM_INTERVAL_SECONDS:-5}
+  JOB_RATE_LIMIT_FMP_CALLS: ${JOB_RATE_LIMIT_FMP_CALLS:-0}
+  JOB_RATE_LIMIT_FMP_WINDOW_SECONDS: ${JOB_RATE_LIMIT_FMP_WINDOW_SECONDS:-0}
+  JOB_LOCK_TTL_SECONDS: ${JOB_LOCK_TTL_SECONDS:-1800}
+  JOB_MAX_DELIVERIES: ${JOB_MAX_DELIVERIES:-5}
+  JOB_SCHEDULED_MAX_ATTEMPTS: ${JOB_SCHEDULED_MAX_ATTEMPTS:-3}
+  JOB_MAX_DEFERS: ${JOB_MAX_DEFERS:-50}
+  JOB_DONE_TTL_SECONDS: ${JOB_DONE_TTL_SECONDS:-604800}
+  JOB_VISIBILITY_EXTEND_SECONDS: ${JOB_VISIBILITY_EXTEND_SECONDS:-25}
+  JOB_JANITOR_INTERVAL_SECONDS: ${JOB_JANITOR_INTERVAL_SECONDS:-3600}
+  JOB_JANITOR_IDLE_MS: ${JOB_JANITOR_IDLE_MS:-3600000}
+  JOB_WATCHDOG_GRACE_SECONDS: ${JOB_WATCHDOG_GRACE_SECONDS:-60}
+  JOB_WATCHDOG_STALL_SECONDS: ${JOB_WATCHDOG_STALL_SECONDS:-300}
+  JOB_WATCHDOG_JOB_DEADLINE_SECONDS: ${JOB_WATCHDOG_JOB_DEADLINE_SECONDS:-1800}
+  JOB_WORKER_HEALTH_WRITE_INTERVAL_SECONDS: ${JOB_WORKER_HEALTH_WRITE_INTERVAL_SECONDS:-10}
+  JOB_CLAIM_ERROR_LOG_INTERVAL_SECONDS: ${JOB_CLAIM_ERROR_LOG_INTERVAL_SECONDS:-30}
+  JOB_LOOP_ERROR_LOG_INTERVAL_SECONDS: ${JOB_LOOP_ERROR_LOG_INTERVAL_SECONDS:-15}
+
 services:
   # PostgreSQL (default) - Primary database for all services
   postgres:
@@ -116,49 +190,15 @@ services:
     ports:
       - "127.0.0.1:8001:8001" # FastAPI report generation endpoint
     environment:
-      - LOG_LEVEL=${LOG_LEVEL:-INFO}
-      - ENVIRONMENT=${ENVIRONMENT:-development}
-      - SMTP_HOST=${SMTP_HOST:-smtp.gmail.com}
-      - SMTP_PORT=${SMTP_PORT:-587}
-      - SMTP_USER=${SMTP_USER:-}
-      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
-      # mailer reads MP_* first; unprefixed above are the fallback
-      - MP_SMTP_HOST=${MP_SMTP_HOST:-${SMTP_HOST:-}}
-      - MP_SMTP_PORT=${MP_SMTP_PORT:-${SMTP_PORT:-587}}
-      - MP_SMTP_USER=${MP_SMTP_USER:-${SMTP_USER:-}}
-      - MP_SMTP_PASS=${MP_SMTP_PASS:-${SMTP_PASSWORD:-}}
-      - MP_SMTP_FROM=${MP_SMTP_FROM:-${SMTP_FROM:-}}
-      - MP_APP_URL=${MP_APP_URL:-${APP_URL:-http://localhost:3000}}
-      - PORTFOLIO_TARGET_PCT=${PORTFOLIO_TARGET_PCT:-24}
-      - ENABLE_JOB_QUEUE=${ENABLE_JOB_QUEUE:-false}
-      - PYTHON_GRPC_URL=go-api:50051
-      - REDIS_URL=redis://redis:6379/0
-      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-trading}:${POSTGRES_PASSWORD:-trading-dev}@pgbouncer:5432/${POSTGRES_DB:-trading_system}?sslmode=disable}
-      - SUPABASE_URL=${SUPABASE_URL:-}
-      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:-}
-      - SUPABASE_DB_URL=${SUPABASE_DB_URL:-}
-      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
-      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
-      - LITELLM_PROXY_URL=${LITELLM_PROXY_URL:-}
-      - LITELLM_MASTER_KEY=${LITELLM_MASTER_KEY:-}
-      - FINNHUB_API_KEY=${FINNHUB_API_KEY:-}
-      - MASSIVE_API_KEY=${MASSIVE_API_KEY:-}
-      - MASSIVE_ENABLED=${MASSIVE_ENABLED:-false}
-      - MASSIVE_RATE_LIMIT_CALLS=${MASSIVE_RATE_LIMIT_CALLS:-4}
-      - MASSIVE_RATE_LIMIT_WINDOW=${MASSIVE_RATE_LIMIT_WINDOW:-60.0}
-      - ALPHAVANTAGE_API_KEY=${ALPHAVANTAGE_API_KEY:-}
-      - PRIMARY_DATA_PROVIDER=${PRIMARY_DATA_PROVIDER:-}
-      - FALLBACK_DATA_PROVIDER=${FALLBACK_DATA_PROVIDER:-}
-      - DEFAULT_DATA_PROVIDER=${DEFAULT_DATA_PROVIDER:-fallback}
-      - ENABLE_UNIVERSAL_ALERT_SCHEDULER=${ENABLE_UNIVERSAL_ALERT_SCHEDULER:-true}
-      - ENABLE_ALERT_SCAN_SCHEDULER=${ENABLE_ALERT_SCAN_SCHEDULER:-false}
-      - ENABLE_CUSTODIAN=${ENABLE_CUSTODIAN:-true}
-      - ENABLE_JOB_SCHEDULER=${ENABLE_JOB_SCHEDULER:-true}
-      - DB_POOL_SIZE=${DB_POOL_SIZE:-5}
-      - DB_MAX_OVERFLOW=${DB_MAX_OVERFLOW:-5}
-      - DB_POOL_TIMEOUT_SECONDS=${DB_POOL_TIMEOUT_SECONDS:-30}
-      - PYTHONPATH=/app
-      - UVICORN_WORKERS=${UVICORN_WORKERS:-1}
+      <<: *job-runtime-env
+      # API-only toggles — schedulers/queue flags the headless
+      # worker processes never read
+      ENABLE_JOB_QUEUE: ${ENABLE_JOB_QUEUE:-false}
+      ENABLE_UNIVERSAL_ALERT_SCHEDULER: ${ENABLE_UNIVERSAL_ALERT_SCHEDULER:-true}
+      ENABLE_ALERT_SCAN_SCHEDULER: ${ENABLE_ALERT_SCAN_SCHEDULER:-false}
+      ENABLE_CUSTODIAN: ${ENABLE_CUSTODIAN:-true}
+      ENABLE_JOB_SCHEDULER: ${ENABLE_JOB_SCHEDULER:-true}
+      UVICORN_WORKERS: ${UVICORN_WORKERS:-1}
     depends_on:
       postgres:
         condition: service_healthy
@@ -233,20 +273,7 @@ services:
       context: .
       dockerfile: python-worker/Dockerfile
     environment:
-      - LOG_LEVEL=${LOG_LEVEL:-INFO}
-      - ENVIRONMENT=${ENVIRONMENT:-development}
-      - PYTHON_GRPC_URL=go-api:50051
-      - REDIS_URL=redis://redis:6379/0
-      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-trading}:${POSTGRES_PASSWORD:-trading-dev}@pgbouncer:5432/${POSTGRES_DB:-trading_system}?sslmode=disable}
-      - SUPABASE_URL=${SUPABASE_URL:-}
-      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:-}
-      - SUPABASE_DB_URL=${SUPABASE_DB_URL:-}
-      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
-      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
-      - LITELLM_PROXY_URL=${LITELLM_PROXY_URL:-}
-      - LITELLM_MASTER_KEY=${LITELLM_MASTER_KEY:-}
-      - FINNHUB_API_KEY=${FINNHUB_API_KEY:-}
-      - PYTHONPATH=/app
+      <<: *job-runtime-env
     volumes:
       - ./db:/app/db
     depends_on:
@@ -275,23 +302,9 @@ services:
     env_file:
       - .env
     environment:
-      - LOG_LEVEL=${LOG_LEVEL:-INFO}
-      - ENVIRONMENT=${ENVIRONMENT:-development}
-      - PYTHON_GRPC_URL=go-api:50051
-      - REDIS_URL=redis://redis:6379/0
-      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-trading}:${POSTGRES_PASSWORD:-trading-dev}@pgbouncer:5432/${POSTGRES_DB:-trading_system}?sslmode=disable}
-      - PYTHONPATH=/app
-      - JOB_DISABLE_POSTPROCESSING=${JOB_DISABLE_POSTPROCESSING:-true}
-      - JOB_STREAM_KEY=ts:jobs
-      - JOB_STREAM_GROUP=python-workers
-      - JOB_STREAM_MAXLEN=${JOB_STREAM_MAXLEN:-10000}
-      - JOB_DLQ_STREAM_KEY=${JOB_DLQ_STREAM_KEY:-ts:jobs:dlq}
-      - JOB_DLQ_MAXLEN=${JOB_DLQ_MAXLEN:-2000}
-      - JOB_PENDING_MIN_IDLE_MS=${JOB_PENDING_MIN_IDLE_MS:-60000}
-      - JOB_PENDING_CLAIM_BATCH=${JOB_PENDING_CLAIM_BATCH:-10}
-      - JOB_PENDING_CLAIM_INTERVAL_SECONDS=${JOB_PENDING_CLAIM_INTERVAL_SECONDS:-5}
-      - JOB_RATE_LIMIT_FMP_CALLS=${JOB_RATE_LIMIT_FMP_CALLS:-0}
-      - JOB_RATE_LIMIT_FMP_WINDOW_SECONDS=${JOB_RATE_LIMIT_FMP_WINDOW_SECONDS:-0}
+      <<: [ *job-runtime-env, *job-stream-env ]
+      JOB_STREAM_KEY: ts:jobs
+      JOB_DLQ_STREAM_KEY: ${JOB_DLQ_STREAM_KEY:-ts:jobs:dlq}
     depends_on:
       postgres:
         condition: service_healthy
@@ -333,23 +346,9 @@ services:
     env_file:
       - .env
     environment:
-      - LOG_LEVEL=${LOG_LEVEL:-INFO}
-      - ENVIRONMENT=${ENVIRONMENT:-development}
-      - PYTHON_GRPC_URL=go-api:50051
-      - REDIS_URL=redis://redis:6379/0
-      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-trading}:${POSTGRES_PASSWORD:-trading-dev}@pgbouncer:5432/${POSTGRES_DB:-trading_system}?sslmode=disable}
-      - PYTHONPATH=/app
-      - JOB_DISABLE_POSTPROCESSING=${JOB_DISABLE_POSTPROCESSING:-true}
-      - JOB_STREAM_KEY=ts:jobs
-      - JOB_STREAM_GROUP=python-workers
-      - JOB_STREAM_MAXLEN=${JOB_STREAM_MAXLEN:-10000}
-      - JOB_DLQ_STREAM_KEY=${JOB_DLQ_STREAM_KEY:-ts:jobs:dlq}
-      - JOB_DLQ_MAXLEN=${JOB_DLQ_MAXLEN:-2000}
-      - JOB_PENDING_MIN_IDLE_MS=${JOB_PENDING_MIN_IDLE_MS:-60000}
-      - JOB_PENDING_CLAIM_BATCH=${JOB_PENDING_CLAIM_BATCH:-10}
-      - JOB_PENDING_CLAIM_INTERVAL_SECONDS=${JOB_PENDING_CLAIM_INTERVAL_SECONDS:-5}
-      - JOB_RATE_LIMIT_FMP_CALLS=${JOB_RATE_LIMIT_FMP_CALLS:-0}
-      - JOB_RATE_LIMIT_FMP_WINDOW_SECONDS=${JOB_RATE_LIMIT_FMP_WINDOW_SECONDS:-0}
+      <<: [ *job-runtime-env, *job-stream-env ]
+      JOB_STREAM_KEY: ts:jobs
+      JOB_DLQ_STREAM_KEY: ${JOB_DLQ_STREAM_KEY:-ts:jobs:dlq}
     depends_on:
       postgres:
         condition: service_healthy
@@ -385,23 +384,9 @@ services:
     env_file:
       - .env
     environment:
-      - LOG_LEVEL=${LOG_LEVEL:-INFO}
-      - ENVIRONMENT=${ENVIRONMENT:-development}
-      - PYTHON_GRPC_URL=go-api:50051
-      - REDIS_URL=redis://redis:6379/0
-      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-trading}:${POSTGRES_PASSWORD:-trading-dev}@pgbouncer:5432/${POSTGRES_DB:-trading_system}?sslmode=disable}
-      - PYTHONPATH=/app
-      - JOB_DISABLE_POSTPROCESSING=${JOB_DISABLE_POSTPROCESSING:-true}
-      - JOB_STREAM_KEY=ts:jobs:batch
-      - JOB_STREAM_GROUP=python-workers
-      - JOB_STREAM_MAXLEN=${JOB_STREAM_MAXLEN:-10000}
-      - JOB_DLQ_STREAM_KEY=ts:jobs:batch:dlq
-      - JOB_DLQ_MAXLEN=${JOB_DLQ_MAXLEN:-2000}
-      - JOB_PENDING_MIN_IDLE_MS=${JOB_PENDING_MIN_IDLE_MS:-60000}
-      - JOB_PENDING_CLAIM_BATCH=${JOB_PENDING_CLAIM_BATCH:-10}
-      - JOB_PENDING_CLAIM_INTERVAL_SECONDS=${JOB_PENDING_CLAIM_INTERVAL_SECONDS:-5}
-      - JOB_RATE_LIMIT_FMP_CALLS=${JOB_RATE_LIMIT_FMP_CALLS:-0}
-      - JOB_RATE_LIMIT_FMP_WINDOW_SECONDS=${JOB_RATE_LIMIT_FMP_WINDOW_SECONDS:-0}
+      <<: [ *job-runtime-env, *job-stream-env ]
+      JOB_STREAM_KEY: ts:jobs:batch
+      JOB_DLQ_STREAM_KEY: ts:jobs:batch:dlq
     depends_on:
       postgres:
         condition: service_healthy
