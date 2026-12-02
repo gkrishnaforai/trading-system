@@ -90,6 +90,10 @@ function JobRowView({ j }: { j: JobRow }) {
           <div className="pt-1 font-mono text-[11px] text-accent">
             ● running · started {ago(j.started_at)}
           </div>
+        ) : j.status === 'queued' ? (
+          <div className="pt-1 font-mono text-[11px] text-caution">
+            ◌ queued on ts:jobs — waiting for a worker
+          </div>
         ) : (
           <div className={`pt-1 font-mono text-[11px] ${err ? 'text-defensive' : 'text-muted'}`}>
             {err ? '✗' : j.last_run ? '✓' : ''} {ago(j.last_run)}
