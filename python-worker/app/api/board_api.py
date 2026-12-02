@@ -538,21 +538,40 @@ async def _j_flywheel():
     """Expectation-gap / flywheel scores for tracked symbols — ordered
     stalest-first so a timeout mid-run rotates coverage instead of
     starving a fixed tail (alphabetical order under the 50m cap is how
-    AVGO's row fossilized at its June print)."""
+    AVGO's row fossilized at its June print).
+
+    Stale-gated: the inputs are quarterly-cadence (income statement,
+    balance sheet, report dates), so recomputing the whole universe
+    twice daily is 550 symbols of identical work. A symbol runs when
+    (a) never computed, (b) its row is >15d old, or (c) its row
+    predates its last report — a fresh print invalidates it, so post-
+    earnings freshness is kept without the daily blast."""
     from app.signals.expectation_gap import refresh_flywheel
-    syms = await _tracked_symbols()
+    all_syms = await _tracked_symbols()
     try:
         rows = await asyncio.to_thread(
             db.execute_query,
             "SELECT x.symbol FROM unnest(string_to_array(:s,','))"
             " WITH ORDINALITY AS x(symbol, ord)"
             " LEFT JOIN symbol_flywheel f ON f.symbol = x.symbol"
+            " WHERE f.symbol IS NULL"
+            "    OR f.updated_at < now() - interval '15 days'"
+            "    OR (f.last_report_date IS NOT NULL"
+            "        AND f.updated_at <"
+            "            f.last_report_date::timestamptz)"
             " ORDER BY f.updated_at ASC NULLS FIRST, x.ord",
-            {"s": ",".join(syms)})
-        syms = [r["symbol"] for r in rows] or syms
+            {"s": ",".join(all_syms)})
+        # empty result = every symbol fresh — not a fallback case
+        due = [r["symbol"] for r in rows]
+        if len(due) < len(all_syms):
+            logger.info("flywheel stale-gate: %d/%d symbols due",
+                        len(due), len(all_syms))
+        all_syms = due
     except Exception:
-        pass
-    return await refresh_flywheel(syms, concurrency=8)
+        pass   # gate failed → full universe, same as before
+    if not all_syms:
+        return {"symbols": 0, "skipped": "all fresh"}
+    return await refresh_flywheel(all_syms, concurrency=8)
 
 
 async def _j_fwd_eps_repair():
