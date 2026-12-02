@@ -502,8 +502,13 @@ def _alert_scan_health() -> dict:
 async def health_check():
     """Health check endpoint"""
     try:
-        # Check database connection
-        db.execute_query("SELECT 1")
+        # Check database connection — via to_thread + wait_for: the raw
+        # call blocked the event loop on the pool's 30s wait, which both
+        # stalls concurrent requests and turns a slow pool into a
+        # healthcheck timeout. 10s ceiling: unhealthy fast beats
+        # hanging at the curl limit.
+        await asyncio.wait_for(
+            asyncio.to_thread(db.execute_query, "SELECT 1"), timeout=10)
         return {
             "status": "healthy",
             "service": "python-worker",
