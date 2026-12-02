@@ -239,6 +239,81 @@ def test_scheduled_retry_dlqs_at_cap(monkeypatch):
     assert dest == "dlq"                   # attempt 2 ≥ max(2) → DLQ
 
 
+def test_clear_queued_marker_clears_own_claim(monkeypatch):
+    import sys, types
+    cleared = []
+    monkeypatch.setitem(sys.modules, "app.workers.job_producer",
+                        types.SimpleNamespace(
+                            jobstate_get=lambda n: {
+                                "status": "queued", "claim": "c1"},
+                            clear_jobstate=lambda n: cleared.append(n)))
+    w = _worker()
+    w._clear_queued_marker("momentum", "c1")
+    assert cleared == ["momentum"]
+
+
+def test_clear_queued_marker_keeps_newer_claim(monkeypatch):
+    import sys, types
+    cleared = []
+    monkeypatch.setitem(sys.modules, "app.workers.job_producer",
+                        types.SimpleNamespace(
+                            jobstate_get=lambda n: {
+                                "status": "queued", "claim": "c2"},
+                            clear_jobstate=lambda n: cleared.append(n)))
+    w = _worker()
+    w._clear_queued_marker("momentum", "c1")   # superseded → not ours
+    assert cleared == []
+
+
+def test_scheduled_tick_dedupes_on_fresh_queued_marker(monkeypatch):
+    import asyncio
+    from app.api import board_api as ba
+    from app.workers import job_producer as jp
+    monkeypatch.setattr(jp, "jobstate_get", lambda n: {
+        "status": "queued", "claim": "c1", "queued_at": time.time()})
+    monkeypatch.setattr(
+        jp, "acquire_job_lock",
+        lambda *a: (_ for _ in ()).throw(AssertionError("lock touched")))
+    res = asyncio.run(ba.dispatch_named_job(
+        "momentum", triggered_by="scheduled"))
+    assert res == "already_running"
+
+
+def test_scheduled_tick_proceeds_on_stale_marker(monkeypatch):
+    import asyncio
+    from app.api import board_api as ba
+    from app.workers import job_producer as jp
+    enqueued = []
+    monkeypatch.setattr(jp, "jobstate_get", lambda n: {
+        "status": "queued", "claim": "c1",
+        "queued_at": time.time() - 3 * 3600})   # > 2h staleness bound
+    monkeypatch.setattr(jp, "acquire_job_lock", lambda n, ttl: "tok")
+    monkeypatch.setattr(jp, "stream_consumers", lambda k=None: 1)
+    monkeypatch.setattr(jp, "enqueue_scheduled_job",
+                        lambda *a, **k: enqueued.append(a) or "id")
+    monkeypatch.setattr(jp, "mark_jobstate", lambda *a: None)
+    res = asyncio.run(ba.dispatch_named_job(
+        "momentum", triggered_by="scheduled"))
+    assert res == "queued" and len(enqueued) == 1
+
+
+def test_manual_dispatch_supersedes_fresh_queued_marker(monkeypatch):
+    import asyncio
+    from app.api import board_api as ba
+    from app.workers import job_producer as jp
+    enqueued = []
+    monkeypatch.setattr(jp, "jobstate_get", lambda n: {
+        "status": "queued", "claim": "c1", "queued_at": time.time()})
+    monkeypatch.setattr(jp, "acquire_job_lock", lambda n, ttl: "tok")
+    monkeypatch.setattr(jp, "stream_consumers", lambda k=None: 1)
+    monkeypatch.setattr(jp, "enqueue_scheduled_job",
+                        lambda *a, **k: enqueued.append(a) or "id")
+    monkeypatch.setattr(jp, "mark_jobstate", lambda *a: None)
+    res = asyncio.run(ba.dispatch_named_job(
+        "momentum", triggered_by="manual"))
+    assert res == "queued" and len(enqueued) == 1
+
+
 def test_scheduler_lead_renew_acquire_deny(monkeypatch):
     from app.workers import job_producer as jp
     fake = MagicMock()

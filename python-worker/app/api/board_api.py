@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import time
 import traceback
 import uuid
@@ -1755,14 +1756,14 @@ _JOB_TIMEOUT = {
     "fragility":    5 * 60,
     "macro-snapshot": 3 * 60, "fund-snapshots": 120 * 60,
     "fund-flags": 8 * 60, "outcomes": 8 * 60, "leaps-mark": 5 * 60,
-    "regime": 5 * 60, "pilot": 8 * 60, "daily-calls": 5 * 60,
+    "regime": 8 * 60, "pilot": 8 * 60, "daily-calls": 5 * 60,
     "daily-puts": 5 * 60, "spec-incubator": 3 * 60,
-    "meta": 5 * 60, "event-day": 3 * 60, "morning-regime": 4 * 60,
+    "meta": 5 * 60, "event-day": 3 * 60, "morning-regime": 8 * 60,
     "etf-flows": 2 * 60, "strategy": 5 * 60, "hidden-gems": 5 * 60,
     "fred-macro": 3 * 60, "econ-cal-verify": 2 * 60,
     "econ-cal-poll": 2 * 60, "fv-backtest": 20 * 60,
     "fund-journal": 60 * 60, "hedge-universe": 15 * 60,
-    "sec-facts": 20 * 60, "sec-filings": 20 * 60,
+    "sec-facts": 20 * 60, "sec-filings": 30 * 60,
     "weekly-review": 15 * 60,
     "thesis-check": 40 * 60, "tier-sync": 5 * 60,
     "read-through": 8 * 60, "earnings-watch": 8 * 60,
@@ -1784,6 +1785,17 @@ _JOB_TIMEOUT = {
     "posture-eval": 5 * 60,
     "index-valuation": 2 * 60,
     "sec-book-load": 240 * 60, "sec-incremental": 90 * 60,
+}
+
+# Batch-lane members — jobs whose OBSERVED runs monopolize an
+# interactive worker for many minutes while 5-min cadence ticks
+# pile up behind them (swing-scan avg ~8.4min, sec-filings hit its
+# 20-min cap). Membership is by runtime profile, not declared
+# timeout — the timeout is a kill cap, not an estimate. The
+# >= 30-min timeout rule below still routes long-declared jobs
+# automatically; this set catches the sub-30-min heavies.
+_BATCH_JOBS = {
+    "swing-scan", "sec-filings", "sec-facts", "validate-test-suite",
 }
 
 async def _run_job(name: str, params: Optional[dict] = None):
@@ -1872,6 +1884,26 @@ async def dispatch_named_job(name: str,
     if params is not None:
         params = dict(params)
         params.setdefault("_triggered_by", triggered_by)
+    if triggered_by == "scheduled":
+        # queue-depth dedupe — the name-lock bounds RUN dedupe, but a
+        # deep backlog holds a tick queued past the lock TTL, so the
+        # scheduler's next tick re-fires a duplicate copy (the lock
+        # lapses; fencing later skips the stale one, but the stream
+        # still fills with dead entries). A fresh 'queued' marker in
+        # ts:jobstate dedupes at the source; a stale one means the
+        # queued message died silently (trim/quarantine) so the tick
+        # proceeds. Manual/heal kicks are exempt — they SHOULD
+        # supersede: their newer claim makes the queued copy a cheap
+        # fencing-skip rather than a refused kick.
+        st = await asyncio.to_thread(jp.jobstate_get, name)
+        if st.get("status") == "queued":
+            try:
+                age = time.time() - float(st.get("queued_at") or 0)
+            except (TypeError, ValueError):
+                age = float("inf")
+            if age < int(os.getenv("JOB_QUEUED_STALE_SECONDS",
+                                   str(2 * 3600))):
+                return "already_running"
     ttl = _JOB_TIMEOUT.get(name, 10 * 60) + 120
     token = await asyncio.to_thread(jp.acquire_job_lock, name, ttl)
     if token is None:
@@ -1880,7 +1912,8 @@ async def dispatch_named_job(name: str,
     # sec-book-load can't starve the 3-min cadence jobs (consumers
     # on ts:jobs:batch are dedicated to the heavy catalog entries)
     lane_stream = (os.getenv("JOB_BATCH_STREAM_KEY", "ts:jobs:batch")
-                   if _JOB_TIMEOUT.get(name, 10 * 60) >= 30 * 60
+                   if (_JOB_TIMEOUT.get(name, 10 * 60) >= 30 * 60
+                       or name in _BATCH_JOBS)
                    else None)
     consumers = await asyncio.to_thread(jp.stream_consumers, lane_stream)
     enqueued = await asyncio.to_thread(
@@ -1889,7 +1922,8 @@ async def dispatch_named_job(name: str,
         await asyncio.to_thread(jp.release_job_lock, name, token)
         raise HTTPException(
             503, f"job stream unreachable — {name} not queued")
-    jp.mark_jobstate(name, {"status": "queued", "claim": token})
+    jp.mark_jobstate(name, {"status": "queued", "claim": token,
+                            "queued_at": int(time.time())})
     if consumers == 0:
         logger.warning(
             "job %s queued but NO stream consumers attached — it "

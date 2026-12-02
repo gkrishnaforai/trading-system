@@ -1032,6 +1032,7 @@ class RedisStreamWorker:
         job_id = str(fields.get("job_id") or "")
         try:
             if job_id and self._is_job_done(job_id):
+                self._clear_queued_marker(name, claim)
                 return
             if job_id and not self._try_acquire_job_lock(job_id):
                 # peer consumer holds it — ack + re-enqueue, same as
@@ -1040,6 +1041,7 @@ class RedisStreamWorker:
                 # so deliveries_count can't bound this loop.
                 defer_n = int(fields.get("defer_count") or 0)
                 if defer_n >= self.max_defers:
+                    self._clear_queued_marker(name, claim)
                     self._quarantine(msg_id, fields)
                     return
                 self._xadd_trim(
@@ -1057,6 +1059,7 @@ class RedisStreamWorker:
                 logger.info(
                     "stale scheduled dispatch for %s skipped "
                     "(claim superseded)", name)
+                self._clear_queued_marker(name, claim)
                 return
             if name:
                 import asyncio
@@ -1096,6 +1099,7 @@ class RedisStreamWorker:
                 except Exception:
                     pass
             else:
+                self._clear_queued_marker(name, claim)
                 try:
                     self._xadd_trim(
                         self.dlq_stream_key,
@@ -1119,6 +1123,27 @@ class RedisStreamWorker:
                 except Exception:
                     pass
             self.r.xack(self.stream_key, self.group, msg_id)
+
+    def _clear_queued_marker(self, name: str, claim: str) -> None:
+        """Terminal-path hygiene — the 'queued' jobstate marker lets
+        scheduled-tick dispatch dedupe at the source, but a message
+        that dies unprocessed (dup-done / quarantine / superseded /
+        retry-cap DLQ) must not leave its marker pinned or the job
+        is deduped until the marker's staleness bound lapses. Claim-
+        matched: a newer dispatch's marker is never ours to clear —
+        on a fencing skip the marker usually already belongs to the
+        superseding claim, so this is a no-op then."""
+        if not name or not claim:
+            return
+        try:
+            from app.workers.job_producer import clear_jobstate, \
+                jobstate_get
+            st = jobstate_get(name)
+            if st.get("status") == "queued" and \
+                    st.get("claim") == claim:
+                clear_jobstate(name)
+        except Exception:
+            pass
 
     def _claim_still_current(self, name: str, claim: str) -> bool:
         """Fencing — this message may run only while its claim token

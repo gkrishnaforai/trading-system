@@ -201,6 +201,16 @@ def clear_jobstate(job: str) -> None:
         logger.debug(f"jobstate clear failed for {job}: {e}")
 
 
+def jobstate_get(job: str) -> dict:
+    """Single-entry read of ts:jobstate — per-dispatch dedupe checks
+    need one marker, not the whole snapshot."""
+    try:
+        raw = _get_client().hget(_STATE_KEY, job)
+        return json.loads(raw) if raw else {}
+    except Exception:
+        return {}
+
+
 def lock_token(name: str) -> Optional[str]:
     """Current holder of ts:joblock:<name>, if any — read-side of
     the heal path (release still goes through the Lua compare-del,
