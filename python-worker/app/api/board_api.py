@@ -1786,11 +1786,6 @@ _JOB_TIMEOUT = {
     "sec-book-load": 240 * 60, "sec-incremental": 90 * 60,
 }
 
-# Strong refs for fire-and-forget in-process job tasks — an
-# unreferenced create_task can be GC'd mid-run.
-_BG_JOB_TASKS: set = set()
-
-
 async def _run_job(name: str, params: Optional[dict] = None):
     label, fn = JOBS[name]
     # run_id — minted here, journaled into job_runs, and stamped on the
@@ -1855,18 +1850,24 @@ async def dispatch_named_job(name: str,
     """The single fire seam for a named JOBS job.
 
     Acquires the distributed lock (ts:joblock:<name> — dedupes
-    scheduler ticks, manual kicks, and replica races), then executes
-    on the stream when workers are attached, else in-process so a
-    worker-less deployment still runs. Returns 'queued' | 'started' |
-    'already_running'.
+    scheduler ticks, manual kicks, and replica races), then XADDs
+    onto the job stream — execution is always consumer-side.
+    Returns 'queued' | 'already_running'.
 
     params rides to jobs that accept them (validate-* scope/repair);
     triggered_by is stamped into params so ledgers record whether a
     run was manual, scheduled, or a sweep fan-out.
 
+    Decoupled ONLY — there is no in-process fallback. The stream is
+    the buffer: a kick with zero consumers still XADDs and sits
+    pending until a worker attaches (XAUTOCLAIM drains it then), and
+    an enqueue failure is an honest 503 — never a silent in-process
+    run that wedges the API process.
+
     Deliberately NOT routed here: _run_all and recompute-sheet —
     sequential chains whose stages read each other's just-written
-    output; scattering across workers would break the data deps."""
+    output; scattering across workers would break the data deps.
+    They call _run_job directly."""
     from app.workers import job_producer as jp
     if params is not None:
         params = dict(params)
@@ -1876,25 +1877,20 @@ async def dispatch_named_job(name: str,
     if token is None:
         return "already_running"
     consumers = await asyncio.to_thread(jp.stream_consumers)
-    if consumers > 0 and await asyncio.to_thread(
-            jp.enqueue_scheduled_job, name, token, params):
-        jp.mark_jobstate(name, {"status": "queued", "claim": token})
-        return "queued"
-
-    # In-process fallback, fire-and-forget: the caller's HTTP request
-    # must NOT be held for the job's full duration — a worker-less
-    # deployment made every manual kick block past the frontend's 20s
-    # AbortSignal ('worker unreachable' while the job ran fine).
-    # The lock is released inside the task when the run completes.
-    async def _in_process():
-        try:
-            await _run_job(name, params)
-        finally:
-            await asyncio.to_thread(jp.release_job_lock, name, token)
-    task = asyncio.create_task(_in_process())
-    _BG_JOB_TASKS.add(task)
-    task.add_done_callback(_BG_JOB_TASKS.discard)
-    return "started"
+    enqueued = await asyncio.to_thread(
+        jp.enqueue_scheduled_job, name, token, params)
+    if not enqueued:
+        await asyncio.to_thread(jp.release_job_lock, name, token)
+        raise HTTPException(
+            503, f"job stream unreachable — {name} not queued")
+    jp.mark_jobstate(name, {"status": "queued", "claim": token})
+    if consumers == 0:
+        logger.warning(
+            "job %s queued but NO stream consumers attached — it "
+            "sits pending on ts:jobs until a worker comes up "
+            "(compose 'workers' profile / python-worker-job-worker)",
+            name)
+    return "queued"
 
 
 # The Daily Sheet's real dependency chain — each job reads the
