@@ -48,9 +48,13 @@ async function proxy(
           res.headers.get('Content-Type') ?? 'application/json',
       },
     })
-  } catch {
+  } catch (e) {
+    // surface the failure class — 'fetch failed'/'ECONNREFUSED' means
+    // dead worker or wrong WORKER_URL; a timeout means the worker is
+    // up but starved. Swallowing it made every upstream fault look
+    // identical from the UI.
     return NextResponse.json(
-      { error: 'worker unreachable' }, { status: 502 },
+      { error: `worker unreachable: ${String(e)}` }, { status: 502 },
     )
   }
 }
