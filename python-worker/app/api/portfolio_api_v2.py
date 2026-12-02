@@ -1089,7 +1089,32 @@ async def search_stocks(
         """,
         [f"%{query}%"]
     )
-    
+    # provider fallback — a fresh listing (IPO day, new ticker) isn't
+    # in the local registry yet, so the dropdown shows nothing and the
+    # user can't confirm the entity. Merge FMP /search-name hits so the
+    # real company name/exchange is visible before they commit it.
+    if len(stocks) < 20:
+        try:
+            from app.services.optimized_fmp_loader import (
+                optimized_fmp_loader)
+            seen = {r["symbol"] for r in stocks}
+            for h in optimized_fmp_loader.search_symbol(query):
+                sym = str(h.get("symbol") or "").upper()
+                if not sym or sym in seen:
+                    continue
+                stocks.append({
+                    "symbol": sym,
+                    "company_name": h.get("name"),
+                    "exchange": (h.get("exchangeShortName")
+                                 or h.get("stockExchange")),
+                    "sector": None, "industry": None,
+                    "market_cap": h.get("marketCap"),
+                })
+                seen.add(sym)
+                if len(stocks) >= 20:
+                    break
+        except Exception:
+            pass  # provider down — local results still serve
     return stocks
 
 @router.get("/stocks/{symbol}", response_model=Dict[str, Any])
