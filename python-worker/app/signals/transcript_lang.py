@@ -52,8 +52,6 @@ ROLES = {
                   "COHR", "CIEN", "LITE", "FN", "CLS", "SMCI", "DELL"],
 }
 _DOCS_BACK = 4                           # drift needs a QoQ sequence
-_SEC_UA = {"User-Agent": "TradingSystem research@tradingsystem.local",
-           "Accept-Encoding": "gzip, deflate"}
 
 SYSTEM_ROLE = """You are a forensic earnings analyst reading for EARLY
 evidence of an AI/datacenter capex cycle turn. Management changes its
@@ -94,88 +92,33 @@ RULES:
 # SEC EDGAR fetch — earnings-release exhibits (Item 2.02 / EX-99.1)
 # ------------------------------------------------------------------
 
-def _sec_get(url: str) -> Any:
-    import requests
-    r = requests.get(url, headers=_SEC_UA, timeout=20)
-    if r.status_code != 200:
-        return None
-    return r.json() if url.endswith(".json") else r.text
-
-
-def _cik_map() -> dict[str, int]:
-    from app.database import db
-    rows = db.execute_query(
-        "SELECT value FROM engine_weights WHERE key='sec:cik_map'")
-    if rows:
-        return rows[0]["value"] or {}
-    data = _sec_get("https://www.sec.gov/files/company_tickers.json")
-    out = {v["ticker"].upper(): int(v["cik_str"])
-           for v in (data or {}).values()}
-    if out:
-        db.execute_query(
-            "INSERT INTO engine_weights(key, value, updated_at)"
-            " VALUES ('sec:cik_map', CAST(:v AS jsonb), now())"
-            " ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value,"
-            " updated_at=now()", {"v": json.dumps(out)})
-    return out
-
-
-def _html_text(doc: str) -> str:
-    doc = re.sub(r"(?is)<(script|style).*?</\1>", " ", doc)
-    doc = re.sub(r"(?s)<[^>]+>", " ", doc)
-    doc = re.sub(r"&nbsp;?|&amp;", " ", doc)
-    return re.sub(r"\s+", " ", doc).strip()
-
-
 def _recent_earnings_docs(sym: str, n: int = _DOCS_BACK) -> list[dict]:
-    """Latest n earnings-release filings: {period, text}."""
-    cik = _cik_map().get(sym.upper())
+    """Latest n earnings-release filings: {period, text}. All EDGAR
+    I/O rides the shared gateway — typed EX-99 exhibit pick, shared
+    throttle + breaker + ledger."""
+    from app.providers import sec_edgar as E
+    cik = E.cik_for(sym)
     if not cik:
         return []
-    subs = _sec_get(
-        f"https://data.sec.gov/submissions/CIK{cik:010d}.json")
-    recent = (((subs or {}).get("filings") or {}).get("recent")) or {}
-    forms = recent.get("form") or []
-    items = recent.get("items") or []
-    accs = recent.get("accessionNumber") or []
-    dates = recent.get("reportDate") or recent.get("filingDate") or []
     hits = []
-    for i, f in enumerate(forms):
-        if f != "8-K" or i >= len(accs):
+    for e in (E.submissions(sym) or {}).get("events") or []:
+        if e.get("form") != "8-K":
             continue
-        it = str(items[i] if i < len(items) else "")
-        if "2.02" not in it and "2.02" not in it.replace(" ", ""):
+        if "2.02" not in str(e.get("items") or "").replace(" ", ""):
             continue                            # earnings-release 8-Ks
-        hits.append({"acc": accs[i].replace("-", ""),
-                     "date": str(dates[i])[:10]})
+        hits.append({"acc": e["accession_number"],
+                     "date": str(e.get("report_period") or
+                                 e.get("filing_date") or "")[:10]})
         if len(hits) >= n + 1:
             break
     docs = []
     for h in hits[:n]:
-        idx = _sec_get(
-            f"https://www.sec.gov/Archives/edgar/data/{cik}/"
-            f"{h['acc']}/index.json")
-        names = [it["name"] for it in
-                 ((idx or {}).get("directory") or {})
-                 .get("item") or []]
-        # prefer the exhibit (EX-99.1 = the press release), else the
-        # largest .htm document
-        cands = [nm for nm in names if nm.lower().endswith(".htm")]
-        ex = [nm for nm in cands if re.search(r"(ex|x)99|press|earn|release",
-                                             nm, re.I)]
-        target = (ex or cands or [None])[0]
-        if not target:
-            continue
-        raw = _sec_get(f"https://www.sec.gov/Archives/edgar/data/{cik}/"
-                       f"{h['acc']}/{target}")
-        if not raw:
-            continue
-        text = _html_text(str(raw))
-        if len(text) < 1500:
+        pick = E.filing_document_by_type(cik, h["acc"], want=("EX-99",))
+        if not pick or len(pick["text"]) < 1500:
             continue
         d = h["date"]
         q = (int(d[5:7]) - 1) // 3 + 1          # quarter of report date
-        docs.append({"period": f"{d[:4]}Q{q}", "text": text})
+        docs.append({"period": f"{d[:4]}Q{q}", "text": pick["text"]})
     return docs
 
 

@@ -39,42 +39,8 @@ _LARGE_BUY_USD = 250_000
 # ── SEC EDGAR source — primary: free, authoritative Form 4s ─────────
 # Finnhub's /stock/insider-transactions is paid-tier and fails silently
 # on free keys (returns [], not an error) — EDGAR is the source of
-# record. All HTTP rides the shared breaker/ledger like every provider.
-
-# SEC rejects requests without a real-format contact UA (403, not 429)
-_EDGAR_UA = {"User-Agent": "trading-system research contact@example.com"}
-_TICKER_CIK: dict = {}
-_TICKER_CIK_AT = 0.0
-
-
-def _edgar_get(url: str) -> bytes:
-    """Breaker-gated fetch — EDGAR outages ledger like any provider."""
-    import requests
-    from app.utils.http_resilience import breaker, fail, ProviderDown
-    if not breaker("sec_edgar").allow():
-        raise ProviderDown("sec_edgar circuit open — failing fast")
-    try:
-        r = requests.get(url, headers=_EDGAR_UA, timeout=15)
-        r.raise_for_status()
-        breaker("sec_edgar").success()
-        return r.content
-    except Exception as e:
-        fail("sec_edgar", url, e)
-        raise
-
-
-def _cik_for(symbol: str) -> Optional[str]:
-    """ticker → 10-digit CIK via the SEC mapping file (cached 24h)."""
-    import json as _json
-    import time
-    global _TICKER_CIK, _TICKER_CIK_AT
-    if not _TICKER_CIK or time.time() - _TICKER_CIK_AT > 86400:
-        data = _json.loads(_edgar_get(
-            "https://www.sec.gov/files/company_tickers.json"))
-        _TICKER_CIK = {v["ticker"].upper(): str(v["cik_str"]).zfill(10)
-                       for v in data.values()}
-        _TICKER_CIK_AT = time.time()
-    return _TICKER_CIK.get(symbol.upper())
+# record. All HTTP rides sec_edgar's shared gateway (throttle +
+# breaker + fetch_failures ledger).
 
 
 def _parse_form4(xml: bytes, accession: str, filing_date: str) -> list[dict]:
@@ -125,49 +91,38 @@ def _parse_form4(xml: bytes, accession: str, filing_date: str) -> list[dict]:
 def _edgar_transactions(symbol: str, max_filings: int = 8) -> list[dict]:
     """Recent Form 4s for a symbol from EDGAR — real filings, parsed
     tx rows, accession refs for audit."""
-    import json as _json
-    cik = _cik_for(symbol)
+    import re as _re2
+    from app.providers import sec_edgar as E
+    cik = E.cik_for(symbol)
     if not cik:
         return []
-    sub = _json.loads(_edgar_get(
-        f"https://data.sec.gov/submissions/CIK{cik}.json"))
-    rec = (sub.get("filings") or {}).get("recent") or {}
-    forms, accs, dates, docs = (rec.get("form") or [],
-                              rec.get("accessionNumber") or [],
-                              rec.get("filingDate") or [],
-                              rec.get("primaryDocument") or [])
     out = []
     n = 0
-    for i, form in enumerate(forms):
-        if form != "4" or n >= max_filings:
+    for e in (E.submissions(symbol) or {}).get("events") or []:
+        if e.get("form") != "4" or n >= max_filings:
             continue
         n += 1
-        acc = accs[i].replace("-", "")
+        acc = e["accession_number"]
         try:
-            # folder listing names the real doc — filers vary
-            # (form4.xml vs xslF345X06/ownership.xml vs 4.xml)
-            folder = _edgar_get(
-                f"https://www.sec.gov/Archives/edgar/data/"
-                f"{int(cik)}/{acc}/")
-            import re as _re2
-            hrefs = _re2.findall(r'href="([^"]+\.xml)"',
-                                 folder.decode("utf-8", "ignore"))
-            want = (docs[i] if i < len(docs) and docs[i]
-                    else "").split("/")[-1]
-            doc = next((h for h in hrefs if h.endswith(f"/{want}")
-                        or h == want), None) or next(
-                (h for h in hrefs
-                 if not _re2.search(r"(^|/)R\d+\.xml$|report", h)),
-                hrefs[0] if hrefs else None)
+            # primary_document points at the XSLT-RENDERED view
+            # (xslF345X06/wk-form4_*.xml is HTML) — the raw ownership
+            # XML is the same basename at the filing's top level
+            doc = (e.get("primary_document") or "").split("/")[-1]
+            if not doc:
+                xmls = [it["name"]
+                        for it in E.document_index(cik, acc)
+                        if it["name"].lower().endswith(".xml")
+                        and not _re2.search(r"R\d+\.xml$|report",
+                                            it["name"])]
+                doc = xmls[0] if xmls else None
             if not doc:
                 continue
-            xml = _edgar_get(
-                f"https://www.sec.gov/Archives/edgar/data/"
-                f"{int(cik)}/{acc}/{doc.rsplit('/', 1)[-1]}")
-            out.extend(_parse_form4(xml, accs[i], dates[i]))
+            xml = E.fetch_document(cik, acc, doc)
+            if xml:
+                out.extend(_parse_form4(xml, acc, e.get("filing_date")))
         except Exception:
             logger.warning("edgar form4 fetch failed %s %s",
-                           symbol, accs[i])
+                           symbol, acc)
     return out
 
 

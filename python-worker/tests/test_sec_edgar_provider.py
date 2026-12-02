@@ -30,6 +30,10 @@ class _Resp:
     def __init__(self, payload=None, text=None):
         self._payload, self.text = payload, text
 
+    @property
+    def content(self):
+        return (self.text or "").encode()
+
     def json(self):
         return self._payload
 
@@ -236,3 +240,127 @@ def test_foreign_private_issuers_return_no_releases(monkeypatch):
     _release_env(monkeypatch, subs,
                  docs={"e1.htm": _DOC, "e2.htm": _DOC})
     assert E.recent_8k_releases("TSM", days=400) == []
+
+
+# ---------- F. typed document selection (Phase B) ----------
+
+_INDEX_HTM = """
+<table class="tableFile" summary="Document Format Files">
+<tr><th>Seq</th><th>Description</th><th>Document</th><th>Type</th>
+    <th>Size</th></tr>
+<tr><td>1</td><td>8-K</td><td><a href="cover.htm">cover.htm</a></td>
+    <td>8-K</td><td>8000</td></tr>
+<tr><td>2</td><td>Press release</td>
+    <td><a href="a2026q3ex991.htm">a2026q3ex991.htm</a></td>
+    <td>EX-99.1</td><td>30000</td></tr>
+<tr><td>3</td><td>Slides</td><td><a href="slides.htm">slides.htm</a>
+    </td><td>EX-99.2</td><td>60000</td></tr>
+<tr><td>4</td><td></td><td><a href="logo.jpg">logo.jpg</a></td>
+    <td>GRAPHIC</td><td>40000</td></tr>
+</table>
+<table class="tableFile2" summary="Data Files">
+<tr><td>5</td><td>XSD</td><td><a href="x.xsd">x.xsd</a></td>
+    <td>EX-101.SCH</td><td>3650</td></tr>
+</table>"""
+
+
+def _index_env(monkeypatch, items, index_page=_INDEX_HTM, docs=None):
+    _patch_cik(monkeypatch)
+    fetched = []
+
+    def fake_get(url, timeout=30):
+        if url.endswith("index.json"):
+            return _Resp(payload={"directory": {"item": items}})
+        if url.endswith("-index.htm") or url.endswith("-index.html"):
+            return _Resp(text=index_page) if index_page else None
+        for name, text in (docs or {}).items():
+            if url.endswith(name):
+                fetched.append(name)
+                return _Resp(text=text)
+        return None
+
+    monkeypatch.setattr(E, "_get", fake_get)
+    return fetched
+
+
+def test_document_index_maps_declared_types(monkeypatch):
+    items = [{"name": "cover.htm", "size": 8000},
+             {"name": "a2026q3ex991.htm", "size": 30000},
+             {"name": "logo.jpg", "size": 40000},
+             {"name": "acc-1-index.htm", "size": 30000}]
+    _index_env(monkeypatch, items)
+    idx = E.document_index("320193", "acc-1")
+    by_name = {it["name"]: it["type"] for it in idx}
+    assert by_name["a2026q3ex991.htm"] == "EX-99.1"
+    assert by_name["logo.jpg"] == "GRAPHIC"
+    assert by_name["cover.htm"] == "8-K"
+
+
+def test_by_type_prefers_declared_ex99_over_bigger_docs(monkeypatch):
+    """The old heuristic took the largest .htm — a slide deck or
+    graphic-heavy exhibit could beat the press release. Declared
+    TYPE wins: the 30k EX-99.1 beats a 60k deck AND both EX-99
+    variants are eligible (largest of typed)."""
+    items = [{"name": "cover.htm", "size": 8000},
+             {"name": "a2026q3ex991.htm", "size": 30000},
+             {"name": "slides.htm", "size": 60000},
+             {"name": "R1.htm", "size": 99000},
+             {"name": "acc-1-index.htm", "size": 30000}]
+    fetched = _index_env(
+        monkeypatch, items,
+        docs={"slides.htm": _DOC, "a2026q3ex991.htm": _DOC})
+    pick = E.filing_document_by_type("320193", "acc-1",
+                                     primary="cover.htm")
+    # slides.htm is EX-99.2 — also 'EX-99' typed, larger → wins.
+    # (prefix match on want=('EX-99',) covers numbered exhibits)
+    assert fetched == ["slides.htm"]
+    assert pick["name"] == "slides.htm"
+
+
+def test_by_type_narrows_to_exact_exhibit(monkeypatch):
+    items = [{"name": "a2026q3ex991.htm", "size": 30000},
+             {"name": "slides.htm", "size": 60000},
+             {"name": "acc-1-index.htm", "size": 30000}]
+    _index_env(monkeypatch, items,
+               docs={"a2026q3ex991.htm": _DOC})
+    pick = E.filing_document_by_type("320193", "acc-1",
+                                     want=("EX-99.1",))
+    assert pick["name"] == "a2026q3ex991.htm"
+
+
+def test_by_type_falls_back_to_largest_without_types(monkeypatch):
+    """No index page → no types → the legacy largest-real-.htm pick
+    still operates."""
+    items = [{"name": "cover.htm", "size": 8000},
+             {"name": "press.htm", "size": 30000},
+             {"name": "deck.htm", "size": 60000}]
+    _index_env(monkeypatch, items, index_page=None,
+               docs={"deck.htm": _DOC})
+    pick = E.filing_document_by_type("320193", "acc-1",
+                                     primary="cover.htm")
+    assert pick["name"] == "deck.htm"
+
+
+def test_by_type_min_chars_rejects_stubs(monkeypatch):
+    items = [{"name": "tiny.htm", "size": 100},
+             {"name": "acc-1-index.htm", "size": 30000}]
+    _index_env(monkeypatch, items,
+               docs={"tiny.htm": "<p>see exhibit</p>"})
+    assert E.filing_document_by_type("320193", "acc-1",
+                                     primary="tiny.htm",
+                                     min_chars=500) is None
+
+
+def test_fetch_document_returns_raw_bytes(monkeypatch):
+    _patch_cik(monkeypatch)
+    monkeypatch.setattr(E, "_get", lambda url, timeout=30:
+                        _Resp(text="<xml>doc</xml>"))
+    out = E.fetch_document("320193", "acc-1", "form4.xml")
+    assert out == b"<xml>doc</xml>"
+
+
+def test_doc_url_is_canonical():
+    assert E.doc_url("0000320193", "0000320193-26-000024",
+                     "a.htm") == (
+        "https://www.sec.gov/Archives/edgar/data/320193/"
+        "000032019326000024/a.htm")

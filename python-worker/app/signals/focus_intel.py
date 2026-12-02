@@ -182,57 +182,32 @@ def _collect_pt(fmp, sym: str) -> list[dict]:
     return out
 
 
-_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
-_SUBM_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
-# SEC rejects bot-looking agents — needs a real contact format
-_UA = {"User-Agent": "ResearchAgent/1.0 contact@example.com"}
 _FORMS = {"8-K": 4, "8-K/A": 4, "10-Q": 3, "10-K": 3, "SC 13D": 4,
           "SC 13D/A": 4, "SC 13G": 2, "SC 13G/A": 2}
-_cik_cache: dict[str, int] = {}
-
-
-def _edgar_cik(sym: str) -> Optional[int]:
-    if not _cik_cache:
-        try:
-            import requests
-            rows = requests.get(_TICKERS_URL, headers=_UA, timeout=20).json()
-            for v in rows.values():
-                _cik_cache[str(v["ticker"]).upper()] = int(v["cik_str"])
-        except Exception as exc:
-            logger.debug("edgar tickers: %s", exc)
-    return _cik_cache.get(sym)
 
 
 def _collect_filings(sym: str, days: int = 21) -> list[dict]:
-    cik = _edgar_cik(sym)
-    if not cik:
+    """SEC filings → event rows. All EDGAR I/O via the shared
+    sec_edgar gateway (one throttle, breaker, ledger)."""
+    from app.providers import sec_edgar as E
+    sub = E.submissions(sym)
+    if not sub:
         return []
-    try:
-        import requests
-        sub = requests.get(_SUBM_URL.format(cik=cik), headers=_UA,
-                           timeout=20).json()
-    except Exception as exc:
-        logger.debug("edgar submissions %s: %s", sym, exc)
-        return []
-    rec = (sub.get("filings") or {}).get("recent") or {}
-    forms, dates, accs = (rec.get("form") or [], rec.get("filingDate") or [],
-                          rec.get("accessionNumber") or [])
-    docs, descs = (rec.get("primaryDocument") or [],
-                   rec.get("primaryDocDescription") or [])
+    cik = sub["cik"]
     cutoff = datetime.now(timezone.utc).date() - timedelta(days=days)
     out = []
-    for i, form in enumerate(forms):
+    for e in sub.get("events") or []:
+        form = e.get("form") or ""
         try:
-            fd = datetime.fromisoformat(str(dates[i])).date()
+            fd = datetime.fromisoformat(str(e.get("filing_date"))).date()
         except Exception:
             continue
         if fd < cutoff or form not in _FORMS:
             continue
-        acc = (accs[i] if i < len(accs) else "").replace("-", "")
-        doc = docs[i] if i < len(docs) else ""
-        url = (f"https://www.sec.gov/Archives/edgar/data/{cik}/{acc}/{doc}"
-               if acc and doc else None)
-        desc = descs[i] if i < len(descs) else ""
+        acc = (e.get("accession_number") or "").replace("-", "")
+        doc = e.get("primary_document") or ""
+        url = (E.doc_url(cik, acc, doc) if acc and doc else None)
+        desc = e.get("primary_doc_description") or ""
         out.append({
             "symbol": sym, "source": "sec_filing",
             "eid": acc or _eid(sym, form, str(fd)),
@@ -243,7 +218,7 @@ def _collect_filings(sym: str, days: int = 21) -> list[dict]:
             "summary": desc, "url": url,
             "published_at": datetime(fd.year, fd.month, fd.day,
                                      tzinfo=timezone.utc),
-            "raw": {"form": form, "acc": accs[i] if i < len(accs) else None}})
+            "raw": {"form": form, "acc": e.get("accession_number")}})
     return out
 
 

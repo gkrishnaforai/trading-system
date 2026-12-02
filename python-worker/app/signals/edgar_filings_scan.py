@@ -30,11 +30,8 @@ _CHUNK = 50
 
 
 def _doc_url(cik: str, accn: str, primary: Optional[str]) -> Optional[str]:
-    if not primary:
-        return None
-    acc_nd = accn.replace("-", "")
-    return (f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/"
-            f"{acc_nd}/{primary}")
+    from app.providers import sec_edgar
+    return sec_edgar.doc_url(cik, accn, primary) if primary else None
 
 
 def _is_amendment(form: str) -> bool:

@@ -49,7 +49,15 @@ _cik_cache: dict[str, str] = {}
 
 
 def _get(url: str, timeout: int = 30) -> Optional[requests.Response]:
+    """The ONLY way EDGAR HTTP leaves this codebase — one session,
+    one throttle, the shared breaker + fetch_failures ledger. 4xx is
+    a routine miss (filing absent/moved); exceptions and 5xx are
+    provider health and get ledgered."""
     global _last_req
+    from app.utils.http_resilience import breaker, fail
+    if not breaker("sec_edgar").allow():
+        logger.debug("edgar breaker open — skipping %s", url)
+        return None
     with _lock:
         wait = _MIN_GAP - (time.monotonic() - _last_req)
         if wait > 0:
@@ -58,9 +66,15 @@ def _get(url: str, timeout: int = 30) -> Optional[requests.Response]:
     try:
         r = _session.get(url, timeout=timeout)
         if r.status_code == 200:
+            breaker("sec_edgar").success()
             return r
-        logger.debug("edgar %s → %s", url, r.status_code)
+        if r.status_code >= 500:
+            fail("sec_edgar", url,
+                 RuntimeError(f"HTTP {r.status_code}"))
+        else:
+            logger.debug("edgar %s → %s", url, r.status_code)
     except Exception as exc:
+        fail("sec_edgar", url, exc)
         logger.debug("edgar %s failed: %s", url, exc)
     return None
 
@@ -125,6 +139,7 @@ def submissions(symbol: str, include_older: bool = False) -> Optional[dict]:
         adts = block.get("acceptanceDateTime", [])
         rdates = block.get("reportDate", [])
         pdocs = block.get("primaryDocument", [])
+        pdescs = block.get("primaryDocDescription", [])
         items_l = block.get("items", [])
         for i, form in enumerate(forms):
             acc = str(accs[i]) if i < len(accs) else None
@@ -137,6 +152,8 @@ def submissions(symbol: str, include_older: bool = False) -> Optional[dict]:
                 "acceptance_datetime": adts[i] if i < len(adts) else None,
                 "report_period": rdates[i] if i < len(rdates) else None,
                 "primary_document": (pdocs[i] if i < len(pdocs) else None),
+                "primary_doc_description":
+                    (pdescs[i] if i < len(pdescs) else None),
                 "items": items_l[i] if i < len(items_l) else None,
             })
 
@@ -214,45 +231,19 @@ def recent_8k_releases(symbol: str, days: int = 120,
             continue
         if filed < cutoff:
             continue
-        acc = str(accs[i]).replace("-", "")
-        # the 8-K's filing index lists EX-99.1 (the actual press
-        # release); fall back to the primary doc when the index
-        # doesn't surface it
-        idx_r = _get(_DOC_URL.format(cik=str(int(cik)), acc_nodash=acc,
-                                   name="index.json"))
-        exhibit = None
+        acc = str(accs[i])
         primary = docs[i] if i < len(docs) else None
-        if idx_r:
-            try:
-                # the EX-99 press release is the largest .htm in the
-                # filing — excluding R*.htm (XBRL report renders),
-                # index files, and the 8-K cover (primary doc)
-                cands = []
-                for it in idx_r.json()["directory"]["item"]:
-                    n = str(it.get("name") or "")
-                    if (n.endswith(".htm") and n != primary
-                            and not re.match(r"R\d+\.htm", n)
-                            and "index" not in n):
-                        cands.append((int(it.get("size") or 0), n))
-                if cands:
-                    exhibit = max(cands)[1]
-            except Exception:
-                pass
-        doc = exhibit or primary
-        if not doc:
+        # filer-declared TYPE names the press release (EX-99.*);
+        # the largest-.htm heuristic is only the fallback when the
+        # index doesn't surface types
+        pick = filing_document_by_type(cik, acc, primary=primary,
+                                       want=("EX-99",), min_chars=500)
+        if not pick:
             continue
-        doc_r = _get(_DOC_URL.format(cik=str(int(cik)), acc_nodash=acc,
-                                     name=doc), timeout=60)
-        if not doc_r:
-            continue
-        text = _extract_text(doc_r.text)
-        if len(text) < 500:
-            continue
-        out.append({"accession": str(accs[i]),
+        out.append({"accession": acc,
                     "filed": str(filed),
-                    "url": _DOC_URL.format(cik=str(int(cik)),
-                                           acc_nodash=acc, name=doc),
-                    "text": text})
+                    "url": pick["url"],
+                    "text": pick["text"]})
     return out
 
 
@@ -310,3 +301,116 @@ def recent_filings(symbol: str, forms: tuple = ("10-Q", "10-K"),
                     "period_end": (str(periods[i])
                                    if i < len(periods) else None)})
     return out
+
+
+def doc_url(cik: str, accession: str, name: str) -> str:
+    """The canonical Archives URL — every consumer builds the same
+    string (edgar_filings_scan, focus_intel, insider_flow used to
+    each format their own)."""
+    return _DOC_URL.format(cik=str(int(cik)),
+                           acc_nodash=str(accession).replace("-", ""),
+                           name=name)
+
+
+def fetch_document(cik: str, accession: str,
+                   name: str) -> Optional[bytes]:
+    """Raw bytes of one document — for consumers that parse the
+    structure themselves (Form 4 XML, DEFA14A). Text consumers want
+    filing_document / filing_document_by_type instead."""
+    if not cik or not accession or not name:
+        return None
+    r = _get(doc_url(cik, accession, name), timeout=60)
+    return r.content if r else None
+
+
+_INDEX_PAGE_RE = re.compile(r"-index\.html?$", re.I)
+_RFILE_RE = re.compile(r"R\d+\.htm$", re.I)
+
+
+def _format_files_types(html: str) -> dict[str, str]:
+    """'{acc}-index.htm' → {filename: SGML TYPE}. The 'Document
+    Format Files' table is the filer-declared type manifest —
+    EX-99.1 vs 8-K vs GRAPHIC vs EX-101.* — so document selection
+    doesn't guess from names or sizes."""
+    m = re.search(
+        r'<table[^>]*summary="Document Format Files"[^>]*>(.*?)</table>',
+        html, re.S | re.I)
+    if not m:
+        return {}
+    types: dict[str, str] = {}
+    for row in re.findall(r"<tr[^>]*>(.*?)</tr>", m.group(1),
+                          re.S | re.I):
+        cells = re.findall(r"<td[^>]*>(.*?)</td>", row, re.S | re.I)
+        if len(cells) < 4:
+            continue
+        name = re.sub(r"<[^>]+>", "", cells[2]).strip()
+        typ = re.sub(r"<[^>]+>", "", cells[3]).strip()
+        if name:
+            types[name] = typ
+    return types
+
+
+def document_index(cik: str, accession: str) -> list[dict]:
+    """One filing's document manifest — [{name, size, type}].
+    index.json supplies name/size; the '{acc}-index.htm[l]' format-
+    files table supplies the declared TYPE ('' when unavailable)."""
+    r = _get(doc_url(cik, accession, "index.json"))
+    if not r:
+        return []
+    try:
+        items = r.json()["directory"]["item"]
+    except Exception:
+        return []
+    types: dict[str, str] = {}
+    page = next((str(it.get("name")) for it in items
+                 if _INDEX_PAGE_RE.search(str(it.get("name") or ""))),
+                None)
+    if page:
+        pr = _get(doc_url(cik, accession, page), timeout=30)
+        if pr:
+            types = _format_files_types(pr.text)
+    out = []
+    for it in items:
+        name = str(it.get("name") or "")
+        if not name:
+            continue
+        out.append({"name": name,
+                    "size": int(it.get("size") or 0),
+                    "type": types.get(name, "")})
+    return out
+
+
+def _is_real_htm(name: str, primary: Optional[str]) -> bool:
+    return (name.lower().endswith((".htm", ".html"))
+            and name != primary
+            and not _RFILE_RE.search(name)
+            and "index" not in name.lower())
+
+
+def filing_document_by_type(cik: str, accession: str,
+                            primary: Optional[str] = None,
+                            want: tuple = ("EX-99",),
+                            min_chars: int = 0) -> Optional[dict]:
+    """Pick + fetch + extract one document by declared SGML TYPE —
+    'EX-99' covers every EX-99.x press-release exhibit; multiple
+    matches take the largest. Falls back to the largest real .htm
+    (the old heuristic) when types are absent, then to the primary
+    doc. Returns {name, url, text} or None."""
+    items = document_index(cik, accession)
+    pick = None
+    if items:
+        real = [it for it in items if _is_real_htm(it["name"], primary)]
+        typed = [it for it in real
+                 if any(it["type"].upper().startswith(w.upper())
+                        for w in want)]
+        pool = typed or real
+        if pool:
+            pick = max(pool, key=lambda it: it["size"])["name"]
+    name = pick or primary
+    if not name:
+        return None
+    text = filing_document(cik, accession, name)
+    if text is None or len(text) < min_chars:
+        return None
+    return {"name": name,
+            "url": doc_url(cik, accession, name), "text": text}
