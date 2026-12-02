@@ -169,6 +169,8 @@ services:
     networks:
       - trading-network
     restart: unless-stopped
+    labels:
+      - autoheal=true
     healthcheck:
       test: [ "CMD-SHELL", "curl -f http://127.0.0.1:8001/health || exit 1" ]
       interval: 30s
@@ -180,6 +182,26 @@ services:
         limits:
           cpus: '1.0'
           memory: 2.0G
+
+  # autoheal — the kubelet layer docker alone lacks: restarts
+  # containers whose HEALTHCHECK flips unhealthy (docker's restart
+  # policy only covers exits, not stuck-but-alive). Watches the
+  # docker socket; only touches containers labeled autoheal=true.
+  autoheal:
+    image: willfarrell/autoheal:latest
+    container_name: trading-system-autoheal
+    environment:
+      - AUTOHEAL_CONTAINER_LABEL=autoheal
+      - AUTOHEAL_INTERVAL=${AUTOHEAL_INTERVAL:-30}
+      - AUTOHEAL_START_PERIOD=${AUTOHEAL_START_PERIOD:-90}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.1'
+          memory: 0.1G
 
   # Scheduler (single instance) - polls Go API /api/v1/scheduler/tick
   scheduler:
@@ -282,6 +304,19 @@ services:
     restart: unless-stopped
     profiles:
       - workers
+    labels:
+      - autoheal=true
+    healthcheck:
+      # liveness = the worker's own heartbeat. The consume loop writes
+      # ts_epoch to ts:jobs:worker:health every ~10s; a wedged loop or
+      # a job past deadline stops the writes → unhealthy → autoheal
+      # restarts the container (and the in-process watchdog os._exit's
+      # first for hard-stuck jobs).
+      test: [ "CMD-SHELL", "python -c \"import os,time,redis;r=redis.from_url(os.environ['REDIS_URL']);v=r.hget(os.getenv('JOB_WORKER_HEALTH_KEY','ts:jobs:worker:health'),'ts_epoch');assert v and time.time()-float(v)<180\" || exit 1" ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
     command: [ "python", "app/workers/redis_stream_job_worker.py" ]
     deploy:
       replicas: ${JOB_WORKER_REPLICAS:-2}

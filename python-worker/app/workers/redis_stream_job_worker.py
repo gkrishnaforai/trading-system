@@ -1,5 +1,6 @@
 import json
 import os
+import threading
 import time
 import uuid
 from dataclasses import dataclass
@@ -148,6 +149,27 @@ class RedisStreamWorker:
         self._loop_error_count = 0
         self._last_loop_error_log_at = 0.0
         self.loop_error_log_interval_seconds = int(os.getenv("JOB_LOOP_ERROR_LOG_INTERVAL_SECONDS", "15"))
+
+        # liveness watchdog — the kubelet-probe equivalent. A job
+        # that overruns its deadline means this process is poison:
+        # wait_for CANNOT kill a to_thread zombie (the regex wedge)
+        # and asyncio.run then blocks forever in
+        # shutdown_default_executor. os._exit is the only remedy —
+        # docker's restart policy resurrects us and XAUTOCLAIM hands
+        # our pending messages to a live worker.
+        self._job_deadline_at: Optional[float] = None   # monotonic
+        self._progress_at = time.monotonic()
+        self.watchdog_grace_seconds = int(
+            os.getenv("JOB_WATCHDOG_GRACE_SECONDS", "60"))
+        self.watchdog_stall_seconds = int(
+            os.getenv("JOB_WATCHDOG_STALL_SECONDS", "300"))
+        # blanket deadline for non-scheduled payloads (no registry
+        # timeout); scheduled jobs tighten to _JOB_TIMEOUT per name
+        self.job_deadline_seconds = int(
+            os.getenv("JOB_WATCHDOG_JOB_DEADLINE_SECONDS", "1800"))
+        self.max_deliveries = int(
+            os.getenv("JOB_MAX_DELIVERIES", "5"))
+        self._watchdog_started = False
 
         self.r = redis.Redis.from_url(
             redis_url,
@@ -691,11 +713,54 @@ class RedisStreamWorker:
         messages = res[1] or []
         for msg_id, fields in messages:
             self._metric_reclaimed += 1
+            # poison bound — a message delivered max_deliveries times
+            # is a kill-switch input: each consumer it reaches dies on
+            # it. Quarantine to the DLQ instead of letting it
+            # crash-loop the whole group (the doc-extract wedge
+            # would have done exactly this).
+            if self._deliveries(msg_id) >= self.max_deliveries:
+                self._quarantine(msg_id, fields)
+                continue
             self._process_message(msg_id, fields, reclaimed=True)
 
         if messages:
             logger.info(f"Reclaimed {len(messages)} pending message(s) (stream={self.stream_key} group={self.group} consumer={self.consumer})")
             self._maybe_write_health()
+
+    def _deliveries(self, msg_id: str) -> int:
+        """Durable per-message delivery count from the PEL — survives
+        consumer restarts, unlike an in-process counter."""
+        try:
+            pend = self.r.xpending_range(
+                self.stream_key, self.group, min=msg_id, max=msg_id,
+                count=1)
+            if pend:
+                return int(pend[0].get("deliveries_count") or 0)
+        except Exception:
+            pass
+        return 0
+
+    def _quarantine(self, msg_id: str, fields: Dict[str, Any]):
+        """DLQ + ack a poison message so it can never crash-loop the
+        consumer group again."""
+        self._metric_dlq += 1
+        try:
+            self._xadd_trim(
+                self.dlq_stream_key,
+                {"job_id": fields.get("job_id"),
+                 "source_msg_id": msg_id,
+                 "job_type": fields.get("job_type"),
+                 "payload": fields.get("payload"),
+                 "error": f"poison: {self.max_deliveries} deliveries",
+                 "failed_at": time.strftime(
+                     "%Y-%m-%dT%H:%M:%SZ", time.gmtime())},
+                self.dlq_maxlen)
+        finally:
+            self.r.xack(self.stream_key, self.group, msg_id)
+        logger.error(
+            f"Quarantined poison message {msg_id} "
+            f"(type={fields.get('job_type')}) after "
+            f"{self.max_deliveries} deliveries → DLQ")
 
     def _job_done_key(self, job_id: str) -> str:
         return f"ts:job:done:{job_id}"
@@ -751,6 +816,7 @@ class RedisStreamWorker:
                 self.health_key,
                 mapping={
                     "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                    "ts_epoch": str(now),   # healthcheck reads this
                     "consumer": self.consumer,
                     "stream": self.stream_key,
                     "group": self.group,
@@ -864,7 +930,13 @@ class RedisStreamWorker:
                 return
             if name:
                 import asyncio
-                from app.api.board_api import _run_job
+                from app.api.board_api import _run_job, _JOB_TIMEOUT
+                # tighten the blanket deadline to this job's real
+                # timeout — past it, the watchdog kills the process
+                self._job_deadline_at = (
+                    time.monotonic()
+                    + _JOB_TIMEOUT.get(name, 10 * 60)
+                    + self.watchdog_grace_seconds)
                 p = payload.get("params")
                 params = json.loads(p) if isinstance(p, str) and p \
                     else (p if isinstance(p, dict) else None)
@@ -901,6 +973,17 @@ class RedisStreamWorker:
             self.r.xack(self.stream_key, self.group, msg_id)
 
     def _process_message(self, msg_id: str, fields: Dict[str, Any], reclaimed: bool = False):
+        # watchdog deadline for the whole dispatch — cleared on exit;
+        # _run_scheduled_job tightens it to the name's _JOB_TIMEOUT
+        self._job_deadline_at = (time.monotonic()
+                                 + self.job_deadline_seconds
+                                 + self.watchdog_grace_seconds)
+        try:
+            self._dispatch_message(msg_id, fields, reclaimed)
+        finally:
+            self._job_deadline_at = None
+
+    def _dispatch_message(self, msg_id: str, fields: Dict[str, Any], reclaimed: bool = False):
         job_type = fields.get("job_type")
         raw_payload = fields.get("payload")
         if job_type not in {"portfolio_data_load", "portfolio_analysis", "portfolio_rebalance", "trading_decision_v3", "fair_value_warmup", "scheduled_job"} or not raw_payload:
@@ -1245,8 +1328,45 @@ class RedisStreamWorker:
             self.stream_maxlen,
         )
 
+    def _watchdog_loop(self):
+        """Daemon thread — exits the process when the worker can't
+        prove liveness. Two triggers:
+          1. in-flight job past _job_deadline_at (set per message;
+             covers blocked-loop AND zombie-to_thread cases)
+          2. consume loop itself stalled (no job running, yet no
+             iteration progress — e.g. a hung blocking call)
+        The only safe recovery is process death → docker restart →
+        XAUTOCLAIM reassigns our pending messages."""
+        while True:
+            time.sleep(10)
+            now = time.monotonic()
+            dl = self._job_deadline_at
+            if dl is not None:
+                if now > dl:
+                    logger.error(
+                        "JOB_WATCHDOG: in-flight job exceeded its "
+                        "deadline — exiting for restart "
+                        "(consumer=%s)", self.consumer)
+                    os._exit(2)
+                continue
+            stall = now - self._progress_at
+            if stall > self.watchdog_stall_seconds:
+                logger.error(
+                    "JOB_WATCHDOG: consume loop stalled %.0fs — "
+                    "exiting for restart (consumer=%s)",
+                    stall, self.consumer)
+                os._exit(2)
+
+    def _start_watchdog(self):
+        if self._watchdog_started:
+            return
+        self._watchdog_started = True
+        threading.Thread(target=self._watchdog_loop,
+                         name="job-watchdog", daemon=True).start()
+
     def run_forever(self):
         logger.info(f"Starting RedisStreamWorker consumer={self.consumer} group={self.group} stream={self.stream_key}")
+        self._start_watchdog()
         # Ensure Redis is reachable before creating consumer group.
         # If Redis was restarted, the consumer group can disappear even if the stream key exists.
         self._wait_for_redis()
@@ -1263,6 +1383,7 @@ class RedisStreamWorker:
 
         while True:
             try:
+                self._progress_at = time.monotonic()
                 self._maybe_reclaim_pending()
                 self._maybe_write_health()
                 resp = self.r.xreadgroup(
