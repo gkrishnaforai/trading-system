@@ -82,13 +82,16 @@ class RateLimiter:
                     )
                     return True
                 
-                # No capacity, calculate wait time
+                # No capacity, calculate wait time — floored so the
+                # retry always goes through the outside-lock sleep.
+                # A continue INSIDE the lock spins grab/recompute/release
+                # thousands of times/sec when several threads hover at
+                # the token boundary — a lock convoy that burned ~1 core
+                # on prod (7 flywheel threads, FMP dropping conns).
                 oldest_call = self._call_times[0]
-                wait_time = (oldest_call + self.time_window) - current_time
-                
-                # If wait time is negative or very small, try again immediately
-                if wait_time <= 0.01:
-                    continue
+                wait_time = max(
+                    (oldest_call + self.time_window) - current_time,
+                    0.001)
             
             # Wait outside the lock to allow other threads to proceed
             if timeout is not None:
@@ -103,17 +106,12 @@ class RateLimiter:
                     return False
                 
                 wait_time = min(wait_time, remaining_timeout)
-            else:
-                # Wait indefinitely
-                if wait_time <= 0:
-                    continue  # Retry immediately
-            
-            if wait_time > 0:
-                logger.debug(
-                    f"{self.name}: Rate limit reached. "
-                    f"Waiting {wait_time:.2f}s for next available slot"
-                )
-                time.sleep(wait_time)
+
+            logger.debug(
+                f"{self.name}: Rate limit reached. "
+                f"Waiting {wait_time:.2f}s for next available slot"
+            )
+            time.sleep(wait_time)
             
             # Continue loop to retry
     
