@@ -1786,6 +1786,10 @@ _JOB_TIMEOUT = {
     "sec-book-load": 240 * 60, "sec-incremental": 90 * 60,
 }
 
+# Strong refs for fire-and-forget in-process job tasks — an
+# unreferenced create_task can be GC'd mid-run.
+_BG_JOB_TASKS: set = set()
+
 
 async def _run_job(name: str, params: Optional[dict] = None):
     label, fn = JOBS[name]
@@ -1876,10 +1880,20 @@ async def dispatch_named_job(name: str,
             jp.enqueue_scheduled_job, name, token, params):
         jp.mark_jobstate(name, {"status": "queued", "claim": token})
         return "queued"
-    try:
-        await _run_job(name, params)
-    finally:
-        await asyncio.to_thread(jp.release_job_lock, name, token)
+
+    # In-process fallback, fire-and-forget: the caller's HTTP request
+    # must NOT be held for the job's full duration — a worker-less
+    # deployment made every manual kick block past the frontend's 20s
+    # AbortSignal ('worker unreachable' while the job ran fine).
+    # The lock is released inside the task when the run completes.
+    async def _in_process():
+        try:
+            await _run_job(name, params)
+        finally:
+            await asyncio.to_thread(jp.release_job_lock, name, token)
+    task = asyncio.create_task(_in_process())
+    _BG_JOB_TASKS.add(task)
+    task.add_done_callback(_BG_JOB_TASKS.discard)
     return "started"
 
 
