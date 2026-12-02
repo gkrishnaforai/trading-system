@@ -366,3 +366,52 @@ def test_exhibit_text_miss_fetches_and_stores(monkeypatch):
            if "INSERT INTO edgar_documents" in sql]
     assert ins and ins[0]["n"] == "pr.htm" \
         and ins[0]["t"] == "EX-99.1"
+
+
+# ---------- G. pathological-input bound (the prod wedge) ----------
+
+def test_scans_bounded_on_periodless_megadoc():
+    """The old lazy-wildcard patterns backtracked combinatorially on
+    table-heavy docs (few periods = whole-doc wildcards): 5 chained
+    wildcards → a worker thread at 100% CPU starving the event loop —
+    the exact prod wedge. _SENT_RE is one greedy pass; this doc is
+    the worst case and must finish in well under a second."""
+    import time
+    from app.signals import doc_extract as dx
+    # ~200KB, almost no periods, dense with bait: expect + $ + vs +
+    # previously fragments that never order into a real revision —
+    # maximal backtracking surface for the old pattern
+    bait = ("expects revenue above $400 million and gross margin "
+            "expansion versus the street while prior forecasts "
+            "compared to earlier guidance targets ")
+    text = bait * 4000 + "."
+    t0 = time.monotonic()
+    de._revision_scan(text, set())
+    de._guidance_scan(text, set())
+    assert time.monotonic() - t0 < 2.0
+
+
+def test_revision_scan_still_finds_real_revisions():
+    """Ordering preserved: expect < new$ < vs < prior$ < previously."""
+    r = de._revision_scan(
+        "Management expects FY27 revenue of $10 billion, down from "
+        "$12 billion previously forecast. ", set())
+    assert r and r[0]["value"] == 10e9 and r[0]["prior_value"] == 12e9
+
+
+def test_revision_scan_rejects_unordered_text():
+    """'previously ... expects' must NOT fire — order is positional,
+    not just presence."""
+    r = de._revision_scan(
+        "Revenue was previously $12 billion and the company expects "
+        "margin expansion versus peers. ", set())
+    assert r == []
+
+
+def test_guidance_scan_money_must_follow_verb():
+    """'$5B last year, expects growth' — money before the verb is not
+    a forward commitment."""
+    r = de._guidance_scan(
+        "Revenue of $5 billion was reported last year and management "
+        "expects continued growth in Q3 FY27. ", set())
+    assert r == []

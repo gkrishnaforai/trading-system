@@ -148,7 +148,24 @@ def _fact_check(claim: dict) -> dict:
 # claims and may drop a revision; the pattern is regex-catchable so
 # a named-driver guide cut can never silently miss the journal.
 _MONEY = r"\$?\s*([\d.,]+)\s*([BbMm]|[Bb]illion|[Mm]illion)?"
-_REV_RE = None
+# deterministic sentence chunker — ONE greedy pass, strictly O(n):
+# content is a run of (single-decimal number | non-period) ending at
+# a period. The '\d\.\d' alternative keeps '4.2'-style decimals
+# inside the sentence. This replaces the old multi-lazy-wildcard
+# patterns — five chained (?:\d\.\d|[^.])*? groups backtracked
+# combinatorially on table-heavy filings (few periods = whole-doc
+# wildcards) and burned a worker thread at 100% CPU until the event
+# loop starved. Keyword anchors are now checked by POSITION below,
+# preserving the original ordering semantics.
+_SENT_RE = re.compile(r"(?:\d\.\d|[^.])+\.")
+_EXPECT_RE = re.compile(
+    r"expect|forecast|anticipate|project|guid|now see|estimate", re.I)
+_VS_RE = re.compile(
+    r"vs\.?|versus|compared to|above|below|down from|up from|from",
+    re.I)
+_PREV_RE = re.compile(r"previous|prior|earlier|forecast", re.I)
+_FWD_RE = re.compile(
+    r"expect|forecast|anticipate|project|guid|target|now see", re.I)
 _METRIC_HINTS = [
     (r"ad(vertis\w*)? rev", "ad_revenue"),
     (r"(?:total )?revenue|sales", "revenue"),
@@ -178,34 +195,37 @@ def _num(num: str, unit: str):
     return v
 
 
+def _money_in(sent: str, lo: int, hi: int):
+    """First qualifying money value inside [lo, hi) — qualifying =
+    '$'-marked or unit-suffixed (bare digits aren't commitments)."""
+    for x in re.finditer(_MONEY, sent):
+        if not (lo <= x.start() < hi):
+            continue
+        if "$" not in x.group(0) and not x.group(2):
+            continue
+        n = _num(x.group(1), x.group(2))
+        if n is not None:
+            return n
+    return None
+
+
 def _revision_scan(text: str, covered: set) -> list:
     """Sentences of the form 'figure vs ~$X previously' → synthetic
     driver claims for revisions the LLM didn't claim. covered = the
-    normalized quotes already claimed (don't duplicate)."""
-    global _REV_RE
-    if _REV_RE is None:
-        _REV_RE = re.compile(
-            r"((?:\d\.\d|[^.])*?(?:expect|forecast|anticipate|project|"
-            r"guid|now see|estimate)(?:\d\.\d|[^.])*?" + _MONEY +
-            r"(?:\d\.\d|[^.])*?(?:vs\.?|versus|compared to|above|"
-            r"below|down from|up from|from)(?:\d\.\d|[^.])*?" + _MONEY +
-            r"(?:\d\.\d|[^.])*?(?:previous|prior|earlier|forecast)"
-            r"(?:\d\.\d|[^.])*\.)",
-            re.I | re.S)
+    normalized quotes already claimed (don't duplicate). Anchors are
+    position-checked, ordered exactly as the old regex required:
+    expect < $ < vs < $ < previously."""
     out = []
-    for m in _REV_RE.finditer(text):
-        sent = re.sub(r"\s+", " ", m.group(1)).strip()
-        # value = first $-or-unit money, prior = second — bare digits
-        # ('Q2' → 2.0) poisoned new_v when taken from the regex groups
-        nums = []
-        for x in re.finditer(_MONEY, sent):
-            if "$" not in x.group(0) and not x.group(2):
-                continue
-            n = _num(x.group(1), x.group(2))
-            if n is not None:
-                nums.append(n)
-        new_v, prior_v = (nums[0], nums[1]) if len(nums) >= 2 \
-            else (None, None)
+    for m in _SENT_RE.finditer(text):
+        sent = re.sub(r"\s+", " ", m.group(0)).strip()
+        sl = sent.lower()
+        e = _EXPECT_RE.search(sl)
+        v = _VS_RE.search(sl, e.end()) if e else None
+        p = _PREV_RE.search(sl, v.end()) if v else None
+        if not (e and v and p):
+            continue
+        new_v = _money_in(sent, e.end(), v.start())
+        prior_v = _money_in(sent, v.end(), p.start())
         if new_v is None or prior_v is None or new_v == prior_v:
             continue
         if _norm(sent) in covered:
@@ -240,26 +260,24 @@ def _guidance_scan(text: str, covered: set) -> list:
     expectation sentences (not management promises), and non-money
     numbers ('expects 15% growth' is not a $ commitment). A '$X to $Y'
     range commits to its midpoint."""
-    global _GUID_RE
-    if _GUID_RE is None:
-        _GUID_RE = re.compile(
-            r"((?:\d\.\d|[^.])*?(?:expect|forecast|anticipate|project|"
-            r"guid|target|now see)(?:\d\.\d|[^.])*?" + _MONEY +
-            r"(?:\d\.\d|[^.])*\.)",
-            re.I | re.S)
     out = []
-    for m in _GUID_RE.finditer(text):
-        sent = re.sub(r"\s+", " ", m.group(1)).strip()
+    for m in _SENT_RE.finditer(text):
+        sent = re.sub(r"\s+", " ", m.group(0)).strip()
         sl = sent.lower()
         if re.search(r"\bvs\.?\b|versus|previously|prior|earlier", sl):
             continue
         if _ANALYST_RE.search(sl):
+            continue
+        e = _FWD_RE.search(sl)
+        if not e:
             continue
         per = re.search(r"\b(20\d\d|fy\s*'?20?\d\d|q[1-4]\b)", sl)
         if not per:
             continue   # no period anchor — not a quarter commitment
         nums = []
         for x in re.finditer(_MONEY, sent):
+            if x.start() < e.end():
+                continue   # the commitment number follows the verb
             raw = x.group(0)
             if "$" not in raw and not x.group(2):
                 continue   # bare %/counts aren't commitments
