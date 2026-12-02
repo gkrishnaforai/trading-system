@@ -733,7 +733,11 @@ async def _j_sec_filings(params: Optional[dict] = None) -> dict:
     params.days: lookback for the submissions scan (default 120; a
     backfill kick uses ~1500 for four years). params.max_filings:
     per-symbol cap (default 3). Every unprocessed release is one
-    LLM call — a deep backfill spends real tokens, deliberately."""
+    LLM call — a deep backfill spends real tokens, deliberately.
+    params.reprocess_zero_claims: retry releases that journaled
+    claims=0 — an LLM-outage window leaves permanently-deduped
+    accessions with no extraction. Off by default so the 20-min
+    cadence never re-spends."""
     from app.signals import earnings_release
     p = params or {}
     syms = p.get("symbols")
@@ -748,7 +752,8 @@ async def _j_sec_filings(params: Optional[dict] = None) -> dict:
     days = max(7, min(int(p.get("days", 120)), 2500))
     mf = max(1, min(int(p.get("max_filings", 3)), 20))
     return await asyncio.to_thread(
-        earnings_release.run, syms, days, mf)
+        earnings_release.run, syms, days, mf,
+        bool(p.get("reprocess_zero_claims")))
 
 
 async def _j_edgar_filings_scan() -> dict:

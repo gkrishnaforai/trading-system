@@ -11,9 +11,11 @@ import app.api.board_api as ba
 def _captured(monkeypatch):
     got = {}
 
-    def fake_run(symbols, days=120, max_filings=3):
+    def fake_run(symbols, days=120, max_filings=3,
+                 reprocess_zero_claims=False):
         got.update(symbols=symbols, days=days,
-                   max_filings=max_filings)
+                   max_filings=max_filings,
+                   reprocess_zero_claims=reprocess_zero_claims)
         return {"analyzed": 0}
 
     async def fake_tracked():
@@ -51,6 +53,19 @@ def test_no_params_cron_path_unchanged(monkeypatch):
     asyncio.run(ba._j_sec_filings())
     assert got["symbols"] == ["AAA", "BBB"]
     assert got["days"] == 120 and got["max_filings"] == 3
+
+
+def test_reprocess_zero_claims_passthrough(monkeypatch):
+    """Manual backfills can retry zero-claim accessions; the bare
+    cron call must never set it (weekly token re-spend)."""
+    got = _captured(monkeypatch)
+    asyncio.run(ba._j_sec_filings(
+        {"symbols": "AAPL", "reprocess_zero_claims": True}))
+    assert got["reprocess_zero_claims"] is True
+
+    got2 = _captured(monkeypatch)
+    asyncio.run(ba._j_sec_filings())
+    assert got2["reprocess_zero_claims"] is False
 
 
 def test_days_and_filings_clamped(monkeypatch):

@@ -20,14 +20,21 @@ logger = logging.getLogger(__name__)
 
 
 def run(symbols: list[str], days: int = 120,
-        max_filings: int = 3) -> dict[str, Any]:
+        max_filings: int = 3,
+        reprocess_zero_claims: bool = False) -> dict[str, Any]:
     from app.database import db
     from app.providers import sec_edgar
     from app.signals import doc_extract, sec_fundamentals
 
     sec_fundamentals.ensure_table()
-    done = {r["accession"] for r in db.execute_query(
-        "SELECT accession FROM sec_filings_processed")}
+    # accession → claims count. A release analyzed while the LLM was
+    # down (or every claim died at grounding) journals claims=0 and
+    # would otherwise be closed forever — reprocess_zero_claims lets a
+    # manual backfill retry exactly those, never legit-empty docs
+    # repeatedly (the knob is param-gated: the 20-min cron never
+    # re-spends the tokens).
+    done = {r["accession"]: r["claims"] for r in db.execute_query(
+        "SELECT accession, claims FROM sec_filings_processed")}
 
     filings = analyzed = claims = 0
     errors: list[str] = []
@@ -40,7 +47,9 @@ def run(symbols: list[str], days: int = 120,
             continue
         for rel in rels:
             filings += 1
-            if rel["accession"] in done:
+            prev = done.get(rel["accession"])
+            if prev is not None and not (
+                    reprocess_zero_claims and not prev):
                 continue
             try:
                 res = doc_extract.analyze(

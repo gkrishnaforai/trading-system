@@ -16,6 +16,7 @@ export function GuidanceBackfill() {
   const [days, setDays] = useState('1500')
   const [maxFilings, setMaxFilings] = useState('8')
   const [busy, setBusy] = useState(false)
+  const [reprocess, setReprocess] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
 
   async function kick() {
@@ -26,6 +27,7 @@ export function GuidanceBackfill() {
     if (days.trim()) params.days = parseInt(days.trim(), 10) || 120
     if (maxFilings.trim())
       params.max_filings = parseInt(maxFilings.trim(), 10) || 3
+    if (reprocess) params.reprocess_zero_claims = true
     const qs = `?params=${encodeURIComponent(JSON.stringify(params))}`
     try {
       const res = await fetch(
@@ -66,6 +68,14 @@ export function GuidanceBackfill() {
         placeholder="max filings/symbol (8)"
         className="w-48 rounded-lg border border-hairline bg-canvas px-3 py-1.5 font-mono text-xs outline-none focus:border-accent/50"
       />
+      <label
+        className="flex cursor-help items-center gap-1.5 text-[11px] text-muted"
+        title="retry releases that produced zero claims — releases analyzed while the LLM was down are deduped forever without this. One LLM call per retried filing.">
+        <input type="checkbox" checked={reprocess}
+          onChange={(e) => setReprocess(e.target.checked)}
+          className="accent-accent" />
+        retry zero-claim
+      </label>
       <button
         onClick={kick}
         disabled={busy}
