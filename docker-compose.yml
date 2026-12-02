@@ -317,7 +317,9 @@ services:
       start_period: 90s
     command: [ "python", "app/workers/redis_stream_job_worker.py" ]
     deploy:
-      replicas: ${JOB_WORKER_REPLICAS:-2}
+      # no replicas — Coolify injects container_name per service,
+      # which compose forbids with replicas>1. A second consumer is
+      # a duplicate service block, not a replica count.
       resources:
         limits:
           cpus: '0.75'
