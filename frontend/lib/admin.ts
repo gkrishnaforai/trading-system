@@ -16,6 +16,7 @@ export type JobRow = {
   next_run?: string | null
   running?: boolean
   started_at?: string | null
+  status?: string | null        // 'queued' rides ts:jobstate between kick and pickup
 }
 
 export type JobRun = {
