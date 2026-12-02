@@ -302,8 +302,6 @@ services:
     networks:
       - trading-network
     restart: unless-stopped
-    profiles:
-      - workers
     labels:
       - autoheal=true
     healthcheck:
