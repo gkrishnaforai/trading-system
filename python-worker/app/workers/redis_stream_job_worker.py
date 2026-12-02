@@ -1,5 +1,7 @@
 import json
 import os
+import signal
+import socket
 import threading
 import time
 import uuid
@@ -112,7 +114,29 @@ class RedisStreamWorker:
         self.redis_url = redis_url
         self.stream_key = stream_key
         self.group = group
-        self.consumer = consumer or f"worker-{uuid.uuid4()}"
+        # stable identity = container hostname (docker sets HOSTNAME);
+        # restarts reuse the same consumer name instead of stacking
+        # uuid ghosts in the group. Explicit env still wins.
+        self.consumer = (
+            consumer
+            or os.getenv("JOB_STREAM_CONSUMER")
+            or socket.gethostname()
+            or f"worker-{uuid.uuid4()}")
+        self._stopping = threading.Event()
+        self._inflight_msg_id: Optional[str] = None
+        self._reclaimed_pending: Dict[str, Dict[str, Any]] = {}
+        self._last_visibility_extend = 0.0
+        self.visibility_extend_seconds = int(
+            os.getenv("JOB_VISIBILITY_EXTEND_SECONDS", "25"))
+        self._last_janitor_at = 0.0
+        self.janitor_interval_seconds = int(
+            os.getenv("JOB_JANITOR_INTERVAL_SECONDS", "3600"))
+        self.janitor_idle_ms = int(
+            os.getenv("JOB_JANITOR_IDLE_MS", str(3600 * 1000)))
+        self.scheduled_max_attempts = int(
+            os.getenv("JOB_SCHEDULED_MAX_ATTEMPTS", "3"))
+        self.max_defers = int(
+            os.getenv("JOB_MAX_DEFERS", "50"))
         self.block_ms = block_ms
         self.max_retries = max_retries
         self.idle_retry_seconds = idle_retry_seconds
@@ -136,7 +160,12 @@ class RedisStreamWorker:
 
         self.job_done_ttl_seconds = int(os.getenv("JOB_DONE_TTL_SECONDS", str(7 * 24 * 3600)))
         self.job_lock_ttl_seconds = int(os.getenv("JOB_LOCK_TTL_SECONDS", str(30 * 60)))
-        self.health_key = os.getenv("JOB_WORKER_HEALTH_KEY", "ts:jobs:worker:health")
+        # per-consumer health — a shared hash lets a healthy peer's
+        # writes mask a wedged worker (autoheal goes blind). Each
+        # container's healthcheck reads only its own key.
+        self.health_key_base = os.getenv(
+            "JOB_WORKER_HEALTH_KEY", "ts:jobs:worker:health")
+        self.health_key = f"{self.health_key_base}:{self.consumer}"
         self._health_last_write_at = 0.0
         self.health_write_interval_seconds = int(os.getenv("JOB_WORKER_HEALTH_WRITE_INTERVAL_SECONDS", "10"))
         self._metric_reclaimed = 0
@@ -683,7 +712,12 @@ class RedisStreamWorker:
         self._last_claim_at = now
 
         try:
-            # XAUTOCLAIM returns (next_start_id, [(msg_id, fields), ...], deleted)
+            # JUSTID — claims ownership without incrementing
+            # deliveries_count. Reclaim loops run every few seconds;
+            # counting each sweep toward the poison bound would
+            # quarantine healthy long-waiting messages. Our own
+            # ts:job:reclaims counter is the durable poison record.
+            # Returns (next_start_id, [msg_id, ...], deleted_ids).
             res = self.r.xautoclaim(
                 name=self.stream_key,
                 groupname=self.group,
@@ -691,6 +725,7 @@ class RedisStreamWorker:
                 min_idle_time=self.pending_min_idle_ms,
                 start_id=self._pending_claim_start_id,
                 count=self.pending_claim_batch,
+                justid=True,
             )
         except Exception as e:
             self._metric_claim_errors += 1
@@ -711,21 +746,101 @@ class RedisStreamWorker:
             pass
 
         messages = res[1] or []
-        for msg_id, fields in messages:
+        for msg_id in messages:
+            if (msg_id in self._reclaimed_pending
+                    or msg_id == self._inflight_msg_id):
+                continue
             self._metric_reclaimed += 1
-            # poison bound — a message delivered max_deliveries times
+            # poison bound — a message claimed max_deliveries times
             # is a kill-switch input: each consumer it reaches dies on
-            # it. Quarantine to the DLQ instead of letting it
-            # crash-loop the whole group (the doc-extract wedge
-            # would have done exactly this).
-            if self._deliveries(msg_id) >= self.max_deliveries:
+            # it. Reclaims are counted in our own durable counter
+            # (JUSTID claims don't bump deliveries_count, so true
+            # re-deliveries after process death still accrue) and
+            # quarantine to the DLQ instead of letting it crash-loop
+            # the whole group.
+            reclaims = self._bump_reclaim_count(msg_id)
+            if reclaims >= self.max_deliveries:
+                fields = self._fields_for(msg_id) or {}
                 self._quarantine(msg_id, fields)
                 continue
-            self._process_message(msg_id, fields, reclaimed=True)
+            fields = self._fields_for(msg_id)
+            if fields is None:
+                # trimmed while pending — nothing left to run; ack
+                # it out of the PEL so it stops resurfacing
+                try:
+                    self.r.xack(self.stream_key, self.group, msg_id)
+                except Exception:
+                    pass
+                continue
+            # claimed to self.consumer — the main loop picks it up
+            # from _reclaimed_pending and processes serially.
+            self._reclaimed_pending[msg_id] = fields
 
         if messages:
             logger.info(f"Reclaimed {len(messages)} pending message(s) (stream={self.stream_key} group={self.group} consumer={self.consumer})")
             self._maybe_write_health()
+
+    def _bump_reclaim_count(self, msg_id: str) -> int:
+        """Durable poison counter — survives consumer restarts. Kept
+        in our own key (not deliveries_count) because visibility
+        extends use JUSTID claims which deliberately don't bump it."""
+        key = f"ts:job:reclaims:{msg_id}"
+        try:
+            n = self.r.incr(key)
+            self.r.expire(key, 24 * 3600)
+            return int(n or 0)
+        except Exception:
+            return 0
+
+    def _fields_for(self, msg_id: str) -> Optional[Dict[str, Any]]:
+        try:
+            rows = self.r.xrange(self.stream_key, min=msg_id,
+                                 max=msg_id, count=1)
+            return rows[0][1] if rows else None
+        except Exception:
+            return None
+
+    def _extend_inflight_visibility(self):
+        """SQS ChangeMessageVisibility equivalent — self-claim the
+        in-flight message with JUSTID (resets idle, no delivery bump)
+        so a healthy long-running job is never reclaimed mid-flight.
+        Runs ahead of pending_min_idle_ms, which only exists for true
+        orphans."""
+        msg_id = self._inflight_msg_id
+        now = time.time()
+        if not msg_id or now - self._last_visibility_extend \
+                < self.visibility_extend_seconds:
+            return
+        self._last_visibility_extend = now
+        try:
+            self.r.xautoclaim(
+                name=self.stream_key, groupname=self.group,
+                consumername=self.consumer, min_idle_time=0,
+                start_id=msg_id, count=1, justid=True)
+        except Exception:
+            pass
+
+    def _prune_ghost_consumers(self):
+        """Janitor — consumer names outlive their containers (each
+        restart minted a uuid before we moved to hostnames). A dead
+        consumer's name sits in the group forever; drop entries that
+        have been idle past the threshold AND hold nothing pending.
+        Pending-bearing ghosts keep their name so their messages stay
+        attributable — XAUTOCLAIM rescues the work either way."""
+        now = time.time()
+        if now - self._last_janitor_at < self.janitor_interval_seconds:
+            return
+        self._last_janitor_at = now
+        try:
+            for c in self.r.xinfo_consumers(self.stream_key, self.group):
+                if (c.get("name") != self.consumer
+                        and int(c.get("pending") or 0) == 0
+                        and int(c.get("idle") or 0) > self.janitor_idle_ms):
+                    self.r.xgroup_delconsumer(
+                        self.stream_key, self.group, c["name"])
+                    logger.info("Pruned ghost consumer %s", c["name"])
+        except Exception:
+            pass
 
     def _deliveries(self, msg_id: str) -> int:
         """Durable per-message delivery count from the PEL — survives
@@ -920,13 +1035,28 @@ class RedisStreamWorker:
                 return
             if job_id and not self._try_acquire_job_lock(job_id):
                 # peer consumer holds it — ack + re-enqueue, same as
-                # the main path's lock_not_acquired deferral
+                # the main path's lock_not_acquired deferral. Defer
+                # count is capped: each re-enqueue mints a NEW entry,
+                # so deliveries_count can't bound this loop.
+                defer_n = int(fields.get("defer_count") or 0)
+                if defer_n >= self.max_defers:
+                    self._quarantine(msg_id, fields)
+                    return
                 self._xadd_trim(
                     self.stream_key,
                     {**fields,
+                     "defer_count": str(defer_n + 1),
                      "deferred_reason": "lock_not_acquired",
                      "deferred_from_msg_id": msg_id},
                     self.stream_maxlen)
+                return
+            if name and not self._claim_still_current(name, claim):
+                # fencing — a newer dispatch superseded this tick's
+                # claim (queue backlog + lock-TTL expiry replays every
+                # stale tick; the latest one wins, the rest skip)
+                logger.info(
+                    "stale scheduled dispatch for %s skipped "
+                    "(claim superseded)", name)
                 return
             if name:
                 import asyncio
@@ -948,21 +1078,39 @@ class RedisStreamWorker:
             logger.error(f"scheduled job {name} failed: {e}")
             if job_id:
                 self._release_job_lock(job_id)
-            try:
-                self._xadd_trim(
-                    self.dlq_stream_key,
-                    {
-                        "job_id": job_id,
-                        "source_msg_id": msg_id,
-                        "job_type": "scheduled_job",
-                        "payload": raw_payload,
-                        "error": str(e)[:500],
-                        "failed_at": time.strftime(
-                            "%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                    },
-                    self.dlq_maxlen)
-            except Exception:
-                pass
+            attempt = int(payload.get("attempt") or 0) + 1
+            if attempt < self.scheduled_max_attempts:
+                # bounded retry — transient provider errors shouldn't
+                # have to wait a full cadence for the next tick
+                try:
+                    payload["attempt"] = attempt
+                    self._xadd_trim(
+                        self.stream_key,
+                        {"job_id": str(uuid.uuid4()),
+                         "job_type": "scheduled_job",
+                         "payload": json.dumps(payload),
+                         "enqueued_at": time.strftime(
+                             "%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                         "retry_of_msg_id": msg_id},
+                        self.stream_maxlen)
+                except Exception:
+                    pass
+            else:
+                try:
+                    self._xadd_trim(
+                        self.dlq_stream_key,
+                        {
+                            "job_id": job_id,
+                            "source_msg_id": msg_id,
+                            "job_type": "scheduled_job",
+                            "payload": raw_payload,
+                            "error": str(e)[:500],
+                            "failed_at": time.strftime(
+                                "%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                        },
+                        self.dlq_maxlen)
+                except Exception:
+                    pass
         finally:
             if name and claim:
                 try:
@@ -972,15 +1120,37 @@ class RedisStreamWorker:
                     pass
             self.r.xack(self.stream_key, self.group, msg_id)
 
+    def _claim_still_current(self, name: str, claim: str) -> bool:
+        """Fencing — this message may run only while its claim token
+        still owns the producer name-lock, or when the lock has simply
+        expired with no successor (re-acquire it; exactly one of N
+        racing stale copies wins the SET NX). A different token means
+        a newer dispatch superseded this tick → skip."""
+        from app.workers.job_producer import _LOCK_PREFIX
+        try:
+            cur = self.r.get(f"{_LOCK_PREFIX}{name}")
+            if cur is not None:
+                return cur == claim
+            ttl = self.job_lock_ttl_seconds
+            return bool(self.r.set(f"{_LOCK_PREFIX}{name}", claim,
+                                   nx=True, ex=max(ttl, 60)))
+        except Exception:
+            return True  # Redis hiccup — run rather than drop work
+
     def _process_message(self, msg_id: str, fields: Dict[str, Any], reclaimed: bool = False):
         # watchdog deadline for the whole dispatch — cleared on exit;
-        # _run_scheduled_job tightens it to the name's _JOB_TIMEOUT
+        # _run_scheduled_job tightens it to the name's _JOB_TIMEOUT.
+        # _inflight_msg_id lets the watchdog thread extend this entry's
+        # PEL visibility so a healthy long job is never reclaimed.
         self._job_deadline_at = (time.monotonic()
                                  + self.job_deadline_seconds
                                  + self.watchdog_grace_seconds)
+        self._inflight_msg_id = msg_id
+        self._reclaimed_pending.pop(msg_id, None)
         try:
             self._dispatch_message(msg_id, fields, reclaimed)
         finally:
+            self._inflight_msg_id = None
             self._job_deadline_at = None
 
     def _dispatch_message(self, msg_id: str, fields: Dict[str, Any], reclaimed: bool = False):
@@ -1020,7 +1190,13 @@ class RedisStreamWorker:
             if not self._try_acquire_job_lock(job_id):
                 # Another worker is likely processing the same logical job_id.
                 # Keeping this entry pending leads to repeated re-delivery (PEL churn).
-                # Industry standard behavior: ACK and defer by re-enqueueing.
+                # Industry standard behavior: ACK and defer by re-enqueueing —
+                # capped, since each defer mints a new entry and
+                # deliveries_count can't bound the loop.
+                defer_n = int(fields.get("defer_count") or 0)
+                if defer_n >= self.max_defers:
+                    self._quarantine(msg_id, fields)
+                    return
                 try:
                     self.r.xack(self.stream_key, self.group, msg_id)
                 except Exception:
@@ -1032,6 +1208,7 @@ class RedisStreamWorker:
                             "job_id": job_id,
                             "job_type": job_type,
                             "payload": raw_payload,
+                            "defer_count": str(defer_n + 1),
                             "enqueued_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                             "deferred_reason": "lock_not_acquired",
                             "deferred_from_msg_id": msg_id,
@@ -1337,7 +1514,7 @@ class RedisStreamWorker:
              iteration progress — e.g. a hung blocking call)
         The only safe recovery is process death → docker restart →
         XAUTOCLAIM reassigns our pending messages."""
-        while True:
+        while not self._stopping.is_set():
             time.sleep(10)
             now = time.monotonic()
             dl = self._job_deadline_at
@@ -1348,14 +1525,29 @@ class RedisStreamWorker:
                         "deadline — exiting for restart "
                         "(consumer=%s)", self.consumer)
                     os._exit(2)
-                continue
-            stall = now - self._progress_at
-            if stall > self.watchdog_stall_seconds:
-                logger.error(
-                    "JOB_WATCHDOG: consume loop stalled %.0fs — "
-                    "exiting for restart (consumer=%s)",
-                    stall, self.consumer)
-                os._exit(2)
+            else:
+                stall = now - self._progress_at
+                if stall > self.watchdog_stall_seconds:
+                    logger.error(
+                        "JOB_WATCHDOG: consume loop stalled %.0fs — "
+                        "exiting for restart (consumer=%s)",
+                        stall, self.consumer)
+                    os._exit(2)
+            # liveness chores — off the consume loop so a long-running
+            # job can't starve them:
+            #  • extend our in-flight entry's visibility (beat the
+            #    60s orphan threshold — otherwise peers reclaim a
+            #    healthy job and the defer loop churns for hours)
+            #  • sweep for orphaned pending entries (dead peers)
+            #  • heartbeat for the container healthcheck
+            #  • ghost-consumer pruning
+            try:
+                self._extend_inflight_visibility()
+                self._maybe_reclaim_pending()
+                self._maybe_write_health()
+                self._prune_ghost_consumers()
+            except Exception:
+                pass
 
     def _start_watchdog(self):
         if self._watchdog_started:
@@ -1364,8 +1556,21 @@ class RedisStreamWorker:
         threading.Thread(target=self._watchdog_loop,
                          name="job-watchdog", daemon=True).start()
 
+    def _install_signal_handlers(self):
+        """Warm shutdown — TERM/INT stop the loop; the in-flight job
+        finishes (bounded by docker's stop grace), then we exit
+        cleanly instead of being SIGKILLed mid-message. The stream's
+        PEL still covers the ungraceful cases."""
+        def _stop(signum, frame):
+            logger.info("signal %s — draining and exiting",
+                        signal.Signals(signum).name)
+            self._stopping.set()
+        signal.signal(signal.SIGTERM, _stop)
+        signal.signal(signal.SIGINT, _stop)
+
     def run_forever(self):
         logger.info(f"Starting RedisStreamWorker consumer={self.consumer} group={self.group} stream={self.stream_key}")
+        self._install_signal_handlers()
         self._start_watchdog()
         # Ensure Redis is reachable before creating consumer group.
         # If Redis was restarted, the consumer group can disappear even if the stream key exists.
@@ -1381,11 +1586,18 @@ class RedisStreamWorker:
                     logger.warning(f"Failed to ensure consumer group (stream={self.stream_key} group={self.group}): {e}")
                 time.sleep(self.idle_retry_seconds)
 
-        while True:
+        while not self._stopping.is_set():
             try:
                 self._progress_at = time.monotonic()
-                self._maybe_reclaim_pending()
-                self._maybe_write_health()
+                # reclaimed work first — the watchdog thread claims
+                # orphaned pending entries to this consumer and stashes
+                # them here; processing stays serial on this loop
+                for mid in list(self._reclaimed_pending):
+                    f = self._reclaimed_pending.get(mid)
+                    if f is not None:
+                        self._process_message(mid, f, reclaimed=True)
+                if self._stopping.is_set():
+                    break
                 resp = self.r.xreadgroup(
                     groupname=self.group,
                     consumername=self.consumer,
@@ -1432,6 +1644,8 @@ class RedisStreamWorker:
                 except Exception:
                     pass
                 time.sleep(self.idle_retry_seconds)
+        logger.info("worker %s stopped cleanly (consumer=%s)",
+                    self.stream_key, self.consumer)
 
 
 def main():

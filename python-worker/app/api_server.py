@@ -406,12 +406,19 @@ async def _scheduler_loop():
             logger.info("indexes book: %s tracking units added", added)
     except Exception as e:
         logger.error(f"indexes book ensure failed: {e}")
+    import socket as _socket
+    leader_id = f"{_socket.gethostname()}:{os.getpid()}"
     while True:
         try:
-            res = await scheduler.tick()
-            if res.get("fired"):
-                logger.info("scheduler fired %s (skipped %s)",
-                            res["fired"], res["skipped"])
+            # leader election — any API replica can host the loop,
+            # only the leader ticks (double-fires burn job locks and
+            # produce duplicate ticks under a scaled API tier)
+            from app.workers.job_producer import scheduler_lead
+            if await asyncio.to_thread(scheduler_lead, leader_id):
+                res = await scheduler.tick()
+                if res.get("fired"):
+                    logger.info("scheduler fired %s (skipped %s)",
+                                res["fired"], res["skipped"])
         except Exception as e:
             logger.error(f"scheduler tick failed: {e}")
         await asyncio.sleep(60)

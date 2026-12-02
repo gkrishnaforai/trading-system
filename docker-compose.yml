@@ -302,15 +302,14 @@ services:
     networks:
       - trading-network
     restart: unless-stopped
+    stop_grace_period: 60s  # warm drain on SIGTERM before SIGKILL
     labels:
       - autoheal=true
     healthcheck:
-      # liveness = the worker's own heartbeat. The consume loop writes
-      # ts_epoch to ts:jobs:worker:health every ~10s; a wedged loop or
-      # a job past deadline stops the writes → unhealthy → autoheal
-      # restarts the container (and the in-process watchdog os._exit's
-      # first for hard-stuck jobs).
-      test: [ "CMD-SHELL", "python -c \"import os,time,redis;r=redis.from_url(os.environ['REDIS_URL']);v=r.hget(os.getenv('JOB_WORKER_HEALTH_KEY','ts:jobs:worker:health'),'ts_epoch');assert v and time.time()-float(v)<180\" || exit 1" ]
+      # liveness = the worker's own heartbeat, keyed per consumer —
+      # a shared hash would let a healthy peer's writes mask a wedged
+      # worker. Consumer name = hostname (or JOB_STREAM_CONSUMER).
+      test: [ "CMD-SHELL", "python -c \"import os,time,redis,socket;r=redis.from_url(os.environ['REDIS_URL']);c=os.getenv('JOB_STREAM_CONSUMER') or socket.gethostname();v=r.hget(os.getenv('JOB_WORKER_HEALTH_KEY','ts:jobs:worker:health')+':'+c,'ts_epoch');assert v and time.time()-float(v)<180\" || exit 1" ]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -361,10 +360,63 @@ services:
     networks:
       - trading-network
     restart: unless-stopped
+    stop_grace_period: 60s
     labels:
       - autoheal=true
     healthcheck:
-      test: [ "CMD-SHELL", "python -c \"import os,time,redis;r=redis.from_url(os.environ['REDIS_URL']);v=r.hget(os.getenv('JOB_WORKER_HEALTH_KEY','ts:jobs:worker:health'),'ts_epoch');assert v and time.time()-float(v)<180\" || exit 1" ]
+      test: [ "CMD-SHELL", "python -c \"import os,time,redis,socket;r=redis.from_url(os.environ['REDIS_URL']);c=os.getenv('JOB_STREAM_CONSUMER') or socket.gethostname();v=r.hget(os.getenv('JOB_WORKER_HEALTH_KEY','ts:jobs:worker:health')+':'+c,'ts_epoch');assert v and time.time()-float(v)<180\" || exit 1" ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+    command: [ "python", "app/workers/redis_stream_job_worker.py" ]
+    deploy:
+      resources:
+        limits:
+          cpus: '0.75'
+          memory: 1.5G
+
+  # Batch lane — dedicated consumer for the heavy catalog entries
+  # (_JOB_TIMEOUT ≥ 30min routes here via dispatch). A 240-min
+  # sec-book-load can occupy this worker entirely without starving
+  # the 3-min cadence jobs on the interactive lane.
+  python-worker-batch-worker:
+    image: trading-system-python-worker
+    env_file:
+      - .env
+    environment:
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - ENVIRONMENT=${ENVIRONMENT:-development}
+      - PYTHON_GRPC_URL=go-api:50051
+      - REDIS_URL=redis://redis:6379/0
+      - DATABASE_URL=${DATABASE_URL:-postgresql://${POSTGRES_USER:-trading}:${POSTGRES_PASSWORD:-trading-dev}@pgbouncer:5432/${POSTGRES_DB:-trading_system}?sslmode=disable}
+      - PYTHONPATH=/app
+      - JOB_DISABLE_POSTPROCESSING=${JOB_DISABLE_POSTPROCESSING:-true}
+      - JOB_STREAM_KEY=ts:jobs:batch
+      - JOB_STREAM_GROUP=python-workers
+      - JOB_STREAM_MAXLEN=${JOB_STREAM_MAXLEN:-10000}
+      - JOB_DLQ_STREAM_KEY=ts:jobs:batch:dlq
+      - JOB_DLQ_MAXLEN=${JOB_DLQ_MAXLEN:-2000}
+      - JOB_PENDING_MIN_IDLE_MS=${JOB_PENDING_MIN_IDLE_MS:-60000}
+      - JOB_PENDING_CLAIM_BATCH=${JOB_PENDING_CLAIM_BATCH:-10}
+      - JOB_PENDING_CLAIM_INTERVAL_SECONDS=${JOB_PENDING_CLAIM_INTERVAL_SECONDS:-5}
+      - JOB_RATE_LIMIT_FMP_CALLS=${JOB_RATE_LIMIT_FMP_CALLS:-0}
+      - JOB_RATE_LIMIT_FMP_WINDOW_SECONDS=${JOB_RATE_LIMIT_FMP_WINDOW_SECONDS:-0}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      pgbouncer:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - trading-network
+    restart: unless-stopped
+    stop_grace_period: 60s
+    labels:
+      - autoheal=true
+    healthcheck:
+      test: [ "CMD-SHELL", "python -c \"import os,time,redis,socket;r=redis.from_url(os.environ['REDIS_URL']);c=os.getenv('JOB_STREAM_CONSUMER') or socket.gethostname();v=r.hget(os.getenv('JOB_WORKER_HEALTH_KEY','ts:jobs:worker:health')+':'+c,'ts_epoch');assert v and time.time()-float(v)<180\" || exit 1" ]
       interval: 30s
       timeout: 10s
       retries: 3

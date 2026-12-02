@@ -1876,9 +1876,15 @@ async def dispatch_named_job(name: str,
     token = await asyncio.to_thread(jp.acquire_job_lock, name, ttl)
     if token is None:
         return "already_running"
-    consumers = await asyncio.to_thread(jp.stream_consumers)
+    # lane routing — long jobs go to the batch stream so a 4h
+    # sec-book-load can't starve the 3-min cadence jobs (consumers
+    # on ts:jobs:batch are dedicated to the heavy catalog entries)
+    lane_stream = (os.getenv("JOB_BATCH_STREAM_KEY", "ts:jobs:batch")
+                   if _JOB_TIMEOUT.get(name, 10 * 60) >= 30 * 60
+                   else None)
+    consumers = await asyncio.to_thread(jp.stream_consumers, lane_stream)
     enqueued = await asyncio.to_thread(
-        jp.enqueue_scheduled_job, name, token, params)
+        jp.enqueue_scheduled_job, name, token, params, lane_stream)
     if not enqueued:
         await asyncio.to_thread(jp.release_job_lock, name, token)
         raise HTTPException(

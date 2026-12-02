@@ -43,8 +43,9 @@ def _get_client() -> redis.Redis:
     return _client
 
 
-def _xadd(job_type: str, payload: dict) -> Optional[str]:
-    stream_key = os.getenv("JOB_STREAM_KEY", "ts:jobs")
+def _xadd(job_type: str, payload: dict,
+          stream_key: Optional[str] = None) -> Optional[str]:
+    stream_key = stream_key or os.getenv("JOB_STREAM_KEY", "ts:jobs")
     maxlen = int(os.getenv("JOB_STREAM_MAXLEN", "10000"))
     entry_id = _get_client().xadd(
         stream_key,
@@ -118,45 +119,68 @@ def release_job_lock(name: str, token: str) -> None:
         logger.warning(f"job lock release failed for {name}: {e}")
 
 
-def stream_consumers() -> int:
+def stream_consumers(stream_key: Optional[str] = None) -> int:
     """Live consumers in the job group — >0 means stream workers are
     attached and enqueued jobs will execute there. Cached briefly;
     the scheduler checks once per due job per tick."""
     global _consumers_cache
+    key = stream_key or os.getenv("JOB_STREAM_KEY", "ts:jobs")
     now = time.time()
     cached = _consumers_cache
-    if cached and now - cached[0] < 20:
+    if cached and cached[2] == key and now - cached[0] < 20:
         return cached[1]
     n = 0
     try:
-        for g in _get_client().xinfo_groups(
-                os.getenv("JOB_STREAM_KEY", "ts:jobs")):
+        for g in _get_client().xinfo_groups(key):
             if g.get("name") == os.getenv(
                     "JOB_STREAM_GROUP", "python-workers"):
                 n = int(g.get("consumers") or 0)
                 break
     except Exception as e:
         logger.debug(f"stream consumer count failed: {e}")
-    _consumers_cache = (now, n)
+    _consumers_cache = (now, n, key)
     return n
 
 
 def enqueue_scheduled_job(name: str, claim: str,
-                          params: Optional[dict] = None) -> Optional[str]:
+                          params: Optional[dict] = None,
+                          stream_key: Optional[str] = None) -> Optional[str]:
     """Enqueue a named JOBS-registry job for stream-worker execution.
     `claim` is the lock token the worker releases when done.
     `params` rides the payload to jobs that accept them (validate-*)
-    — None means default scope, identical to before."""
+    — None means default scope, identical to before.
+    `stream_key` routes to a non-default lane (batch workers read
+    their own stream)."""
     try:
         return _xadd(
             JOB_TYPE_SCHEDULED,
             {"name": name, "claim": claim,
              "run_id": str(uuid.uuid4()),
              "params": json.dumps(params) if params else ""},
+            stream_key=stream_key,
         )
     except Exception as e:
         logger.warning(f"scheduled-job enqueue failed for {name}: {e}")
         return None
+
+
+_SCHED_LEADER_KEY = "ts:scheduler:leader"
+
+
+def scheduler_lead(identity: str, ttl: int = 90) -> bool:
+    """Single-dispatcher election — API replicas each hold a
+    _scheduler_loop; only the leader fires ticks. Renew-if-owner /
+    acquire-if-free; fail-open so a Redis hiccup skips a beat rather
+    than deadlocking the schedule."""
+    try:
+        r = _get_client()
+        cur = r.get(_SCHED_LEADER_KEY)
+        if cur == identity:
+            r.expire(_SCHED_LEADER_KEY, ttl)
+            return True
+        return bool(r.set(_SCHED_LEADER_KEY, identity, nx=True, ex=ttl))
+    except Exception:
+        return True
 
 
 def mark_jobstate(job: str, state: dict) -> None:
