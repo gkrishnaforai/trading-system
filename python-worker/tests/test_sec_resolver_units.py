@@ -22,12 +22,19 @@ class TestMetricUnits(unittest.TestCase):
 
     def test_shares_resolve_share_unit(self):
         self.assertEqual(R._METRIC_UNIT["diluted_shares"], "shares")
+        self.assertEqual(R._METRIC_UNIT["basic_shares"], "shares")
+
+    def test_dividends_per_share_resolves_usd_per_share(self):
+        self.assertEqual(R._METRIC_UNIT["dividends_per_share"],
+                         "USD/shares")
 
     def test_dollar_fields_default_usd(self):
         for m in ("total_revenue", "gross_profit", "operating_income",
                   "net_income", "cost_of_revenue",
                   "depreciation_amortization", "stock_based_comp",
-                  "acquisitions_net"):
+                  "acquisitions_net", "share_buybacks",
+                  "dividends_paid", "operating_lease_liability",
+                  "minority_interest", "short_term_debt"):
             self.assertEqual(R._METRIC_UNIT.get(m, "USD"), "USD",
                              f"{m} must resolve under USD")
 

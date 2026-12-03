@@ -318,6 +318,9 @@ _INCOME_EXTRA = {
     "eps_diluted": ("EarningsPerShareDiluted",),
     "eps_basic": ("EarningsPerShareBasic",),
     "diluted_shares": ("WeightedAverageNumberOfDilutedSharesOutstanding",),
+    "basic_shares": ("WeightedAverageNumberOfSharesOutstandingBasic",),
+    "dividends_per_share": ("CommonStockDividendsPerShareDeclared",
+                            "CommonStockDividendsPerShareCashPaid"),
 }
 # units per metric — companyfacts stores each unit series separately;
 # the default USD pick would silently resolve nothing for per-share
@@ -325,7 +328,9 @@ _INCOME_EXTRA = {
 _METRIC_UNIT = {
     "eps_diluted": "USD/shares",
     "eps_basic": "USD/shares",
+    "dividends_per_share": "USD/shares",
     "diluted_shares": "shares",
+    "basic_shares": "shares",
 }
 _BALANCE = {
     "total_assets": ("Assets",),
@@ -343,6 +348,10 @@ _BALANCE = {
     "short_term_debt": ("DebtCurrent", "ShortTermBorrowings",
                         "LongTermDebtCurrent", "CommercialPaper",
                         "ShortTermDebt"),
+    "operating_lease_liability": (
+        "OperatingLeaseLiability", "OperatingLeaseLiabilityNoncurrent",
+        "OperatingLeaseLiabilityCurrent"),
+    "minority_interest": ("MinorityInterest",),
 }
 _CASHFLOW = {
     "operating_cash_flow": ("NetCashProvidedByUsedInOperatingActivities",
@@ -367,6 +376,12 @@ _CASHFLOW_EXTRA = {
                          "AllocatedShareBasedCompensationExpense"),
     "acquisitions_net": ("PaymentsToAcquireBusinessesNetOfCashAcquired",
                          "PaymentsToAcquireBusinessesGross"),
+    "share_buybacks": ("PaymentsForRepurchaseOfCommonStock",
+                       "PaymentsForRepurchaseOfEquity",
+                       "PaymentsForRepurchaseOfCommonStockAndEquity"),
+    "dividends_paid": ("PaymentsOfDividendsCommonStock",
+                       "PaymentsOfDividends",
+                       "PaymentsOfDividendsAndDividendEquivalentsOnCommonStockAndRestrictedStockUnits"),
 }
 _RATIO_TAGS = {
     "assets_current": ("AssetsCurrent",),
@@ -488,23 +503,27 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
             " currency, total_revenue, gross_profit, operating_income,"
             " net_income, research_and_development, interest_expense,"
             " income_tax_expense, cost_of_revenue, sga_expense,"
-            " eps_diluted, eps_basic, diluted_shares, data_source)"
+            " eps_diluted, eps_basic, diluted_shares, basic_shares,"
+            " dividends_per_share, data_source)"
             " VALUES (:s,:d,'USD',:rev,:gp,:oi,:ni,:rd,:ie,:tax,"
-            " :cor,:sga,:epsd,:epsb,:shd,'sec_edgar')"
+            " :cor,:sga,:epsd,:epsb,:shd,:shb,:dps,'sec_edgar')"
             " ON CONFLICT (symbol, fiscal_date_ending, data_source)"
             " DO UPDATE SET total_revenue=:rev, gross_profit=:gp,"
             " operating_income=:oi, net_income=:ni,"
             " research_and_development=:rd, interest_expense=:ie,"
             " income_tax_expense=:tax, cost_of_revenue=:cor,"
             " sga_expense=:sga, eps_diluted=:epsd, eps_basic=:epsb,"
-            " diluted_shares=:shd, updated_at=now()",
+            " diluted_shares=:shd, basic_shares=:shb,"
+            " dividends_per_share=:dps, updated_at=now()",
             {"s": symbol, "d": str(q_end), "rev": _v(inc["total_revenue"]),
              "gp": _v(inc["gross_profit"]), "oi": _v(inc["operating_income"]),
              "ni": _v(inc["net_income"]), "rd": _v(inc["research_and_development"]),
              "ie": _v(inc["interest_expense"]), "tax": _v(inc["income_tax_expense"]),
              "cor": _v(inc["cost_of_revenue"]), "sga": _v(inc["sga_expense"]),
              "epsd": _v(inc["eps_diluted"]), "epsb": _v(inc["eps_basic"]),
-             "shd": _v(inc["diluted_shares"])})
+             "shd": _v(inc["diluted_shares"]),
+             "shb": _v(inc["basic_shares"]),
+             "dps": _v(inc["dividends_per_share"])})
         ar = _resolve_metric(cik, _RATIO_TAGS["receivables"], "USD",
                              q_end, want_quarterly=False, as_of=as_of)
         inv_b = _resolve_metric(cik, _RATIO_TAGS["inventory"], "USD",
@@ -514,16 +533,18 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
             " currency, total_assets, total_liabilities,"
             " total_shareholder_equity, cash_and_cash_equivalents,"
             " short_term_investments, long_term_debt, net_receivables,"
-            " inventory, short_term_debt, data_source)"
+            " inventory, short_term_debt, operating_lease_liability,"
+            " minority_interest, total_debt, data_source)"
             " VALUES (:s,:d,'USD',:ta,:tl,:eq,:cash,:sti,:ltd,:ar,:inv,"
-            " :std,'sec_edgar')"
+            " :std,:lease,:mi,:td,'sec_edgar')"
             " ON CONFLICT (symbol, fiscal_date_ending, data_source)"
             " DO UPDATE SET total_assets=:ta, total_liabilities=:tl,"
             " total_shareholder_equity=:eq,"
             " cash_and_cash_equivalents=:cash,"
             " short_term_investments=:sti, long_term_debt=:ltd,"
             " net_receivables=:ar, inventory=:inv,"
-            " short_term_debt=:std, updated_at=now()",
+            " short_term_debt=:std, operating_lease_liability=:lease,"
+            " minority_interest=:mi, total_debt=:td, updated_at=now()",
             {"s": symbol, "d": str(q_end), "ta": _v(bal["total_assets"]),
              "tl": _v(bal["total_liabilities"]),
              "eq": _v(bal["total_shareholder_equity"]),
@@ -531,7 +552,14 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
              "sti": _v(bal["short_term_investments"]),
              "ltd": _v(bal["long_term_debt"]),
              "ar": _v(ar), "inv": _v(inv_b),
-             "std": _v(bal["short_term_debt"])})
+             "std": _v(bal["short_term_debt"]),
+             "lease": _v(bal["operating_lease_liability"]),
+             "mi": _v(bal["minority_interest"]),
+             "td": ((_v(bal["long_term_debt"]) or 0)
+                    + (_v(bal["short_term_debt"]) or 0))
+                   if _v(bal["long_term_debt"]) is not None
+                      or _v(bal["short_term_debt"]) is not None
+                   else None})
         db.execute_update(
             "INSERT INTO cash_flow_statements (symbol,"
             " fiscal_date_ending, currency, operating_cash_flow,"
@@ -539,9 +567,10 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
             " free_cash_flow, capital_expenditures,"
             " accounts_receivables, net_income,"
             " depreciation_and_amortization, stock_based_compensation,"
-            " acquisitions_net, data_source)"
+            " acquisitions_net, share_buybacks, dividends_paid,"
+            " data_source)"
             " VALUES (:s,:d,'USD',:ocf,:icf,:fcf_,:fcf2,:capex,:ar,:ni,"
-            " :da,:sbc,:acq,'sec_edgar')"
+            " :da,:sbc,:acq,:bb,:div,'sec_edgar')"
             " ON CONFLICT (symbol, fiscal_date_ending, data_source)"
             " DO UPDATE SET operating_cash_flow=:ocf,"
             " investing_cash_flow=:icf, financing_cash_flow=:fcf_,"
@@ -549,6 +578,7 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
             " accounts_receivables=:ar, net_income=:ni,"
             " depreciation_and_amortization=:da,"
             " stock_based_compensation=:sbc, acquisitions_net=:acq,"
+            " share_buybacks=:bb, dividends_paid=:div,"
             " updated_at=now()",
             {"s": symbol, "d": str(q_end), "ocf": _v(cf["operating_cash_flow"]),
              "icf": _v(cf["investing_cash_flow"]),
@@ -558,7 +588,9 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
              "ar": _v(ar), "ni": _v(inc["net_income"]),
              "da": _v(cf["depreciation_amortization"]),
              "sbc": _v(cf["stock_based_comp"]),
-             "acq": _v(cf["acquisitions_net"])})
+             "acq": _v(cf["acquisitions_net"]),
+             "bb": _v(cf["share_buybacks"]),
+             "div": _v(cf["dividends_paid"])})
         # derived ratios — deployed schema: roe/roa/roic, D/E, current,
         # margins, AR turnover + DSO. PE/PB need prices (licensed) →
         # the table has no columns for them; nothing is faked.

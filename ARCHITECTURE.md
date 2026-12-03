@@ -182,8 +182,18 @@ primary source, verified in dual-run before cutover:
   magnitudes). Divergences, unresolved SEC fields, and journal gaps
   all ledger as findings — the report is the cutover-readiness gate.
   Live harness: `MP_SEC_VERIFY=1 pytest tests/test_sec_fmp_parity_live.py`.
+- `fundamentals_source` (P3) — read seam returning FMP-shaped dicts
+  from SEC canonical rows, so flywheel legs (`_fundamental_accel`,
+  `_balance_health`) consume either source with zero math changes.
+  `MP_FUNDAMENTALS_SOURCE=sec|fmp|dual` — dual is SEC-first with FMP
+  null-fill; `MP_DATA_MODE=public_only` forces sec. Metrics TTM legs
+  (EBITDA ≈ OI+D&A over last 4 quarters) and balance fields
+  (buybacks, dividends, leases, NCI, derived total_debt) extract from
+  migrations 270/271 columns.
 - Known scope limits: consensus/estimates and non-GAAP figures are
   not filed data (FMP or another source stays); bank-taxonomy revenue
   diverges from provider totals (industry model pending); issuers
   with no `GrossProfit` tag (GOOGL) report `sec_missing`, not a
-  synthesized value.
+  synthesized value; annual-only tags (lease liabilities, FY-end
+  share averages) are `sec_missing` intra-year — dual-mode FMP fill
+  covers them until P4.

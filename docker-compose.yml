@@ -44,6 +44,10 @@ x-job-runtime-env: &job-runtime-env
   MP_SMTP_PASS: ${MP_SMTP_PASS:-${SMTP_PASSWORD:-}}
   MP_SMTP_FROM: ${MP_SMTP_FROM:-${SMTP_FROM:-}}
   MP_APP_URL: ${MP_APP_URL:-${APP_URL:-http://localhost:3000}}
+  # fundamentals source seam — sec | fmp | dual (SEC-first, FMP fill).
+  # public_only data mode forces sec regardless.
+  MP_FUNDAMENTALS_SOURCE: ${MP_FUNDAMENTALS_SOURCE:-dual}
+  MP_DATA_MODE: ${MP_DATA_MODE:-full}
 
 # Stream-consumer plumbing — shared by all redis_stream_job_worker
 # containers; per-service values below only differ on lane routing.

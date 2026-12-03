@@ -39,10 +39,12 @@ def _div(a, b):
 
 def _fundamental_accel(fmp, sym: str) -> dict:
     """8 quarters of income statements → rev/eps YoY acceleration and
-    gross-margin slope."""
-    inc = fmp._make_request(
-        "/income-statement",
-        {"symbol": sym, "period": "quarter", "limit": 8}) or []
+    gross-margin slope. Statement rows come through the source seam
+    (SEC canonical in sec/dual mode, FMP otherwise) — the math below
+    is source-agnostic on the FMP-shaped dict."""
+    from app.signals import fundamentals_source
+    stmts = fundamentals_source.statements(sym, fmp=fmp, n=8)
+    inc = stmts["income"]
     if len(inc) < 6:
         return {}
     rev = [q.get("revenue") for q in inc]
@@ -109,8 +111,7 @@ def _fundamental_accel(fmp, sym: str) -> dict:
                           and inc[4].get("grossProfit") is not None) else None
     capex_ttm = fcf_now = fcf_prev = acq_ttm = sbc_ttm = None
     try:
-        # the -ttm endpoint is empty on this plan — sum quarters instead
-        cf = fmp.get_cash_flow_statement(sym, "quarter") or []
+        cf = stmts["cashflow"]
         cx = [abs(float(q["capitalExpenditure"])) for q in cf[:4]
               if q.get("capitalExpenditure") is not None]
         capex_ttm = sum(cx) if len(cx) >= 3 else None
@@ -191,20 +192,14 @@ def _balance_health(fmp, sym: str) -> dict:
     """Balance-sheet + business-quality legs. net_debt_ebitda catches
     'great business, dangerous capital structure' (TLN ~11.8x on
     restructuring-inflated denominators); ROIC/ROE live only on the
-    ANNUAL key-metrics feed on this plan."""
-    out: dict = {}
-    km = fmp.get_key_metrics_ttm(sym) or []
-    if km:
-        out["net_debt_ebitda"] = km[0].get("netDebtToEBITDATTM")
-        out["debt_to_equity"] = km[0].get("debtToEquityTTM")
-    try:
-        ka = fmp.get_key_metrics(sym) or []
-    except Exception:
-        ka = []
-    if ka:
-        out["roic"] = ka[0].get("returnOnInvestedCapital")
-        out["roe"] = ka[0].get("returnOnEquity")
-    return out
+    ANNUAL key-metrics feed on this plan. In sec/dual mode the same
+    metrics derive from canonical rows (EBITDA ≈ OI + D&A)."""
+    from app.signals import fundamentals_source
+    m = fundamentals_source.metrics(sym, fmp=fmp)
+    return {"net_debt_ebitda": m.get("netDebtToEBITDATTM"),
+            "debt_to_equity": m.get("debtToEquityTTM"),
+            "roic": m.get("returnOnInvestedCapital"),
+            "roe": m.get("returnOnEquity")}
 
 
 def _surprises(sym: str) -> dict:

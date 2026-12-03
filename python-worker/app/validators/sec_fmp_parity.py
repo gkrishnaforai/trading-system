@@ -57,6 +57,7 @@ FIELD_SPECS: tuple[FieldSpec, ...] = (
               rel=0.02),          # NCI inclusion differs by provider
     FieldSpec("balance", "cash_and_cash_equivalents", "cash",
               rel=0.02),          # restricted-cash grouping differs
+    FieldSpec("balance", "total_debt", "total_debt", rel=0.02),
     # --- cash flow ---
     FieldSpec("cashflow", "operating_cash_flow", "operating_cf",
               rel=0.01),
