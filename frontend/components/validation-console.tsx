@@ -11,9 +11,13 @@ const SEV_TONE: Record<string, string> = {
 }
 
 /** Run controls — kicks ride the role-gated /api/admin refresh
-    proxy; validate-* jobs accept an optional JSON `params` scope
-    ({scope:{symbols:"AAPL,MSFT"}, repair:true}). repair stays opt-in:
-    a console kick never silently mutates. */
+    proxy; jobs accept an optional JSON `params` scope
+    ({scope:{symbols:"AAPL,MSFT"}, repair:true}). The validate row
+    audits; the load row ingests — sec-incremental runs the full
+    EDGAR chain (scan → facts → resolve → health → narrative → diff)
+    on the scoped names, edgar-resolve/company-health re-run single
+    stages. repair stays opt-in: a console kick never silently
+    mutates. */
 export function ValidationRuns({ validators }: { validators: string[] }) {
   const router = useRouter()
   const [symbols, setSymbols] = useState('')
@@ -80,6 +84,28 @@ export function ValidationRuns({ validators }: { validators: string[] }) {
             className="rounded-md border border-hairline px-2 py-0.5 font-mono text-[10px] text-muted hover:border-accent hover:text-accent disabled:opacity-40 transition-colors"
           >
             {busy === `validate-${v}` ? 'kicked…' : `▶ ${v}`}
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="font-mono text-[10px] uppercase tracking-[0.15em] text-faint">
+          load
+        </span>
+        {[
+          ['sec-incremental', '▶ filings → health (chain)'],
+          ['edgar-resolve', '▶ edgar-resolve'],
+          ['company-health', '▶ company-health'],
+        ].map(([job, label]) => (
+          <button
+            key={job}
+            onClick={() => kick(job)}
+            disabled={busy !== null}
+            title={symbols.trim()
+              ? `${job} on ${symbols.trim()} — scoped`
+              : `${job} on the full tracked universe`}
+            className="rounded-md border border-hairline px-2 py-0.5 font-mono text-[10px] text-muted hover:border-accent hover:text-accent disabled:opacity-40 transition-colors"
+          >
+            {busy === job ? 'kicked…' : label}
           </button>
         ))}
       </div>

@@ -124,6 +124,22 @@ async def _tracked_symbols() -> list[str]:
     return [r["symbol"] for r in rows]
 
 
+def _scope_symbols(params: Optional[dict]) -> Optional[list[str]]:
+    """Symbol scope from a job-kick payload — accepts the console's
+    nested wire shape params.scope.symbols AND the flat
+    params.symbols ('NVDA,COHR' or a list). None → full universe."""
+    p = params or {}
+    scope = p.get("scope") if isinstance(p.get("scope"), dict) else {}
+    syms = scope.get("symbols") or p.get("symbols")
+    if isinstance(syms, str):
+        syms = [x.strip().upper() for x in syms.split(",")
+                if x.strip()]
+    elif isinstance(syms, list):
+        syms = [str(x).strip().upper() for x in syms
+                if str(x).strip()]
+    return syms or None
+
+
 # --- job implementations (each returns a result dict) ------------------------
 
 async def _j_momentum():
@@ -763,15 +779,7 @@ async def _j_sec_filings(params: Optional[dict] = None) -> dict:
     cadence never re-spends."""
     from app.signals import earnings_release
     p = params or {}
-    syms = p.get("symbols")
-    if isinstance(syms, str):
-        syms = [x.strip().upper() for x in syms.split(",")
-                if x.strip()]
-    elif isinstance(syms, list):
-        syms = [str(x).strip().upper() for x in syms
-                if str(x).strip()]
-    if not syms:
-        syms = await _tracked_symbols()
+    syms = _scope_symbols(p) or await _tracked_symbols()
     days = max(7, min(int(p.get("days", 120)), 2500))
     mf = max(1, min(int(p.get("max_filings", 3)), 20))
     return await asyncio.to_thread(
@@ -779,39 +787,46 @@ async def _j_sec_filings(params: Optional[dict] = None) -> dict:
         bool(p.get("reprocess_zero_claims")))
 
 
-async def _j_edgar_filings_scan() -> dict:
+async def _j_edgar_filings_scan(params: Optional[dict] = None
+                                ) -> dict:
     """A1 spine — submissions index → edgar_filings event log.
     Nightly incremental; weekends also page the older-filings
-    chunks (the deep backfill path)."""
+    chunks (the deep backfill path).
+    params.symbols / params.scope.symbols narrows the universe."""
     from app.signals import edgar_filings_scan
     from zoneinfo import ZoneInfo
-    symbols = await _tracked_symbols()
+    symbols = _scope_symbols(params) or await _tracked_symbols()
     deep = datetime.now(ZoneInfo("America/New_York")).weekday() >= 5
     return await asyncio.to_thread(edgar_filings_scan.run,
                                    symbols, deep)
 
 
-async def _j_edgar_facts() -> dict:
+async def _j_edgar_facts(params: Optional[dict] = None) -> dict:
     """A2 spine — companyfacts → fact_observations (raw, verbatim,
-    dedup-hashed). Off-hours backfill, chunked + resumable."""
+    dedup-hashed). Off-hours backfill, chunked + resumable.
+    params.symbols / params.scope.symbols narrows the universe."""
     from app.signals import edgar_facts
-    symbols = await _tracked_symbols()
+    symbols = _scope_symbols(params) or await _tracked_symbols()
     return await asyncio.to_thread(edgar_facts.run, symbols)
 
 
-async def _j_edgar_resolve() -> dict:
+async def _j_edgar_resolve(params: Optional[dict] = None) -> dict:
     """A4 spine — resolve facts → canonical quarterly statements
-    (8q, data_source='sec_edgar') + lineage edges + eligibility."""
+    (8q, data_source='sec_edgar') + lineage edges + eligibility.
+    params.symbols / params.scope.symbols narrows the universe —
+    a scoped kick re-resolves just those names (e.g. to pick up
+    newly-computed statement fields without a full pass)."""
     from app.signals import edgar_resolver
-    symbols = await _tracked_symbols()
+    symbols = _scope_symbols(params) or await _tracked_symbols()
     return await asyncio.to_thread(edgar_resolver.run, symbols)
 
 
-async def _j_company_health() -> dict:
+async def _j_company_health(params: Optional[dict] = None) -> dict:
     """B — quarterly health scores from EDGAR statements: coverage-
-    gated verdict, structured drivers, 4-class alert emission."""
+    gated verdict, structured drivers, 4-class alert emission.
+    params.symbols / params.scope.symbols narrows the universe."""
     from app.signals import company_health
-    symbols = await _tracked_symbols()
+    symbols = _scope_symbols(params) or await _tracked_symbols()
     return await asyncio.to_thread(company_health.run, symbols)
 
 
@@ -899,28 +914,37 @@ async def _j_sec_book_load() -> dict:
     return out
 
 
-async def _j_sec_incremental() -> dict:
+async def _j_sec_incremental(params: Optional[dict] = None) -> dict:
     """Daily light pass — shallow submissions poll per tracked symbol,
     then rebuild + reconcile expected_filing_obligations (pending →
     filed/overdue), and run the downstream chain ONLY for symbols
     whose obligations closed today. Heavy history stays in the
-    weekend sec-book-load."""
+    weekend sec-book-load.
+
+    params.symbols / params.scope.symbols scopes the pass — and a
+    scoped kick runs the downstream chain on those names
+    unconditionally (an explicit 'load this filing now' ask), rather
+    than gating on obligations that closed today."""
     from app.signals import (edgar_filings_scan, edgar_obligations,
                              edgar_facts, edgar_resolver,
                              company_health, filing_narrative,
                              filing_diff)
     from app.database import db
-    symbols = await _tracked_symbols()
+    scoped = _scope_symbols(params)
+    symbols = scoped or await _tracked_symbols()
     out: dict = {"symbols": len(symbols)}
     out["scan"] = await asyncio.to_thread(
         edgar_filings_scan.run, symbols, False)
     out["obligations"] = await asyncio.to_thread(
         edgar_obligations.run, symbols)
-    fresh = [r["symbol"] for r in (db.execute_query(
-        "SELECT DISTINCT symbol FROM expected_filing_obligations"
-        " WHERE status='filed'"
-        "   AND updated_at > now() - interval '1 day'") or [])]
-    fresh = fresh[:40]
+    if scoped:
+        fresh = symbols
+    else:
+        fresh = [r["symbol"] for r in (db.execute_query(
+            "SELECT DISTINCT symbol FROM expected_filing_obligations"
+            " WHERE status='filed'"
+            "   AND updated_at > now() - interval '1 day'") or [])]
+        fresh = fresh[:40]
     out["fresh_symbols"] = fresh
     if fresh:
         out["facts"] = await asyncio.to_thread(edgar_facts.run, fresh)
