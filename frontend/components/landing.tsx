@@ -72,72 +72,65 @@ function Delta({ v }: { v: number | null }) {
   )
 }
 
-const CHIPS = [
-  'Find the next generation of AI infrastructure leaders…',
-  'Watch my portfolio for deteriorating fundamentals…',
-  'Alert me when quality names hit attractive valuations…',
-]
-
-const TEMPLATES = [
+const SEGMENTS = [
   {
-    id: 'future-leaders',
-    n: 'I',
-    t: 'Future Leaders',
-    d: 'Identify emerging companies and accelerating industries — before the consensus narrative catches up.',
-    cta: 'Find the next leaders →',
+    who: 'Fund managers & portfolio managers',
+    need: 'Differentiated research, company monitoring, sector intelligence and portfolio risk signals.',
+    gets: 'A custom research engine built around your investment philosophy, your book and your sector exposures.',
   },
   {
-    id: 'portfolio-guardian',
-    n: 'II',
-    t: 'Portfolio Guardian',
-    d: 'Monitor your holdings for fundamental deterioration, valuation risk and changing market conditions.',
-    cta: 'Guard my book →',
+    who: 'RIAs & wealth advisors',
+    need: 'Consistent, explainable research and monitoring across many client portfolios.',
+    gets: 'Portfolio monitoring, company-health alerts, investment research and client-ready reports — same standard, every account.',
   },
   {
-    id: 'opportunity-radar',
-    n: 'III',
-    t: 'Opportunity Radar',
-    d: 'Find attractive entry points using business quality, valuation and technical confirmation.',
-    cta: 'Scan for entries →',
+    who: 'Independent analysts & sophisticated investors',
+    need: 'Research models, signals and data combinations existing platforms don\'t offer.',
+    gets: 'Personalized screening, industry intelligence, custom scoring and automated research workflows.',
   },
 ]
 
-const STEPS = [
+const BUILDS = [
   {
-    n: '01', t: 'Define',
-    d: 'Describe what you want to understand — companies, themes, signals, a whole book. In your words, not our dropdowns.',
+    k: 'CUSTOM RESEARCH ENGINE',
+    t: 'Build your own investment research model',
+    q: '"I want to identify companies with accelerating earnings, improving cash flow, increasing market share and attractive 2028 valuations."',
+    a: 'A configurable research workflow with transparent criteria, scoring and evidence — your model, operating continuously.',
   },
   {
-    n: '02', t: 'Customize',
-    d: 'Your rules become the desk\'s standing orders — which legs matter, what counts as a change, what reaches you.',
+    k: 'PORTFOLIO INTELLIGENCE',
+    t: 'Monitor what matters across your portfolios',
+    q: '"Alert me when the fundamentals of a portfolio company deteriorate, when valuation becomes excessive or when a thesis changes."',
+    a: 'Continuous company monitoring that delivers evidence-backed alerts — not price noise.',
   },
   {
-    n: '03', t: 'Monitor',
-    d: 'The desk watches continuously — filings, fundamentals, tape — and surfaces only what your rules say matters.',
+    k: 'INDUSTRY INTELLIGENCE',
+    t: 'See where capital and demand are moving',
+    q: '"Track AI inference, semiconductors, power infrastructure and robotics. Identify companies gaining or losing competitive advantage."',
+    a: 'Industry developments connected to individual company economics — theme to ticker, with the filings attached.',
+  },
+  {
+    k: 'CUSTOM REPORTING',
+    t: 'Research delivered in your preferred format',
+    q: '"Generate a weekly portfolio risk report and a monthly industry outlook using my own investment criteria."',
+    a: 'Consistent recurring reports with traceable sources and assumptions — client-ready when you need them to be.',
   },
 ]
 
-const INFRA = [
-  {
-    n: '01',
-    t: 'Filed data, not scraped opinions',
-    d: 'Every number traces to a canonical SEC statement — income, balance, cash flow — resolved straight from EDGAR. Auditable to the filing.',
-  },
-  {
-    n: '02',
-    t: 'Signals that journal themselves',
-    d: 'Scores, gaps and session drift land in a ledger before they\'re read — so what the desk believed, and when, is always checkable.',
-  },
-  {
-    n: '03',
-    t: 'Your rules, evaluated nightly',
-    d: 'Health legs, obligations, gap behavior and drift get scored on a schedule — the infrastructure runs whether you\'re watching or not.',
-  },
-  {
-    n: '04',
-    t: 'Proof, not promises',
-    d: 'The featured board below runs on the same engine that would power your custom build — real filings, real scores, right now.',
-  },
+const WORKSPACE = [
+  ['My Investment Models', 'custom screening and scoring'],
+  ['Portfolio Intelligence', 'holdings and exposure monitoring'],
+  ['Company Research', 'financial health, filings and forecasts'],
+  ['Industry Intelligence', 'themes, competitors and demand'],
+  ['Alerts & Events', 'thesis changes and material developments'],
+  ['Research Reports', 'recurring and custom reports'],
+  ['Team Workspace', 'shared research and permissions'],
+]
+
+const PROPOSAL_STEPS = [
+  { n: '01', t: 'Describe the requirement', d: 'A custom small-cap growth engine. An earnings-deterioration monitor. An AI-infrastructure competitive map. In your words.' },
+  { n: '02', t: 'We propose the build', d: 'Deliverables, coverage, cadence and a recurring price — a concrete scope, not a sales call.' },
+  { n: '03', t: 'You approve the scope', d: 'Nothing gets built until you sign off on what it watches, what it computes and what it costs.' },
 ]
 
 export async function Landing() {
@@ -157,55 +150,40 @@ export async function Landing() {
             <div className="inline-flex items-center gap-2 rounded-full border border-hairline bg-elevated px-3 py-1">
               <span className="h-1.5 w-1.5 rounded-full bg-aggressive" />
               <span className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-faint">
-                Intelligence, built around you
+                Built for investment professionals
               </span>
             </div>
             <h1 className="pt-5 font-semibold text-ink"
-              style={{ fontSize: 'clamp(2.1rem,5vw,3.4rem)', lineHeight: 1.04, letterSpacing: '-0.03em' }}>
-              Your strategy is unique.<br />
-              <span className="text-accent">Your intelligence should be too.</span>
+              style={{ fontSize: 'clamp(2rem,4.6vw,3.1rem)', lineHeight: 1.05, letterSpacing: '-0.03em' }}>
+              Your investment process.<br />
+              Your intelligence.<br />
+              <span className="text-accent">Your edge.</span>
             </h1>
             <p className="max-w-md pt-5 text-[15px] leading-relaxed text-muted">
-              Build personalized investment intelligence. Define what
-              matters, track what changes, and get insights designed
-              around your decisions — not someone else's screener.
+              Customized investment research, portfolio intelligence and
+              industry monitoring — built around the way professionals
+              invest. Customized research infrastructure, not another
+              stock screener.
             </p>
-
-            {/* the ask — plain GET form, no JS needed */}
-            <form action="/customize" method="get" className="pt-7">
-              <div className="flex items-center gap-2 rounded-xl border border-hairline bg-card px-4 py-3 transition-colors focus-within:border-accent/50">
-                <input name="prompt" type="text"
-                  placeholder="What do you want to understand?"
-                  className="w-full bg-transparent text-[13.5px] text-ink placeholder:text-faint focus:outline-none" />
-                <button type="submit"
-                  className="shrink-0 rounded-lg bg-accent px-3.5 py-2 text-[12.5px] font-semibold text-white transition-colors hover:bg-accent/90">
-                  Build it →
-                </button>
-              </div>
-              <div className="flex flex-wrap gap-2 pt-3">
-                {CHIPS.map((c) => (
-                  <button key={c} type="submit" name="prompt" value={c}
-                    className="rounded-full border border-hairline bg-elevated px-3 py-1.5 text-[11.5px] text-muted transition-colors hover:border-accent/50 hover:text-ink">
-                    {c}
-                  </button>
-                ))}
-              </div>
-            </form>
-
-            <p className="pt-5 text-[12px] text-faint">
-              Your investment intelligence.{' '}
-              <span className="text-ink">Your rules.</span> ·{' '}
-              <Link href="/signup" className="text-accent hover:underline underline-offset-2">
-                create a free account
-              </Link>{' '}
-              or{' '}
+            <div className="flex flex-wrap items-center gap-3 pt-7">
+              <Link href="/pro"
+                className="rounded-xl bg-accent px-5 py-3 text-[13.5px] font-semibold text-white transition-colors hover:bg-accent/90">
+                Explore Professional Solutions →
+              </Link>
+              <Link href="/customize"
+                className="rounded-xl border border-hairline bg-card px-5 py-3 text-[13.5px] font-semibold text-ink transition-colors hover:border-ink/30">
+                Build Your Own Intelligence →
+              </Link>
+            </div>
+            <p className="pt-4 text-[12px] text-faint">
+              Research infrastructure, not investment advice.{' '}
               <Link href="/login" className="hover:text-ink underline underline-offset-2">
-                sign in
+                Sign in
               </Link>
             </p>
           </div>
 
-          {/* live desk card — the engine, running now, not an illustration */}
+          {/* live engine card — running now, not an illustration */}
           <div className="rounded-2xl border border-hairline bg-elevated p-5">
             <div className="flex items-center justify-between">
               <div className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-faint">
@@ -243,62 +221,122 @@ export async function Landing() {
         </div>
       </section>
 
-      {/* ── build your own intelligence ──────────────────────── */}
+      {/* ── two entry points ─────────────────────────────────── */}
+      <section className="border-y border-hairline bg-elevated/50">
+        <div className="mx-auto grid max-w-5xl gap-4 px-5 py-10 sm:grid-cols-2">
+          <Link href="/pro"
+            className="group rounded-2xl border border-hairline bg-card p-6 transition-colors hover:border-accent/50">
+            <div className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-faint">
+              For investment professionals
+            </div>
+            <div className="pt-3 text-[16px] font-semibold tracking-tight text-ink">
+              Fund managers, RIAs, portfolio managers and research teams.
+            </div>
+            <p className="pt-2 text-[13px] leading-relaxed text-muted">
+              Research engines, portfolio monitoring and industry
+              intelligence scoped to your process — proposal-based,
+              built to your spec.
+            </p>
+            <span className="mt-4 inline-block text-[13px] font-semibold text-accent">
+              Explore Professional Solutions →
+            </span>
+          </Link>
+          <Link href="/customize"
+            className="group rounded-2xl border border-hairline bg-card p-6 transition-colors hover:border-accent/50">
+            <div className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-faint">
+              For individual investors
+            </div>
+            <div className="pt-3 text-[16px] font-semibold tracking-tight text-ink">
+              Build your own investment research and monitoring tools.
+            </div>
+            <p className="pt-2 text-[13px] leading-relaxed text-muted">
+              Start from a proven template — or describe exactly what
+              you want the desk to watch for you.
+            </p>
+            <span className="mt-4 inline-block text-[13px] font-semibold text-accent">
+              Build Your Investment Intelligence →
+            </span>
+          </Link>
+        </div>
+      </section>
+
+      {/* ── three segments ───────────────────────────────────── */}
+      <section className="mx-auto max-w-5xl px-5 py-14">
+        <div className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-faint">
+          Who this is built for
+        </div>
+        <div className="grid gap-x-8 gap-y-8 pt-6 sm:grid-cols-3">
+          {SEGMENTS.map((s) => (
+            <div key={s.who} className="border-t border-hairline pt-4">
+              <div className="text-[14px] font-semibold tracking-tight text-ink">{s.who}</div>
+              <p className="pt-2 text-[12.5px] leading-relaxed text-muted">
+                <span className="text-faint">The problem — </span>{s.need}
+              </p>
+              <p className="pt-2 text-[12.5px] leading-relaxed text-muted">
+                <span className="text-accent font-medium">What you build — </span>{s.gets}
+              </p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* ── what professionals build ─────────────────────────── */}
       <section className="border-y border-hairline bg-elevated/50">
         <div className="mx-auto max-w-5xl px-5 py-14">
-          <div className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-faint">
-            Build your own intelligence
+          <div className="flex items-end justify-between pb-8">
+            <div>
+              <div className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-faint">
+                What professionals build here
+              </div>
+              <h2 className="pt-2 text-xl font-semibold tracking-tight text-ink">
+                Not a feature list — your workflow, running
+              </h2>
+            </div>
           </div>
-          <h2 className="pt-3 text-xl font-semibold tracking-tight text-ink sm:text-2xl">
-            Not another stock screener.
-            <span className="text-accent"> A research system built around your rules.</span>
-          </h2>
-          <div className="grid gap-8 pt-10 sm:grid-cols-3">
-            {STEPS.map((s) => (
-              <div key={s.n} className="border-t border-hairline pt-5">
-                <div className="font-mono text-[12px] text-accent">{s.n}</div>
-                <div className="pt-2 text-[15px] font-semibold tracking-tight text-ink">{s.t}</div>
-                <p className="pt-1.5 text-[13px] leading-relaxed text-muted">{s.d}</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {BUILDS.map((b) => (
+              <div key={b.k}
+                className="rounded-xl border border-hairline bg-card p-5">
+                <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-accent">
+                  {b.k}
+                </div>
+                <div className="pt-2 text-[15px] font-semibold tracking-tight text-ink">
+                  {b.t}
+                </div>
+                <p className="pt-2.5 text-[12.5px] italic leading-relaxed text-muted">
+                  {b.q}
+                </p>
+                <p className="pt-2.5 text-[12.5px] leading-relaxed text-muted">
+                  {b.a}
+                </p>
               </div>
             ))}
           </div>
         </div>
       </section>
 
-      {/* ── showcase templates ───────────────────────────────── */}
+      {/* ── professional workspace preview ───────────────────── */}
       <section className="mx-auto max-w-5xl px-5 py-14">
-        <div className="flex items-end justify-between pb-8">
-          <div>
-            <div className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-faint">
-              Start from a proven shape
-            </div>
-            <h2 className="pt-2 text-xl font-semibold tracking-tight text-ink">
-              Three systems. Then make it yours.
-            </h2>
-          </div>
-          <div className="hidden text-[12px] text-faint sm:block">
-            Every template customizes end to end
-          </div>
+        <div className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-faint">
+          The professional workspace
         </div>
-        <div className="grid gap-4 sm:grid-cols-3">
-          {TEMPLATES.map((t) => (
-            <div key={t.id}
-              className="flex flex-col rounded-xl border border-hairline bg-card p-5 transition-colors hover:border-accent/40">
-              <div className="font-mono text-[11px] text-accent">{t.n}</div>
-              <div className="pt-2 text-[15px] font-semibold tracking-tight text-ink">{t.t}</div>
-              <p className="grow pt-2 text-[13px] leading-relaxed text-muted">{t.d}</p>
-              <Link href={`/customize?template=${t.id}`}
-                className="pt-4 text-[12.5px] font-semibold text-accent hover:underline underline-offset-2">
-                {t.cta}
-              </Link>
+        <h2 className="pt-2 text-xl font-semibold tracking-tight text-ink">
+          More than a login and a chatbot
+        </h2>
+        <div className="grid grid-cols-2 gap-3 pt-7 sm:grid-cols-3 lg:grid-cols-4">
+          {WORKSPACE.map(([t, d]) => (
+            <div key={t}
+              className="rounded-xl border border-hairline bg-card p-4">
+              <div className="text-[13px] font-semibold text-ink">{t}</div>
+              <div className="pt-1 text-[11.5px] text-faint">{d}</div>
             </div>
           ))}
-        </div>
-        <div className="pt-4 text-center">
-          <Link href="/customize?template=custom"
-            className="text-[12.5px] text-muted underline underline-offset-2 hover:text-ink">
-            or describe something entirely your own →
-          </Link>
+          <div className="flex items-center justify-center rounded-xl border border-dashed border-hairline bg-elevated/60 p-4 text-center">
+            <span className="text-[11.5px] text-muted">
+              Teams, permissions, audit history, exports & API — scoped
+              to your firm
+            </span>
+          </div>
         </div>
       </section>
 
@@ -346,33 +384,41 @@ export async function Landing() {
             <Link href="/signup"
               className="flex flex-col items-center justify-center rounded-xl border border-dashed border-hairline bg-elevated/60 p-4 text-center transition-colors hover:border-accent/50">
               <span className="font-mono text-[22px] text-faint">+</span>
-              <span className="pt-1 text-[12px] font-medium text-muted">Your names here</span>
+              <span className="pt-1 text-[12px] font-medium text-muted">Your coverage here</span>
               <span className="pt-0.5 text-[11px] text-faint">free account</span>
             </Link>
           </div>
         </div>
       </section>
 
-      {/* ── the infrastructure ───────────────────────────────── */}
+      {/* ── the proposal model ───────────────────────────────── */}
       <section className="mx-auto max-w-5xl px-5 py-14">
         <div className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-faint">
-          The infrastructure behind your rules
+          Request a Custom Intelligence Solution
         </div>
-        <div className="grid gap-x-8 gap-y-8 pt-6 sm:grid-cols-2">
-          {INFRA.map((c) => (
-            <div key={c.n} className="border-t border-hairline pt-4">
-              <div className="font-mono text-[11px] text-accent">{c.n}</div>
-              <div className="pt-2 text-[15px] font-semibold tracking-tight text-ink">{c.t}</div>
-              <p className="pt-1.5 text-[13px] leading-relaxed text-muted">{c.d}</p>
+        <h2 className="pt-2 max-w-xl text-xl font-semibold tracking-tight text-ink">
+          Describe the requirement. We propose the build.
+          You approve the scope.
+        </h2>
+        <div className="grid gap-8 pt-8 sm:grid-cols-3">
+          {PROPOSAL_STEPS.map((s) => (
+            <div key={s.n} className="border-t border-hairline pt-4">
+              <div className="font-mono text-[12px] text-accent">{s.n}</div>
+              <div className="pt-2 text-[14.5px] font-semibold tracking-tight text-ink">{s.t}</div>
+              <p className="pt-1.5 text-[12.5px] leading-relaxed text-muted">{s.d}</p>
             </div>
           ))}
         </div>
-        <p className="pt-10 text-center text-[13px] italic text-muted">
-          "You own your investment rules.{' '}
-          <span className="text-ink not-italic font-medium">
-            EquityZoom owns the intelligence infrastructure that makes them work.
-          </span>"
-        </p>
+        <div className="flex flex-wrap items-center gap-3 pt-9">
+          <Link href="/customize?segment=professional"
+            className="rounded-xl bg-accent px-6 py-3 text-[13.5px] font-semibold text-white transition-colors hover:bg-accent/90">
+            Request a Custom Solution →
+          </Link>
+          <span className="text-[12px] text-faint">
+            Scoped to seats, coverage universe, cadence and data rights —
+            priced in the proposal, not on a pricing page.
+          </span>
+        </div>
       </section>
 
       {/* ── CTA ──────────────────────────────────────────────── */}
@@ -380,25 +426,26 @@ export async function Landing() {
         <div className="rounded-2xl border border-hairline bg-card px-6 py-10 text-center sm:px-12">
           <h2 className="font-semibold tracking-tight text-ink"
             style={{ fontSize: 'clamp(1.5rem,3vw,2rem)', lineHeight: 1.1 }}>
-            Stop adapting to your tools.
-            <span className="text-accent"> Make your tools adapt to you.</span>
+            Other platforms give investors tools.
+            <span className="text-accent"> EquityZoom lets you build the intelligence you actually need.</span>
           </h2>
-          <p className="mx-auto max-w-md pt-3 text-[13.5px] leading-relaxed text-muted">
-            Describe the intelligence you need — a simple alert, an
-            industry research engine, or a full portfolio monitor.
+          <p className="mx-auto max-w-lg pt-3 text-[13.5px] leading-relaxed text-muted">
+            Your investment process deserves its own intelligence
+            platform. Research your way. Monitor your way.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-6">
-            <Link href="/customize"
+            <Link href="/pro"
               className="rounded-xl bg-accent px-6 py-3 text-[13.5px] font-semibold text-white transition-colors hover:bg-accent/90">
-              Request your intelligence →
+              Explore Professional Solutions →
             </Link>
-            <Link href="/signup"
+            <Link href="/customize"
               className="rounded-xl border border-hairline bg-card px-6 py-3 text-[13.5px] font-semibold text-ink transition-colors hover:border-ink/30">
-              Create free account
+              Build Your Own Intelligence
             </Link>
           </div>
           <p className="pt-5 text-[11px] text-faint">
-            Research tooling, not investment advice. ·{' '}
+            Research infrastructure, not investment advice. Facts,
+            forecasts and interpretations are labeled distinctly. ·{' '}
             <Link href="/terms" className="underline underline-offset-2 hover:text-ink">Terms</Link>
           </p>
         </div>
@@ -408,9 +455,10 @@ export async function Landing() {
       <footer className="border-t border-hairline">
         <div className="mx-auto flex max-w-5xl flex-col items-start justify-between gap-3 px-5 py-6 sm:flex-row sm:items-center">
           <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-faint">
-            EquityZoom — your investment intelligence. Your rules.
+            EquityZoom — investment intelligence, built around your process
           </span>
           <div className="flex items-center gap-5 text-[11.5px] text-faint">
+            <Link href="/pro" className="hover:text-ink">Professionals</Link>
             <Link href="/customize" className="hover:text-ink">Customize</Link>
             <Link href="/terms" className="hover:text-ink">Terms</Link>
             <Link href="/login" className="hover:text-ink">Sign in</Link>

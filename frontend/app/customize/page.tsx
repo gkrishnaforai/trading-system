@@ -14,7 +14,9 @@ export const metadata = {
 export default function CustomizePage({
   searchParams,
 }: { searchParams: { template?: string; prompt?: string;
-                     focus?: string } }) {
+                     focus?: string; role?: string;
+                     segment?: string } }) {
+  const professional = searchParams.segment === 'professional'
   return (
     <main className="bg-canvas">
       <div className="mx-auto max-w-2xl px-5 pt-14 pb-20 sm:pt-20">
@@ -44,7 +46,9 @@ export default function CustomizePage({
           <CustomizeForm
             initialTemplate={searchParams.template}
             initialPrompt={searchParams.prompt}
-            initialFocus={searchParams.focus} />
+            initialFocus={searchParams.focus}
+            initialRole={searchParams.role}
+            professional={professional} />
         </div>
 
         <p className="pt-8 text-center text-[12px] text-faint">

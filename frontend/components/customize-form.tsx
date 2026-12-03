@@ -36,20 +36,34 @@ const CADENCES = [
   ['continuous', 'Continuous — intraday + extended hours'],
 ] as const
 
+const ROLES = [
+  ['fund-manager', 'Fund manager / portfolio manager'],
+  ['ria', 'RIA / wealth advisor'],
+  ['analyst', 'Independent analyst / research team'],
+  ['individual', 'Individual investor'],
+  ['other', 'Other'],
+] as const
+
 /** Customization intake — "build your own intelligence" request.
     Posts through /api/customize to the worker's public endpoint.
     Anonymous-friendly: name+email are the contact path; 'website'
     is the honeypot (bots fill it, humans never see it). */
 export function CustomizeForm(
-  { initialTemplate, initialPrompt, initialFocus }:
+  { initialTemplate, initialPrompt, initialFocus, initialRole,
+    professional }:
   { initialTemplate?: string; initialPrompt?: string;
-    initialFocus?: string }) {
+    initialFocus?: string; initialRole?: string;
+    professional?: boolean }) {
   const valid = TEMPLATES.some((t) => t.id === initialTemplate)
+  const validRole = ROLES.some((r) => r[0] === initialRole)
   const [template, setTemplate] =
     useState<string>(valid ? initialTemplate! : 'future-leaders')
   const [prompt, setPrompt] = useState(initialPrompt ?? '')
   const [focus, setFocus] = useState(initialFocus ?? '')
   const [cadence, setCadence] = useState('event-driven')
+  const [role, setRole] =
+    useState<string>(validRole ? initialRole! : '')
+  const [firm, setFirm] = useState('')
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [state, setState] =
@@ -64,7 +78,8 @@ export function CustomizeForm(
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
-    if (prompt.trim().length < 10 || !name.trim() || !email.trim())
+    if (prompt.trim().length < 10 || !name.trim() || !email.trim()
+        || (professional && !role))
       return
     setState('busy')
     setErr(null)
@@ -78,6 +93,8 @@ export function CustomizeForm(
         body: JSON.stringify({
           name: name.trim(),
           email: email.trim(),
+          role: role || null,
+          firm: firm.trim() || null,
           template,
           prompt: prompt.trim(),
           focus: focus.trim() || null,
@@ -175,22 +192,41 @@ export function CustomizeForm(
         <div className="pb-3 font-mono text-[10.5px] uppercase tracking-[0.18em] text-faint">
           03 · Cadence & contact
         </div>
-        <select value={cadence}
-          onChange={(e) => setCadence(e.target.value)}
-          className={input}>
-          {CADENCES.map(([v, l]) => (
-            <option key={v} value={v}>{l}</option>
-          ))}
-        </select>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <select value={cadence}
+            onChange={(e) => setCadence(e.target.value)}
+            className={input}>
+            {CADENCES.map(([v, l]) => (
+              <option key={v} value={v}>{l}</option>
+            ))}
+          </select>
+          <select value={role}
+            onChange={(e) => setRole(e.target.value)}
+            className={`${input} ${role ? '' : 'text-faint'}`}>
+            <option value="">
+              {professional ? 'Your role (required)' : 'Your role (optional)'}
+            </option>
+            {ROLES.map(([v, l]) => (
+              <option key={v} value={v}>{l}</option>
+            ))}
+          </select>
+        </div>
         <div className="grid gap-3 pt-3 sm:grid-cols-2">
           <input value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Your name" className={input} required />
           <input value={email} type="email"
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="Email for the proposal" className={input}
-            required />
+            placeholder={professional
+              ? 'Work email for the proposal' : 'Email for the proposal'}
+            className={input} required />
         </div>
+        {(professional || firm) && (
+          <input value={firm}
+            onChange={(e) => setFirm(e.target.value)}
+            placeholder="Firm / practice (optional)"
+            className={`${input} mt-3`} />
+        )}
         {/* honeypot — hidden from humans, irresistible to bots */}
         <input id="cz-website" type="text" tabIndex={-1}
           autoComplete="off" aria-hidden="true"
@@ -205,7 +241,8 @@ export function CustomizeForm(
 
       <button type="submit"
         disabled={state === 'busy' ||
-          prompt.trim().length < 10 || !name.trim() || !email.trim()}
+          prompt.trim().length < 10 || !name.trim() || !email.trim()
+          || (professional && !role)}
         className="w-full rounded-xl bg-accent px-5 py-3.5 text-[14px] font-semibold text-white transition-colors hover:bg-accent/90 disabled:opacity-40">
         {state === 'busy' ? 'Sending…' : 'Request my intelligence →'}
       </button>

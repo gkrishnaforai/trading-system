@@ -5907,6 +5907,10 @@ class CustomizeRequest(BaseModel):
     the contact path and 'website' is the honeypot."""
     name: str = Field(min_length=1, max_length=120)
     email: str = Field(min_length=3, max_length=200)
+    role: Optional[str] = Field(
+        default=None,
+        pattern="^(fund-manager|ria|analyst|individual|other)$")
+    firm: Optional[str] = Field(default=None, max_length=200)
     template: str = Field(
         pattern="^(future-leaders|portfolio-guardian"
                 "|opportunity-radar|custom)$")
@@ -5937,12 +5941,14 @@ async def public_customize_request(
     row = await asyncio.to_thread(
         db.execute_query,
         "INSERT INTO customization_requests"
-        " (user_id, name, email, template, prompt, focus, cadence,"
-        "  context)"
-        " VALUES (:u,:n,:e,:t,:p,:f,:cd, CAST(:c AS jsonb))"
+        " (user_id, name, email, role, firm, template, prompt, focus,"
+        "  cadence, context)"
+        " VALUES (:u,:n,:e,:r,:fm,:t,:p,:f,:cd, CAST(:c AS jsonb))"
         " RETURNING id",
         {"u": (user or {}).get("id"),
          "n": req.name.strip(), "e": req.email.strip().lower(),
+         "r": req.role,
+         "fm": (req.firm or "").strip() or None,
          "t": req.template, "p": req.prompt.strip(),
          "f": (req.focus or "").strip() or None,
          "cd": req.cadence,

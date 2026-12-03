@@ -150,6 +150,8 @@ export type CustomizeRequestItem = {
   user_id?: string | null
   name?: string
   email?: string
+  role?: string | null
+  firm?: string | null
   template?: string
   prompt?: string
   focus?: string | null

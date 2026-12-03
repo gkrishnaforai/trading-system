@@ -744,6 +744,16 @@ async function AdminContent() {
                   <span className="truncate font-mono text-[10px] text-faint">
                     {r.email}
                   </span>
+                  {r.role && (
+                    <span className="shrink-0 rounded border border-hairline px-1 font-mono text-[9.5px] uppercase text-faint">
+                      {r.role}
+                    </span>
+                  )}
+                  {r.firm && (
+                    <span className="truncate font-mono text-[10px] text-muted">
+                      {r.firm}
+                    </span>
+                  )}
                 </span>
                 <span className="flex shrink-0 items-center gap-2 font-mono text-[10px] text-faint">
                   {r.cadence && <span>{r.cadence}</span>}
