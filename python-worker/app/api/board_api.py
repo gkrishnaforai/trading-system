@@ -16,6 +16,9 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.security import (HTTPAuthorizationCredentials,
+                              HTTPBearer)
+from pydantic import BaseModel, Field
 from app.api.params import SymPath, SymQ, SymQOpt
 
 from app.utils.auth import get_current_user
@@ -5881,6 +5884,70 @@ async def public_featured_health():
          "period_end": str((by_sym.get(s) or {}).get("period_end")
                            or "") or None}
         for s in FEATURED_SYMBOLS]}
+
+
+_optional_security = HTTPBearer(auto_error=False)
+
+
+async def _maybe_user(credentials: Optional[
+        HTTPAuthorizationCredentials] = Depends(
+        _optional_security)) -> Optional[dict]:
+    """Auth-when-present — public intakes link the account if the
+    caller is signed in, and stay anonymous otherwise."""
+    if credentials is None:
+        return None
+    try:
+        return await get_current_user(credentials)
+    except HTTPException:
+        return None
+
+
+class CustomizeRequest(BaseModel):
+    """The /customize intake — anonymous-friendly, so name+email are
+    the contact path and 'website' is the honeypot."""
+    name: str = Field(min_length=1, max_length=120)
+    email: str = Field(min_length=3, max_length=200)
+    template: str = Field(
+        pattern="^(future-leaders|portfolio-guardian"
+                "|opportunity-radar|custom)$")
+    prompt: str = Field(min_length=10, max_length=4000)
+    focus: Optional[str] = Field(default=None, max_length=1000)
+    cadence: Optional[str] = Field(
+        default=None,
+        pattern="^(daily|weekly|event-driven|continuous)$")
+    website: Optional[str] = Field(default=None, max_length=200)
+    context: Optional[dict] = None
+
+
+@router.post("/public/customize-request")
+async def public_customize_request(
+        req: CustomizeRequest,
+        user: Optional[dict] = Depends(_maybe_user)):
+    """Lead intake for the landing 'build your own intelligence' flow.
+    Public by design — a signed-out visitor is exactly who this is
+    for; a session links the account when present. The honeypot field
+    accepts silently: a bot that fills it burns its own request, not
+    the triage queue."""
+    if req.website:
+        return {"received": True}
+    domain = req.email.split("@")[-1]
+    if "@" not in req.email or "." not in domain:
+        raise HTTPException(422, "a reachable email is required")
+    from app.database import db
+    row = await asyncio.to_thread(
+        db.execute_query,
+        "INSERT INTO customization_requests"
+        " (user_id, name, email, template, prompt, focus, cadence,"
+        "  context)"
+        " VALUES (:u,:n,:e,:t,:p,:f,:cd, CAST(:c AS jsonb))"
+        " RETURNING id",
+        {"u": (user or {}).get("id"),
+         "n": req.name.strip(), "e": req.email.strip().lower(),
+         "t": req.template, "p": req.prompt.strip(),
+         "f": (req.focus or "").strip() or None,
+         "cd": req.cadence,
+         "c": _js(req.context or {})})
+    return {"received": True, "id": row[0]["id"] if row else None}
 
 
 _EPS_TAGS = ("EarningsPerShareDiluted",

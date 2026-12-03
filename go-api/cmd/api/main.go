@@ -175,6 +175,7 @@ func main() {
 		api.GET("/admin/validation/findings", adminProxyHandler.GetValidationFindings)
 		api.POST("/admin/validation/run", adminProxyHandler.RunValidation)
 		api.GET("/admin/feedback", adminProxyHandler.GetFeedback)
+		api.GET("/admin/customization-requests", adminProxyHandler.GetCustomizationRequests)
 		api.GET("/admin/data-summary/:table", adminProxyHandler.GetDataSummary)
 		api.GET("/admin/audit-logs", adminProxyHandler.GetAuditLogs)
 		api.POST("/admin/signals/generate", adminProxyHandler.GenerateSignals)

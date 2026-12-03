@@ -72,33 +72,72 @@ function Delta({ v }: { v: number | null }) {
   )
 }
 
-const CAPABILITIES = [
+const CHIPS = [
+  'Find the next generation of AI infrastructure leaders…',
+  'Watch my portfolio for deteriorating fundamentals…',
+  'Alert me when quality names hit attractive valuations…',
+]
+
+const TEMPLATES = [
   {
-    n: '01',
-    t: 'Company health, scored quarterly',
-    d: 'Coverage-gated 0–100 score built leg-by-leg from canonical SEC statements — cash flow, leverage, quality — never a black-box rating.',
+    id: 'future-leaders',
+    n: 'I',
+    t: 'Future Leaders',
+    d: 'Identify emerging companies and accelerating industries — before the consensus narrative catches up.',
+    cta: 'Find the next leaders →',
   },
   {
-    n: '02',
-    t: 'Filing obligations, tracked',
-    d: 'The desk knows what each company owes the SEC and when — pending, filed, overdue — so a missing 10-Q never hides from you.',
+    id: 'portfolio-guardian',
+    n: 'II',
+    t: 'Portfolio Guardian',
+    d: 'Monitor your holdings for fundamental deterioration, valuation risk and changing market conditions.',
+    cta: 'Guard my book →',
   },
   {
-    n: '03',
-    t: 'Narrative vs. numbers',
-    d: 'MD&A claims and risk-factor language extracted from filings and set against the metrics they describe.',
-  },
-  {
-    n: '04',
-    t: 'Watchlists, books, alerts',
-    d: 'Your tracked names form a book; health moves, filing events and thesis changes surface as alerts instead of noise.',
+    id: 'opportunity-radar',
+    n: 'III',
+    t: 'Opportunity Radar',
+    d: 'Find attractive entry points using business quality, valuation and technical confirmation.',
+    cta: 'Scan for entries →',
   },
 ]
 
 const STEPS = [
-  { n: '1', t: 'We read the filings', d: 'Every 10-K, 10-Q and 8-K lands from EDGAR — canonicalized into statements, ratios and obligations.' },
-  { n: '2', t: 'The desk scores them', d: 'Deterministic legs roll up into a health score with evidence attached — you can audit every point.' },
-  { n: '3', t: 'You decide', d: 'Scores, obligations and deltas sit in front of you. The desk informs; it never recommends.' },
+  {
+    n: '01', t: 'Define',
+    d: 'Describe what you want to understand — companies, themes, signals, a whole book. In your words, not our dropdowns.',
+  },
+  {
+    n: '02', t: 'Customize',
+    d: 'Your rules become the desk\'s standing orders — which legs matter, what counts as a change, what reaches you.',
+  },
+  {
+    n: '03', t: 'Monitor',
+    d: 'The desk watches continuously — filings, fundamentals, tape — and surfaces only what your rules say matters.',
+  },
+]
+
+const INFRA = [
+  {
+    n: '01',
+    t: 'Filed data, not scraped opinions',
+    d: 'Every number traces to a canonical SEC statement — income, balance, cash flow — resolved straight from EDGAR. Auditable to the filing.',
+  },
+  {
+    n: '02',
+    t: 'Signals that journal themselves',
+    d: 'Scores, gaps and session drift land in a ledger before they\'re read — so what the desk believed, and when, is always checkable.',
+  },
+  {
+    n: '03',
+    t: 'Your rules, evaluated nightly',
+    d: 'Health legs, obligations, gap behavior and drift get scored on a schedule — the infrastructure runs whether you\'re watching or not.',
+  },
+  {
+    n: '04',
+    t: 'Proof, not promises',
+    d: 'The featured board below runs on the same engine that would power your custom build — real filings, real scores, right now.',
+  },
 ]
 
 export async function Landing() {
@@ -118,39 +157,59 @@ export async function Landing() {
             <div className="inline-flex items-center gap-2 rounded-full border border-hairline bg-elevated px-3 py-1">
               <span className="h-1.5 w-1.5 rounded-full bg-aggressive" />
               <span className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-faint">
-                SEC-EDGAR fundamentals desk
+                Intelligence, built around you
               </span>
             </div>
             <h1 className="pt-5 font-semibold text-ink"
               style={{ fontSize: 'clamp(2.1rem,5vw,3.4rem)', lineHeight: 1.04, letterSpacing: '-0.03em' }}>
-              Look past the price.<br />
-              <span className="text-accent">Understand the company.</span>
+              Your strategy is unique.<br />
+              <span className="text-accent">Your intelligence should be too.</span>
             </h1>
             <p className="max-w-md pt-5 text-[15px] leading-relaxed text-muted">
-              EquityZoom reads every filing a company makes and turns it
-              into an auditable health score — obligations, earnings
-              quality, cash flow, leverage. The evidence stays attached.
+              Build personalized investment intelligence. Define what
+              matters, track what changes, and get insights designed
+              around your decisions — not someone else's screener.
             </p>
-            <div className="flex flex-wrap items-center gap-3 pt-7">
-              <Link href="/signup"
-                className="rounded-xl bg-accent px-5 py-3 text-[13.5px] font-semibold text-white transition-colors hover:bg-accent/90">
-                Explore companies →
+
+            {/* the ask — plain GET form, no JS needed */}
+            <form action="/customize" method="get" className="pt-7">
+              <div className="flex items-center gap-2 rounded-xl border border-hairline bg-card px-4 py-3 transition-colors focus-within:border-accent/50">
+                <input name="prompt" type="text"
+                  placeholder="What do you want to understand?"
+                  className="w-full bg-transparent text-[13.5px] text-ink placeholder:text-faint focus:outline-none" />
+                <button type="submit"
+                  className="shrink-0 rounded-lg bg-accent px-3.5 py-2 text-[12.5px] font-semibold text-white transition-colors hover:bg-accent/90">
+                  Build it →
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-2 pt-3">
+                {CHIPS.map((c) => (
+                  <button key={c} type="submit" name="prompt" value={c}
+                    className="rounded-full border border-hairline bg-elevated px-3 py-1.5 text-[11.5px] text-muted transition-colors hover:border-accent/50 hover:text-ink">
+                    {c}
+                  </button>
+                ))}
+              </div>
+            </form>
+
+            <p className="pt-5 text-[12px] text-faint">
+              Your investment intelligence.{' '}
+              <span className="text-ink">Your rules.</span> ·{' '}
+              <Link href="/signup" className="text-accent hover:underline underline-offset-2">
+                create a free account
+              </Link>{' '}
+              or{' '}
+              <Link href="/login" className="hover:text-ink underline underline-offset-2">
+                sign in
               </Link>
-              <Link href="/login"
-                className="rounded-xl border border-hairline bg-card px-5 py-3 text-[13.5px] font-semibold text-ink transition-colors hover:border-ink/30">
-                Sign in
-              </Link>
-            </div>
-            <p className="pt-4 text-[12px] text-faint">
-              Free to start — the seven featured companies are open to everyone.
             </p>
           </div>
 
-          {/* live desk card — real scores, not an illustration */}
+          {/* live desk card — the engine, running now, not an illustration */}
           <div className="rounded-2xl border border-hairline bg-elevated p-5">
             <div className="flex items-center justify-between">
               <div className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-faint">
-                Featured — latest filed quarter
+                The engine, live — latest filed quarter
               </div>
               <LogoMark size={16} className="text-ink" />
             </div>
@@ -176,26 +235,87 @@ export async function Landing() {
                 {live ? `${live} of ${featured.length} scored` : 'waiting on data'}
                 {avg != null && <> · avg <span className="font-mono text-ink">{avg}</span></>}
               </span>
-              <span className="font-mono text-[10.5px] uppercase tracking-wider text-faint">live</span>
+              <span className="font-mono text-[10.5px] uppercase tracking-wider text-faint">
+                SEC filings → scores
+              </span>
             </div>
           </div>
         </div>
       </section>
 
-      {/* ── featured companies ───────────────────────────────── */}
+      {/* ── build your own intelligence ──────────────────────── */}
+      <section className="border-y border-hairline bg-elevated/50">
+        <div className="mx-auto max-w-5xl px-5 py-14">
+          <div className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-faint">
+            Build your own intelligence
+          </div>
+          <h2 className="pt-3 text-xl font-semibold tracking-tight text-ink sm:text-2xl">
+            Not another stock screener.
+            <span className="text-accent"> A research system built around your rules.</span>
+          </h2>
+          <div className="grid gap-8 pt-10 sm:grid-cols-3">
+            {STEPS.map((s) => (
+              <div key={s.n} className="border-t border-hairline pt-5">
+                <div className="font-mono text-[12px] text-accent">{s.n}</div>
+                <div className="pt-2 text-[15px] font-semibold tracking-tight text-ink">{s.t}</div>
+                <p className="pt-1.5 text-[13px] leading-relaxed text-muted">{s.d}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ── showcase templates ───────────────────────────────── */}
+      <section className="mx-auto max-w-5xl px-5 py-14">
+        <div className="flex items-end justify-between pb-8">
+          <div>
+            <div className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-faint">
+              Start from a proven shape
+            </div>
+            <h2 className="pt-2 text-xl font-semibold tracking-tight text-ink">
+              Three systems. Then make it yours.
+            </h2>
+          </div>
+          <div className="hidden text-[12px] text-faint sm:block">
+            Every template customizes end to end
+          </div>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-3">
+          {TEMPLATES.map((t) => (
+            <div key={t.id}
+              className="flex flex-col rounded-xl border border-hairline bg-card p-5 transition-colors hover:border-accent/40">
+              <div className="font-mono text-[11px] text-accent">{t.n}</div>
+              <div className="pt-2 text-[15px] font-semibold tracking-tight text-ink">{t.t}</div>
+              <p className="grow pt-2 text-[13px] leading-relaxed text-muted">{t.d}</p>
+              <Link href={`/customize?template=${t.id}`}
+                className="pt-4 text-[12.5px] font-semibold text-accent hover:underline underline-offset-2">
+                {t.cta}
+              </Link>
+            </div>
+          ))}
+        </div>
+        <div className="pt-4 text-center">
+          <Link href="/customize?template=custom"
+            className="text-[12.5px] text-muted underline underline-offset-2 hover:text-ink">
+            or describe something entirely your own →
+          </Link>
+        </div>
+      </section>
+
+      {/* ── proof — the engine already runs ──────────────────── */}
       <section className="border-y border-hairline bg-elevated/50">
         <div className="mx-auto max-w-5xl px-5 py-12">
           <div className="flex items-end justify-between pb-6">
             <div>
               <div className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-faint">
-                Open research
+                Proof, not promises
               </div>
               <h2 className="pt-2 text-xl font-semibold tracking-tight text-ink">
-                Seven companies, scored from their filings
+                The intelligence engine is already running
               </h2>
             </div>
             <div className="hidden text-[12px] text-faint sm:block">
-              Deterministic scores · SEC EDGAR only
+              SEC EDGAR → canonical statements → scored legs
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
@@ -226,20 +346,20 @@ export async function Landing() {
             <Link href="/signup"
               className="flex flex-col items-center justify-center rounded-xl border border-dashed border-hairline bg-elevated/60 p-4 text-center transition-colors hover:border-accent/50">
               <span className="font-mono text-[22px] text-faint">+</span>
-              <span className="pt-1 text-[12px] font-medium text-muted">Every other ticker</span>
-              <span className="pt-0.5 text-[11px] text-faint">requires an account</span>
+              <span className="pt-1 text-[12px] font-medium text-muted">Your names here</span>
+              <span className="pt-0.5 text-[11px] text-faint">free account</span>
             </Link>
           </div>
         </div>
       </section>
 
-      {/* ── capabilities ─────────────────────────────────────── */}
+      {/* ── the infrastructure ───────────────────────────────── */}
       <section className="mx-auto max-w-5xl px-5 py-14">
         <div className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-faint">
-          What the desk reads
+          The infrastructure behind your rules
         </div>
         <div className="grid gap-x-8 gap-y-8 pt-6 sm:grid-cols-2">
-          {CAPABILITIES.map((c) => (
+          {INFRA.map((c) => (
             <div key={c.n} className="border-t border-hairline pt-4">
               <div className="font-mono text-[11px] text-accent">{c.n}</div>
               <div className="pt-2 text-[15px] font-semibold tracking-tight text-ink">{c.t}</div>
@@ -247,42 +367,34 @@ export async function Landing() {
             </div>
           ))}
         </div>
-      </section>
-
-      {/* ── how it works ─────────────────────────────────────── */}
-      <section className="border-y border-hairline bg-elevated/50">
-        <div className="mx-auto max-w-5xl px-5 py-12">
-          <div className="grid gap-8 sm:grid-cols-3">
-            {STEPS.map((s) => (
-              <div key={s.n} className="flex gap-3.5">
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-hairline bg-card font-mono text-[11px] font-semibold text-accent">
-                  {s.n}
-                </span>
-                <div>
-                  <div className="text-[13.5px] font-semibold text-ink">{s.t}</div>
-                  <p className="pt-1 text-[12.5px] leading-relaxed text-muted">{s.d}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+        <p className="pt-10 text-center text-[13px] italic text-muted">
+          "You own your investment rules.{' '}
+          <span className="text-ink not-italic font-medium">
+            EquityZoom owns the intelligence infrastructure that makes them work.
+          </span>"
+        </p>
       </section>
 
       {/* ── CTA ──────────────────────────────────────────────── */}
-      <section className="mx-auto max-w-5xl px-5 py-16">
+      <section className="mx-auto max-w-5xl px-5 pb-16">
         <div className="rounded-2xl border border-hairline bg-card px-6 py-10 text-center sm:px-12">
           <h2 className="font-semibold tracking-tight text-ink"
             style={{ fontSize: 'clamp(1.5rem,3vw,2rem)', lineHeight: 1.1 }}>
-            See everything. <span className="text-accent">Decide yourself.</span>
+            Stop adapting to your tools.
+            <span className="text-accent"> Make your tools adapt to you.</span>
           </h2>
           <p className="mx-auto max-w-md pt-3 text-[13.5px] leading-relaxed text-muted">
-            Track your own book — health scores, filing obligations and
-            earnings quality on every name you hold or watch.
+            Describe the intelligence you need — a simple alert, an
+            industry research engine, or a full portfolio monitor.
           </p>
-          <div className="flex items-center justify-center gap-3 pt-6">
-            <Link href="/signup"
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-6">
+            <Link href="/customize"
               className="rounded-xl bg-accent px-6 py-3 text-[13.5px] font-semibold text-white transition-colors hover:bg-accent/90">
-              Create free account →
+              Request your intelligence →
+            </Link>
+            <Link href="/signup"
+              className="rounded-xl border border-hairline bg-card px-6 py-3 text-[13.5px] font-semibold text-ink transition-colors hover:border-ink/30">
+              Create free account
             </Link>
           </div>
           <p className="pt-5 text-[11px] text-faint">
@@ -296,9 +408,10 @@ export async function Landing() {
       <footer className="border-t border-hairline">
         <div className="mx-auto flex max-w-5xl flex-col items-start justify-between gap-3 px-5 py-6 sm:flex-row sm:items-center">
           <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-faint">
-            EquityZoom
+            EquityZoom — your investment intelligence. Your rules.
           </span>
           <div className="flex items-center gap-5 text-[11.5px] text-faint">
+            <Link href="/customize" className="hover:text-ink">Customize</Link>
             <Link href="/terms" className="hover:text-ink">Terms</Link>
             <Link href="/login" className="hover:text-ink">Sign in</Link>
             <Link href="/signup" className="hover:text-ink">Get started</Link>

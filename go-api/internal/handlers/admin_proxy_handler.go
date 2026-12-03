@@ -671,6 +671,11 @@ func (h *AdminProxyHandler) GetFeedback(c *gin.Context) {
 	h.proxy(c, http.MethodGet, "/admin/feedback")
 }
 
+// GET /api/v1/admin/customization-requests -> python-worker GET /admin/customization-requests
+func (h *AdminProxyHandler) GetCustomizationRequests(c *gin.Context) {
+	h.proxy(c, http.MethodGet, "/admin/customization-requests")
+}
+
 // PATCH /api/v1/admin/feedback/:id -> python-worker PATCH /admin/feedback/:id
 func (h *AdminProxyHandler) PatchFeedback(c *gin.Context) {
 	h.proxy(c, http.MethodPatch, "/admin/feedback/"+c.Param("id"))

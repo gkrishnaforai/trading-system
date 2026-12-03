@@ -2,7 +2,7 @@ import { requireAdmin } from '@/lib/auth'
 import { jobCatalog, jobRuns, systemHealth, auditLog,
          jobQueueStatus, validationValidators, validationRuns,
          openFindings, feedbackItems, quarterBriefs, serviceCatalog,
-         perfSummary, outcomeTone,
+         perfSummary, outcomeTone, customizationRequests,
          type JobRow, type ServiceRow } from '@/lib/admin'
 import { JobActions, RunAll, RecoveryActions } from '@/components/admin-jobs'
 import { ValidationRuns, FindingRow }
@@ -205,12 +205,15 @@ function safe<T>(p: Promise<T>, fb: T): Promise<T> {
 
 async function AdminContent() {
   const [jobs, runs, health, audit, queue, validators, vruns,
-         findings, feedback, briefs, services, perf] = await Promise.all([
+         findings, feedback, czreqs, briefs, services, perf] =
+    await Promise.all([
     safe(jobCatalog(), []), safe(jobRuns(20), []),
     safe(systemHealth(), null), safe(auditLog(40), []),
     safe(jobQueueStatus(), null), safe(validationValidators(), []),
     safe(validationRuns(20), []), safe(openFindings(100), []),
-    safe(feedbackItems('new'), []), safe(quarterBriefs(), []),
+    safe(feedbackItems('new'), []),
+    safe(customizationRequests('new'), []),
+    safe(quarterBriefs(), []),
     safe(serviceCatalog(), []), safe(perfSummary(24), null),
   ])
 
@@ -707,6 +710,60 @@ async function AdminContent() {
           )}
           {feedback.map((item) => (
             <FeedbackRow key={item.id} item={item} />))}
+        </div>
+      </section>
+
+      {/* customization requests — the 'build your own intelligence'
+          intake from /customize; read-only surfacing for now, status
+          moves via SQL until triage transitions are needed */}
+      <section className="mt-6 rounded-xl border border-hairline bg-card px-5 py-4">
+        <div className="flex items-baseline justify-between">
+          <span className="text-[11px] uppercase tracking-[0.2em] text-faint">
+            Customization requests
+          </span>
+          <span className="font-mono text-[11px] text-faint">
+            {czreqs.length} new
+          </span>
+        </div>
+        <div className="pt-2 divide-y divide-hairline/60">
+          {czreqs.length === 0 && (
+            <p className="py-2 text-sm text-muted">
+              No requests yet — the intake lives at /customize.
+            </p>
+          )}
+          {czreqs.map((r) => (
+            <div key={r.id} className="py-2">
+              <div className="flex items-baseline justify-between gap-4 text-xs">
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="shrink-0 font-mono text-[10px] uppercase text-accent">
+                    {r.template}
+                  </span>
+                  <span className="truncate font-medium text-ink">
+                    {r.name}
+                  </span>
+                  <span className="truncate font-mono text-[10px] text-faint">
+                    {r.email}
+                  </span>
+                </span>
+                <span className="flex shrink-0 items-center gap-2 font-mono text-[10px] text-faint">
+                  {r.cadence && <span>{r.cadence}</span>}
+                  {r.user_id && <span className="text-muted">acct</span>}
+                  <span>
+                    {r.created_at
+                      ? new Date(r.created_at).toLocaleDateString('en-US',
+                          { month: 'short', day: 'numeric' })
+                      : ''}
+                  </span>
+                </span>
+              </div>
+              <p className="mt-1 whitespace-pre-wrap pl-4 text-[11px] leading-relaxed text-muted">
+                {r.prompt}
+                {r.focus && (
+                  <span className="text-faint"> — watch: {r.focus}</span>
+                )}
+              </p>
+            </div>
+          ))}
         </div>
       </section>
 

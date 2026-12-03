@@ -249,6 +249,25 @@ async def feedback_list(status: Optional[str] = None,
     return {"items": rows}
 
 
+@router.get("/customization-requests")
+async def customization_requests_list(status: Optional[str] = None,
+                                      limit: int = 100):
+    """'Build your own intelligence' intake — internal read for the
+    /admin desk, go-api-proxied like the feedback inbox."""
+    from app.database import db
+    limit = max(1, min(limit, 500))
+    if status:
+        rows = db.execute_query(
+            "SELECT * FROM customization_requests WHERE status=:s"
+            " ORDER BY created_at DESC LIMIT :n",
+            {"s": status, "n": limit})
+    else:
+        rows = db.execute_query(
+            "SELECT * FROM customization_requests"
+            " ORDER BY created_at DESC LIMIT :n", {"n": limit})
+    return {"items": rows}
+
+
 # -- feedback (board-mounted — Bearer actually reaches here) --------------------
 
 @feedback_router.post("/feedback")

@@ -143,6 +143,30 @@ export async function feedbackItems(status?: string): Promise<FeedbackItem[]> {
   return j?.items ?? []
 }
 
+// -- customization requests — 'build your own intelligence' intake -----------
+
+export type CustomizeRequestItem = {
+  id: number
+  user_id?: string | null
+  name?: string
+  email?: string
+  template?: string
+  prompt?: string
+  focus?: string | null
+  cadence?: string | null
+  status?: string
+  admin_note?: string | null
+  created_at?: string
+}
+
+export async function customizationRequests(
+  status?: string): Promise<CustomizeRequestItem[]> {
+  const j = await getRaw<{ items?: CustomizeRequestItem[] }>(
+    `/admin/customization-requests${status ? `?status=${status}` : ''}`,
+    { fresh: true })
+  return j?.items ?? []
+}
+
 // -- AI quarterly briefs -----------------------------------------------------
 
 export type QuarterBrief = {
