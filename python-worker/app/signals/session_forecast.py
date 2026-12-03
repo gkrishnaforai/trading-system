@@ -271,6 +271,18 @@ def premarket() -> dict[str, Any]:
         for k in ("smh_gap", "qqq_gap", "btc_chg", "eth_chg"):
             if r.get(k) is not None:
                 overnight[k] = float(r[k])
+    # journaled overnight futures drift (vs the last cash close) —
+    # strictly better than the live 1-bar heuristic when the
+    # overnight-tape job has run; stored as frac → *_pct keys
+    on = db.execute_query(
+        "SELECT es_chg, nq_chg FROM session_snapshots"
+        " WHERE date=:d AND session='overnight'"
+        " ORDER BY ts DESC LIMIT 1", {"d": today})
+    if on:
+        for k, pct in (("es_chg", "es_chg_pct"),
+                       ("nq_chg", "nq_chg_pct")):
+            if on[0].get(k) is not None:
+                overnight[pct] = float(on[0][k]) * 100
 
     es = overnight.get("es_chg_pct")
     nq = overnight.get("nq_chg_pct")

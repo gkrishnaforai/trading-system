@@ -48,3 +48,24 @@ def test_journal_target_off_window_lands_on_last_occurrence():
     # post-close fire lands 'final' even though phase is 'closed'
     assert mc.journal_target(_at(20), "post") == \
         (date(2025, 11, 17), "final")
+
+
+def test_journal_target_overnight_anticipates_next_session():
+    # Tue 21:00 → the overnight session anticipating Wednesday
+    assert mc.journal_target(_at(21), "overnight") == \
+        (date(2025, 11, 18), "h21")
+    # Wed 02:00 → same overnight session, still Wednesday
+    assert mc.journal_target(_at(2, date(2025, 11, 19)),
+                             "overnight") == \
+        (date(2025, 11, 19), "h02")
+    # Fri 22:00 → Monday's anticipated session
+    assert mc.journal_target(_at(22, date(2025, 11, 14)),
+                             "overnight") == \
+        (date(2025, 11, 17), "h22")
+    # Sun 21:00 (Globex reopen) → Monday
+    assert mc.journal_target(_at(21, date(2025, 11, 16)),
+                             "overnight") == \
+        (date(2025, 11, 17), "h21")
+    # off-window kick lands 'final' on the overnight that just ran
+    assert mc.journal_target(_at(10), "overnight") == \
+        (date(2025, 11, 17), "final")

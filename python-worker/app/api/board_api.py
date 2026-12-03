@@ -1230,6 +1230,16 @@ async def _j_afterhours() -> dict:
     return await asyncio.to_thread(premarket.snapshot, True, "post")
 
 
+async def _j_overnight() -> dict:
+    """Overnight futures tape — Globex ES/NQ/RTY drift vs the last
+    16:00 ET cash close + crypto legs. Fires every 30 min 20:00–04:00
+    ET (Sun–Fri); hourly slots h20..h03 + 'final' journal whether the
+    overnight built or bled into the open — the equity tape is dark
+    in this window, futures are the only live direction gauge."""
+    from app.signals import premarket
+    return await asyncio.to_thread(premarket.snapshot, True, "overnight")
+
+
 async def _j_tape_purge() -> dict:
     """Weekly session-tape retention — intermediate marks older than
     7d drop; the day-spine (premarket/open/close/afterhours) persists
@@ -1647,6 +1657,8 @@ JOBS: dict[str, tuple[str, Callable]] = {
                        _j_premarket),
     "afterhours-tape": ("After-hours drift vs close + crypto snapshot",
                         _j_afterhours),
+    "overnight-tape": ("Overnight futures drift vs cash close + crypto",
+                        _j_overnight),
     "tape-purge":   ("Session tape retention (weekly)", _j_tape_purge),
     "intraday-tape": ("Intraday tape classifier", _j_intraday),
     "intraday-regime": ("Intraday regime overlay",

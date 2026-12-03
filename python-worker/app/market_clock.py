@@ -88,6 +88,13 @@ def journal_target(now_et: datetime,
     'post'  now < 16:00 → yesterday's 'final'
             16:00–20:00 → today's h16..h19
             ≥ 20:00    → today's 'final'
+    'overnight' Globex runs 20:00–04:00 ET (Sun 18:00 → Fri 17:00 with
+            daily halts) — slots h20..h03, and the session belongs to
+            the trading day it ANTICIPATES: Tue 21:00 and Wed 02:00
+            both journal under Wednesday. Now+4h lands inside the
+            anticipated session's date, which session_date_for then
+            rolls over weekends/holidays. Off-window kicks land
+            'final' on the overnight that just ran.
     """
     h = now_et.hour
     d = session_date_for(now_et)
@@ -95,6 +102,11 @@ def journal_target(now_et: datetime,
         if h < 4:
             return _prev_trading_day(now_et.date()), "final"
         return d, ("final" if h >= 9 else f"h{h:02d}")
+    if session == "overnight":
+        if h >= 20 or h < 4:
+            return session_date_for(now_et + timedelta(hours=4)), \
+                f"h{h:02d}"
+        return d, "final"
     # post
     if h < 16:
         return _prev_trading_day(now_et.date()), "final"
