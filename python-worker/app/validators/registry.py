@@ -351,6 +351,7 @@ def open_findings(db, validator: Optional[str] = None,
 from app.validators import company_health  # noqa: E402,F401
 from app.validators import sec_ingestion   # noqa: E402,F401
 from app.validators import sec_facts       # noqa: E402,F401
+from app.validators import sec_fmp_parity  # noqa: E402,F401
 from app.validators import financial_statements  # noqa: E402,F401
 from app.validators import quarterly_resolver    # noqa: E402,F401
 from app.validators import data_lineage          # noqa: E402,F401

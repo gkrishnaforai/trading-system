@@ -23,10 +23,10 @@ from typing import Any, Optional
 logger = logging.getLogger(__name__)
 
 _PARSER = "a2_v1"
-# observation horizon — display serves ~5 quarters; the extra year
-# covers YoY legs on the earliest shown period
+# observation horizon — the flywheel's 8-quarter comparisons need a
+# full second year of prior-period facts
 # (MP_EDGAR_FACTS_DAYS overrides)
-_HORIZON_DAYS = int(os.getenv("MP_EDGAR_FACTS_DAYS", "800"))
+_HORIZON_DAYS = int(os.getenv("MP_EDGAR_FACTS_DAYS", "1200"))
 
 
 def _fact_id(cik: str, accn: str, tax: str, tag: str, unit: str,

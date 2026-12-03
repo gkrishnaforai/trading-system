@@ -77,6 +77,7 @@ def test_all_pipeline_validators_registered():
     assert set(reg.VALIDATORS) == {
         "company-health", "data-lineage", "financial-statements",
         "golden-company-health", "quarterly-resolver", "sec-facts",
+        "sec-fmp-parity",
         "sec-ingestion", "service-catalog", "test-suite"}
 
 

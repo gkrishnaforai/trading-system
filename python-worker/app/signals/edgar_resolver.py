@@ -34,9 +34,10 @@ from typing import Any, Optional
 logger = logging.getLogger(__name__)
 
 _PARSER = "a4_v1"
-# v1 scope: ~1 year + one quarter of resolved history
+# v1 scope: ~2 years + one quarter of resolved history — the flywheel's
+# 8-quarter YoY/acceleration legs need a full comparison set
 # (MP_EDGAR_QUARTERS overrides)
-_QUARTERS = int(os.getenv("MP_EDGAR_QUARTERS", "5"))
+_QUARTERS = int(os.getenv("MP_EDGAR_QUARTERS", "9"))
 
 
 def _span(o: dict) -> Optional[int]:
@@ -123,6 +124,13 @@ def _derive_quarter(db, cik: str, tags: tuple, unit: str,
     YTD durations, adjacent period ends.
     Emits is_derived observation rows citing parents; returns the
     derived value dict or None."""
+    # differencing is only valid for FLOW quantities — a share count
+    # is a period AVERAGE, so YTD_n − YTD_{n-1} yields nonsense
+    # (live parity caught AAPL diluted_shares resolving −30.98B vs
+    # the real 15.24B this way). Per-share flows (EPS) are the
+    # standard FY−9M approximation and stay derivable.
+    if unit == "shares":
+        return None
     # Rule B first — cash-flow style YTD pairs
     ytds = [o for o in _obs(cik, tags, unit, q_end)
             if _dur_class(o) in ("half", "nine_month")
@@ -161,7 +169,8 @@ def _derive_quarter(db, cik: str, tags: tuple, unit: str,
         return _emit_derived(
             cik, tags, y, q_end, str(q_start), val,
             rule="ytd_minus_prior_ytd",
-            parents=[y["source_fact_id"], p["source_fact_id"]])
+            parents=[y["source_fact_id"], p["source_fact_id"]],
+            unit=unit)
     # Rule A — FY minus three standalone quarters
     fy_rows = [o for o in _obs(cik, tags, unit, q_end)
                if _dur_class(o) == "annual" and not o.get("is_derived")]
@@ -180,7 +189,8 @@ def _derive_quarter(db, cik: str, tags: tuple, unit: str,
                     cik, tags, ann, q_end, str(q_start), val,
                     rule="fy_minus_q1_q2_q3",
                     parents=[ann["source_fact_id"]]
-                            + [q["source_fact_id"] for q in qs])
+                            + [q["source_fact_id"] for q in qs],
+                    unit=unit)
             # Rule A2 — FY minus the 9-month YTD (the classic Q4:
             # issuers that report YTD cash flow leave exactly this)
             nine = db.execute_query(
@@ -212,7 +222,8 @@ def _derive_quarter(db, cik: str, tags: tuple, unit: str,
                     cik, tags, ann, q_end, str(q_start), val,
                     rule="fy_minus_9m_ytd",
                     parents=[ann["source_fact_id"],
-                             p["source_fact_id"]])
+                             p["source_fact_id"]],
+                    unit=unit)
     return None
 
 
@@ -247,23 +258,27 @@ def _standalone_quarters(cik, tags, unit, fy_start, fy_end):
 
 
 def _emit_derived(cik, tags, base_obs, end, start, value, rule,
-                  parents) -> Optional[dict]:
-    """Persist a derived observation (original + derived coexist)."""
+                  parents, unit: str = "USD") -> Optional[dict]:
+    """Persist a derived observation (original + derived coexist).
+    Unit comes from the parent facts — a derived EPS is USD/shares,
+    not USD; hardcoding USD would make derived per-share facts
+    unresolvable downstream."""
     from app.database import db
     tag = tags[0]
     sfid = hashlib.sha1(
-        f"derived|{cik}|{tag}|{start}|{end}|{rule}|{value}".encode()
-    ).hexdigest()
+        f"derived|{cik}|{tag}|{unit}|{start}|{end}|{rule}|{value}"
+        .encode()).hexdigest()
     n = db.execute_update(
         "INSERT INTO fact_observations (cik, accn, taxonomy, tag,"
         " unit, value, period_start, period_end, instant, fy, fp,"
         " form, filed_at, is_derived, derived_from, quality_state,"
         " source_url, parser_version, source_fact_id)"
-        " VALUES (:cik,:accn,:tax,:tag,'USD',:val,:ps,:pe,false,"
+        " VALUES (:cik,:accn,:tax,:tag,:unit,:val,:ps,:pe,false,"
         " :fy,:fp,:form,:filed,true,:df,'derived',:src,:p,:sfid)"
         " ON CONFLICT (source_fact_id) DO NOTHING",
         {"cik": cik, "accn": base_obs.get("accn"), "tax": "us-gaap",
-         "tag": tag, "val": value, "ps": str(start), "pe": str(end),
+         "tag": tag, "unit": unit,
+         "val": value, "ps": str(start), "pe": str(end),
          "fy": base_obs.get("fy"), "fp": base_obs.get("fp"),
          "form": base_obs.get("form"), "filed": base_obs.get("filed_at"),
          "df": json.dumps({"rule": rule, "parents": parents}),
@@ -293,6 +308,25 @@ _INCOME = {
                          "InterestIncomeExpenseNet"),
     "income_tax_expense": ("IncomeTaxExpenseBenefit",),
 }
+# income-statement fields the flywheel consumes that weren't in the
+# v1 registry — cost side (margin decomposition) and per-share legs
+_INCOME_EXTRA = {
+    "cost_of_revenue": ("CostOfRevenue", "CostOfGoodsAndServicesSold",
+                        "CostOfGoodsSold", "CostOfServicesRevenue",
+                        "CostOfRevenueExcludingDepreciationDepletionAndAmortization"),
+    "sga_expense": ("SellingGeneralAndAdministrativeExpense",),
+    "eps_diluted": ("EarningsPerShareDiluted",),
+    "eps_basic": ("EarningsPerShareBasic",),
+    "diluted_shares": ("WeightedAverageNumberOfDilutedSharesOutstanding",),
+}
+# units per metric — companyfacts stores each unit series separately;
+# the default USD pick would silently resolve nothing for per-share
+# or share-count concepts
+_METRIC_UNIT = {
+    "eps_diluted": "USD/shares",
+    "eps_basic": "USD/shares",
+    "diluted_shares": "shares",
+}
 _BALANCE = {
     "total_assets": ("Assets",),
     "total_liabilities": ("Liabilities",),
@@ -306,6 +340,9 @@ _BALANCE = {
                                "AvailableForSaleSecuritiesDebtSecuritiesCurrent"),
     "long_term_debt": ("LongTermDebtNoncurrent", "LongTermDebt",
                        "LongTermDebtAndCapitalLeaseObligations"),
+    "short_term_debt": ("DebtCurrent", "ShortTermBorrowings",
+                        "LongTermDebtCurrent", "CommercialPaper",
+                        "ShortTermDebt"),
 }
 _CASHFLOW = {
     "operating_cash_flow": ("NetCashProvidedByUsedInOperatingActivities",
@@ -317,6 +354,19 @@ _CASHFLOW = {
     "capital_expenditures": ("PaymentsToAcquirePropertyPlantAndEquipment",
                              "PaymentsToAcquireProductiveAssets",
                              "PaymentsToAcquireFixedAssets"),
+}
+# cash-flow legs the flywheel derives from FMP today — D&A (EBITDA
+# reconstruction), SBC (GAAP-vs-adjusted gap), M&A cash (organic
+# sanity check)
+_CASHFLOW_EXTRA = {
+    "depreciation_amortization": (
+        "DepreciationDepletionAndAmortization",
+        "DepreciationAmortizationAndAccretionNet",
+        "Depreciation", "DepreciationAndAmortization"),
+    "stock_based_comp": ("ShareBasedCompensation",
+                         "AllocatedShareBasedCompensationExpense"),
+    "acquisitions_net": ("PaymentsToAcquireBusinessesNetOfCashAcquired",
+                         "PaymentsToAcquireBusinessesGross"),
 }
 _RATIO_TAGS = {
     "assets_current": ("AssetsCurrent",),
@@ -333,11 +383,17 @@ _RATIO_TAGS = {
 
 def _quarter_ends(db, cik: str) -> list[date]:
     """The issuer's quarter-end set — distinct duration-end dates over
-    the last ~2.5y where core facts exist, newest first."""
+    the last ~3y where core facts exist, newest first. Restricted to
+    ends that carry a fiscal-span duration fact: event-date instants
+    (share counts on odd dates, dei-adjacent us-gaap instants) used to
+    crowd the LIMIT and starve real quarter ends — GOOGL resolved 2
+    quarters while 2026-06-05/07-31 event ends ate the window."""
     rows = db.execute_query(
         "SELECT DISTINCT period_end FROM fact_observations"
         " WHERE cik=:cik AND taxonomy='us-gaap'"
-        "   AND period_end >= now() - interval '2.5 years'"
+        "   AND period_start IS NOT NULL"
+        "   AND (period_end - period_start) BETWEEN 55 AND 400"
+        "   AND period_end >= now() - interval '3 years'"
         " ORDER BY period_end DESC LIMIT :n",
         {"cik": cik, "n": _QUARTERS})
     return [date.fromisoformat(str(r["period_end"])) for r in rows]
@@ -390,12 +446,19 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
         inc = {m: _resolve_metric(cik, tags, "USD", q_end,
                                   want_quarterly=True, as_of=as_of)
                for m, tags in _INCOME.items()}
+        inc.update({m: _resolve_metric(
+            cik, tags, _METRIC_UNIT.get(m, "USD"), q_end,
+            want_quarterly=True, as_of=as_of)
+            for m, tags in _INCOME_EXTRA.items()})
         bal = {m: _resolve_metric(cik, tags, "USD", q_end,
                                   want_quarterly=False, as_of=as_of)
                for m, tags in _BALANCE.items()}
         cf = {m: _resolve_metric(cik, tags, "USD", q_end,
                                  want_quarterly=True, as_of=as_of)
               for m, tags in _CASHFLOW.items()}
+        cf.update({m: _resolve_metric(cik, tags, "USD", q_end,
+                                      want_quarterly=True, as_of=as_of)
+                   for m, tags in _CASHFLOW_EXTRA.items()})
         fcf = None
         if (cf.get("operating_cash_flow") or {}).get("value") is not None \
                 and (cf.get("capital_expenditures") or {}).get("value") is not None:
@@ -424,18 +487,24 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
             "INSERT INTO income_statements (symbol, fiscal_date_ending,"
             " currency, total_revenue, gross_profit, operating_income,"
             " net_income, research_and_development, interest_expense,"
-            " income_tax_expense, data_source)"
+            " income_tax_expense, cost_of_revenue, sga_expense,"
+            " eps_diluted, eps_basic, diluted_shares, data_source)"
             " VALUES (:s,:d,'USD',:rev,:gp,:oi,:ni,:rd,:ie,:tax,"
-            " 'sec_edgar')"
+            " :cor,:sga,:epsd,:epsb,:shd,'sec_edgar')"
             " ON CONFLICT (symbol, fiscal_date_ending, data_source)"
             " DO UPDATE SET total_revenue=:rev, gross_profit=:gp,"
             " operating_income=:oi, net_income=:ni,"
             " research_and_development=:rd, interest_expense=:ie,"
-            " income_tax_expense=:tax, updated_at=now()",
+            " income_tax_expense=:tax, cost_of_revenue=:cor,"
+            " sga_expense=:sga, eps_diluted=:epsd, eps_basic=:epsb,"
+            " diluted_shares=:shd, updated_at=now()",
             {"s": symbol, "d": str(q_end), "rev": _v(inc["total_revenue"]),
              "gp": _v(inc["gross_profit"]), "oi": _v(inc["operating_income"]),
              "ni": _v(inc["net_income"]), "rd": _v(inc["research_and_development"]),
-             "ie": _v(inc["interest_expense"]), "tax": _v(inc["income_tax_expense"])})
+             "ie": _v(inc["interest_expense"]), "tax": _v(inc["income_tax_expense"]),
+             "cor": _v(inc["cost_of_revenue"]), "sga": _v(inc["sga_expense"]),
+             "epsd": _v(inc["eps_diluted"]), "epsb": _v(inc["eps_basic"]),
+             "shd": _v(inc["diluted_shares"])})
         ar = _resolve_metric(cik, _RATIO_TAGS["receivables"], "USD",
                              q_end, want_quarterly=False, as_of=as_of)
         inv_b = _resolve_metric(cik, _RATIO_TAGS["inventory"], "USD",
@@ -445,42 +514,51 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
             " currency, total_assets, total_liabilities,"
             " total_shareholder_equity, cash_and_cash_equivalents,"
             " short_term_investments, long_term_debt, net_receivables,"
-            " inventory, data_source)"
+            " inventory, short_term_debt, data_source)"
             " VALUES (:s,:d,'USD',:ta,:tl,:eq,:cash,:sti,:ltd,:ar,:inv,"
-            " 'sec_edgar')"
+            " :std,'sec_edgar')"
             " ON CONFLICT (symbol, fiscal_date_ending, data_source)"
             " DO UPDATE SET total_assets=:ta, total_liabilities=:tl,"
             " total_shareholder_equity=:eq,"
             " cash_and_cash_equivalents=:cash,"
             " short_term_investments=:sti, long_term_debt=:ltd,"
-            " net_receivables=:ar, inventory=:inv, updated_at=now()",
+            " net_receivables=:ar, inventory=:inv,"
+            " short_term_debt=:std, updated_at=now()",
             {"s": symbol, "d": str(q_end), "ta": _v(bal["total_assets"]),
              "tl": _v(bal["total_liabilities"]),
              "eq": _v(bal["total_shareholder_equity"]),
              "cash": _v(bal["cash_and_cash_equivalents"]),
              "sti": _v(bal["short_term_investments"]),
              "ltd": _v(bal["long_term_debt"]),
-             "ar": _v(ar), "inv": _v(inv_b)})
+             "ar": _v(ar), "inv": _v(inv_b),
+             "std": _v(bal["short_term_debt"])})
         db.execute_update(
             "INSERT INTO cash_flow_statements (symbol,"
             " fiscal_date_ending, currency, operating_cash_flow,"
             " investing_cash_flow, financing_cash_flow,"
             " free_cash_flow, capital_expenditures,"
-            " accounts_receivables, net_income, data_source)"
+            " accounts_receivables, net_income,"
+            " depreciation_and_amortization, stock_based_compensation,"
+            " acquisitions_net, data_source)"
             " VALUES (:s,:d,'USD',:ocf,:icf,:fcf_,:fcf2,:capex,:ar,:ni,"
-            " 'sec_edgar')"
+            " :da,:sbc,:acq,'sec_edgar')"
             " ON CONFLICT (symbol, fiscal_date_ending, data_source)"
             " DO UPDATE SET operating_cash_flow=:ocf,"
             " investing_cash_flow=:icf, financing_cash_flow=:fcf_,"
             " free_cash_flow=:fcf2, capital_expenditures=:capex,"
             " accounts_receivables=:ar, net_income=:ni,"
+            " depreciation_and_amortization=:da,"
+            " stock_based_compensation=:sbc, acquisitions_net=:acq,"
             " updated_at=now()",
             {"s": symbol, "d": str(q_end), "ocf": _v(cf["operating_cash_flow"]),
              "icf": _v(cf["investing_cash_flow"]),
              "fcf_": _v(cf["financing_cash_flow"]),
              "fcf2": fcf["value"] if fcf else None,
              "capex": _v(cf["capital_expenditures"]),
-             "ar": _v(ar), "ni": _v(inc["net_income"])})
+             "ar": _v(ar), "ni": _v(inc["net_income"]),
+             "da": _v(cf["depreciation_amortization"]),
+             "sbc": _v(cf["stock_based_comp"]),
+             "acq": _v(cf["acquisitions_net"])})
         # derived ratios — deployed schema: roe/roa/roic, D/E, current,
         # margins, AR turnover + DSO. PE/PB need prices (licensed) →
         # the table has no columns for them; nothing is faked.

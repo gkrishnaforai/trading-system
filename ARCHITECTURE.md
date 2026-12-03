@@ -155,3 +155,35 @@ Design rules (mirrors the citation-grounded benchmarks):
 - Flag: `AI_QUARTER_BRIEF` env + `ai-quarter-brief` JOBS entry.
   `coverage: no_dossier` → skip. LLM calls go through
   `llm_completion` like everything else.
+
+## SEC-primary financials (public-data spine)
+
+Reported financials are moving from provider APIs to SEC XBRL as the
+primary source, verified in dual-run before cutover:
+
+- `edgar_facts` (A2) — `companyfacts` → `fact_observations`, verbatim
+  with vintage (`filed_at`), dedup-hashed; restatements arrive as new
+  observations. Horizon ~3.3y (`MP_EDGAR_FACTS_DAYS`).
+- `edgar_resolver` (A4) — observations → canonical
+  `income_statements`/`balance_sheets`/`cash_flow_statements`/
+  `financial_ratios` with `data_source='sec_edgar'`, ~9 quarters
+  (`MP_EDGAR_QUARTERS`). Tag-preference chains per concept;
+  standalone quarters resolve directly, then validated derivation:
+  Q4 = FY − 9M-YTD (Rule A2) or YTDₙ − YTDₙ₋₁ (Rule B) for flow
+  units only — `shares` unit is never differenced (period averages
+  aren't subtractive). Derived facts land as `is_derived` rows citing
+  parents. Period ends require a fiscal-span duration fact —
+  event-date instants can't crowd the quarter window.
+- `fundamental_journal` — FMP statements → `fundamental_quarterly`
+  (the provider-side journal; filingDate is the knowledge key).
+- `sec-fmp-parity` validator — every shared
+  (symbol, period_end, field) diffs SEC-resolved vs FMP journal under
+  per-field tolerances (EPS gets an absolute floor, capex compares
+  magnitudes). Divergences, unresolved SEC fields, and journal gaps
+  all ledger as findings — the report is the cutover-readiness gate.
+  Live harness: `MP_SEC_VERIFY=1 pytest tests/test_sec_fmp_parity_live.py`.
+- Known scope limits: consensus/estimates and non-GAAP figures are
+  not filed data (FMP or another source stays); bank-taxonomy revenue
+  diverges from provider totals (industry model pending); issuers
+  with no `GrossProfit` tag (GOOGL) report `sec_missing`, not a
+  synthesized value.
