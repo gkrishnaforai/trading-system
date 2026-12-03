@@ -446,6 +446,13 @@ def _resolve_metric(cik, tags, unit, q_end, want_quarterly: bool,
     if want_quarterly:
         best = next((o for o in rows if _dur_class(o) == "quarter"),
                     None)
+        if best is None and unit == "shares":
+            # FY-end rows carry no standalone-Q4 share average — the
+            # 10-K files the ANNUAL weighted average, which is the
+            # value providers display on that row (FMP-verified:
+            # AAPL FY25 15.24B, MSFT FY25 7.46B)
+            best = next((o for o in rows
+                         if _dur_class(o) == "annual"), None)
         if best is None and rows:
             # only YTD/annual variants exist → validated derivation
             from app.database import db
@@ -535,6 +542,39 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
             q_end, as_of=as_of, want_quarterly=True, require_all=True)
         if bank_gross is not None:
             inc["total_revenue"] = bank_gross
+            # provider bank conventions (verified vs FMP journal):
+            #   gross_profit = net revenue − loan-loss provision
+            #   operating_income = pretax income (no OI line exists)
+            net_rev = _resolve_metric(
+                cik, ("RevenuesNetOfInterestExpense",), "USD", q_end,
+                want_quarterly=True, as_of=as_of)
+            prov = _resolve_metric(
+                cik, ("ProvisionForLoanLeaseAndOtherLosses",
+                      "ProvisionForLoanLosses",
+                      "ProvisionForCreditLosses"), "USD", q_end,
+                want_quarterly=True, as_of=as_of)
+            if net_rev is not None:
+                inc["gross_profit"] = {
+                    **net_rev,
+                    "value": float(net_rev["value"])
+                             - float(prov["value"] if prov else 0),
+                    "is_derived": True}
+            if inc.get("operating_income") is None:
+                inc["operating_income"] = _resolve_metric(
+                    cik,
+                    ("IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+                     "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments"),
+                    "USD", q_end, want_quarterly=True, as_of=as_of)
+        # gross profit is derivable even when untagged — providers
+        # synthesize rev − CoR identically (GOOGL files no GrossProfit)
+        if inc.get("gross_profit") is None \
+                and inc.get("total_revenue") is not None \
+                and inc.get("cost_of_revenue") is not None:
+            inc["gross_profit"] = {
+                **inc["total_revenue"],
+                "value": float(inc["total_revenue"]["value"])
+                         - float(inc["cost_of_revenue"]["value"]),
+                "is_derived": True}
         bal = {m: _resolve_metric(cik, tags, "USD", q_end,
                                   want_quarterly=False, as_of=as_of)
                for m, tags in _BALANCE.items()}
@@ -581,6 +621,14 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
         cf.update({m: _resolve_metric(cik, tags, "USD", q_end,
                                       want_quarterly=True, as_of=as_of)
                    for m, tags in _CASHFLOW_EXTRA.items()})
+        # providers report a literal 0 capex for banks (no capex line
+        # exists) — emit it so free_cash_flow still derives = ocf
+        if bank_gross is not None \
+                and cf.get("capital_expenditures") is None:
+            cf["capital_expenditures"] = {
+                "value": 0, "accn": None, "filed_at": None,
+                "is_derived": False, "source_fact_id": None,
+                "originally_reported": None}
         fcf = None
         if (cf.get("operating_cash_flow") or {}).get("value") is not None \
                 and (cf.get("capital_expenditures") or {}).get("value") is not None:
