@@ -1769,6 +1769,26 @@ JOBS: dict[str, tuple[str, Callable]] = {
     "signal-evals": ("Signal contract evals", _j_signal_evals),
 }
 
+
+def _mk_validate_job(validator_name: str):
+    """One JOBS entry per registered validator — validate-<name>
+    rides the same dispatch/lock/stream seam as every job, so the
+    console's per-validator buttons and /validation/run stop 404ing.
+    New validators pick up a kick path automatically (no JOBS edit).
+    Explicit entries above (validate-all/-company-health/-test-suite)
+    win via setdefault — keep their hand-tuned labels."""
+    async def _go(params: Optional[dict] = None) -> dict:
+        from app import validators
+        return await asyncio.to_thread(
+            validators.run, validator_name, params)
+    return _go
+
+
+from app import validators as _validators  # noqa: E402
+for _vn, (_vlbl, _vfn) in _validators.VALIDATORS.items():
+    JOBS.setdefault(f"validate-{_vn}",
+                    (f"Validate — {_vlbl}", _mk_validate_job(_vn)))
+
 # order matters for 'all': posture first, then signals, then evals
 # (evals already tail-refresh momentum+flywheel — harmless overlap)
 _ALL_ORDER = ["regime", "tier-sync", "momentum",
