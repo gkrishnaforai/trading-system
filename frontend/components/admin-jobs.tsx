@@ -15,16 +15,28 @@ export function JobActions({
   const [editCron, setEditCron] = useState<string | null>(null)
   const [draft, setDraft] = useState(cron ?? '')
   const [msg, setMsg] = useState<string | null>(null)
+  const [ok, setOk] = useState(false)
 
   async function act(key: string, fn: () => Promise<Response>) {
     setBusy(key)
     setMsg(null)
+    setOk(false)
     try {
       const res = await fn()
       const j = res.ok ? await res.json().catch(() => ({})) : {}
       if (!res.ok || j?.ok === false) {
         setMsg(res.ok ? (j?.error ?? j?.detail ?? 'request failed')
                       : await resError(res))
+      } else if (key === 'run' && j?.status) {
+        // the dispatch seam returns the honest outcome — surface it:
+        // 'queued' = accepted onto ts:jobs, 'already_running' =
+        // deduped (a repeat click is harmless, not a second run)
+        setOk(true)
+        setMsg(j.status === 'queued'
+          ? 'queued ✓ — waiting for a worker'
+          : j.status === 'already_running'
+            ? 'already running — kick deduped'
+            : String(j.status))
       }
       router.refresh()
     } catch {
@@ -101,7 +113,12 @@ export function JobActions({
       >
         {busy === 'run' ? 'kicked…' : '▶ run'}
       </button>
-      {msg && <span className="w-full text-right text-[10px] text-defensive">{msg}</span>}
+      {msg && (
+        <span className={`w-full text-right text-[10px] ${
+          ok ? 'text-aggressive' : 'text-defensive'}`}>
+          {msg}
+        </span>
+      )}
     </span>
   )
 }
@@ -110,22 +127,45 @@ export function JobActions({
 export function RunAll() {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+  const [ok, setOk] = useState(false)
   return (
-    <button
-      onClick={async () => {
-        setBusy(true)
-        try {
-          await fetch('/api/admin/refresh/all', { method: 'POST' })
-          router.refresh()
-        } finally {
-          setBusy(false)
-        }
-      }}
-      disabled={busy}
-      className="rounded-lg border border-accent bg-accent/5 px-4 py-2 text-xs font-semibold text-accent hover:bg-accent/10 disabled:opacity-40 transition-colors"
-    >
-      {busy ? 'kicked…' : '▶ run everything'}
-    </button>
+    <span className="flex items-center gap-2">
+      <button
+        onClick={async () => {
+          setBusy(true)
+          setMsg(null)
+          setOk(false)
+          try {
+            const res = await fetch('/api/admin/refresh/all',
+              { method: 'POST' })
+            if (res.ok) {
+              const j = await res.json().catch(() => ({}))
+              setOk(true)
+              setMsg(j?.status === 'already_running'
+                ? 'already running — kick deduped'
+                : 'started ✓ — running the dependency chain')
+            } else {
+              setMsg(await resError(res))
+            }
+            router.refresh()
+          } catch {
+            setMsg('worker unreachable')
+          } finally {
+            setBusy(false)
+          }
+        }}
+        disabled={busy}
+        className="rounded-lg border border-accent bg-accent/5 px-4 py-2 text-xs font-semibold text-accent hover:bg-accent/10 disabled:opacity-40 transition-colors"
+      >
+        {busy ? 'kicked…' : '▶ run everything'}
+      </button>
+      {msg && (
+        <span className={`text-[10px] ${ok ? 'text-aggressive' : 'text-defensive'}`}>
+          {msg}
+        </span>
+      )}
+    </span>
   )
 }
 

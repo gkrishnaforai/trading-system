@@ -473,6 +473,28 @@ async function AdminContent() {
                   ))}
                 </span>
               )}
+              {(() => {
+                // name the queue, not just its depth — ts:jobstate
+                // markers make the catalog rows the live queue list
+                const queued = jobs.filter((x) => x.status === 'queued')
+                  .map((x) => x.name)
+                const running = jobs.filter((x) => x.running)
+                  .map((x) => x.name)
+                return (queued.length > 0 || running.length > 0) && (
+                  <div className="w-full pt-1 font-mono text-[11px] space-y-0.5">
+                    {running.length > 0 && (
+                      <div className="text-accent">
+                        running: {running.join(', ')}
+                      </div>
+                    )}
+                    {queued.length > 0 && (
+                      <div className="text-caution">
+                        queued: {queued.join(', ')}
+                      </div>
+                    )}
+                  </div>
+                )
+              })()}
             </div>
           )
         })()}

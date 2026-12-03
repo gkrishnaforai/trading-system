@@ -24,10 +24,12 @@ export function ValidationRuns({ validators }: { validators: string[] }) {
   const [repair, setRepair] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
+  const [ok, setOk] = useState(false)
 
   async function kick(job: string) {
     setBusy(job)
     setMsg(null)
+    setOk(false)
     const params: Record<string, unknown> = {}
     if (symbols.trim())
       params.scope = { symbols: symbols.trim() }
@@ -38,8 +40,17 @@ export function ValidationRuns({ validators }: { validators: string[] }) {
       const res = await fetch(
         `/api/admin/refresh/${encodeURIComponent(job)}${qs}`,
         { method: 'POST' })
-      if (!res.ok)
+      if (!res.ok) {
         setMsg(await resError(res))
+      } else {
+        const j = await res.json().catch(() => ({}))
+        setOk(true)
+        setMsg(j?.status === 'queued'
+          ? `${job} queued ✓`
+          : j?.status === 'already_running'
+            ? `${job} already running — kick deduped`
+            : `${job}: ${j?.status ?? 'accepted'}`)
+      }
       router.refresh()
     } catch {
       setMsg('worker unreachable')
@@ -73,7 +84,11 @@ export function ValidationRuns({ validators }: { validators: string[] }) {
         >
           {busy === 'validate-all' ? 'kicked…' : '▶ run all'}
         </button>
-        {msg && <span className="text-[10px] text-defensive">{msg}</span>}
+        {msg && (
+          <span className={`text-[10px] ${ok ? 'text-aggressive' : 'text-defensive'}`}>
+            {msg}
+          </span>
+        )}
       </div>
       <div className="flex flex-wrap gap-1.5">
         {validators.map((v) => (
