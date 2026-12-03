@@ -47,9 +47,11 @@ export function ValidationRuns({ validators }: { validators: string[] }) {
         setOk(true)
         setMsg(j?.status === 'queued'
           ? `${job} queued ✓`
-          : j?.status === 'already_running'
-            ? `${job} already running — kick deduped`
-            : `${job}: ${j?.status ?? 'accepted'}`)
+          : j?.status === 'started_local'
+            ? `${job} running in-process ✓`
+            : j?.status === 'already_running'
+              ? `${job} already running — kick deduped`
+              : `${job}: ${j?.status ?? 'accepted'}`)
       }
       router.refresh()
     } catch {

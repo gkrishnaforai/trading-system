@@ -34,9 +34,11 @@ export function JobActions({
         setOk(true)
         setMsg(j.status === 'queued'
           ? 'queued ✓ — waiting for a worker'
-          : j.status === 'already_running'
-            ? 'already running — kick deduped'
-            : String(j.status))
+          : j.status === 'started_local'
+            ? 'running in-process ✓ — no workers attached'
+            : j.status === 'already_running'
+              ? 'already running — kick deduped'
+              : String(j.status))
       }
       router.refresh()
     } catch {

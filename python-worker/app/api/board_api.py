@@ -1948,11 +1948,12 @@ async def dispatch_named_job(name: str,
     triggered_by is stamped into params so ledgers record whether a
     run was manual, scheduled, or a sweep fan-out.
 
-    Decoupled ONLY — there is no in-process fallback. The stream is
-    the buffer: a kick with zero consumers still XADDs and sits
-    pending until a worker attaches (XAUTOCLAIM drains it then), and
-    an enqueue failure is an honest 503 — never a silent in-process
-    run that wedges the API process.
+    Stream-first with a local fallback — when zero consumers are
+    attached (single-node deploys without the workers profile), the
+    kick runs in-process via _run_job like the scheduler itself does,
+    and returns 'started_local' instead of queuing an entry that
+    could never be claimed. With workers attached it XADDs and
+    returns 'queued'; an enqueue failure is an honest 503.
 
     Deliberately NOT routed here: _run_all and recompute-sheet —
     sequential chains whose stages read each other's just-written
@@ -1994,6 +1995,18 @@ async def dispatch_named_job(name: str,
                        or name in _BATCH_JOBS)
                    else None)
     consumers = await asyncio.to_thread(jp.stream_consumers, lane_stream)
+    if consumers == 0:
+        # no stream workers attached — run in-process (the scheduler,
+        # recompute-sheet, and warm-surface paths already do) rather
+        # than XADD an entry that sits pending forever. Release the
+        # name lock — it's stream-side fencing; _jobs[name].running
+        # gates in-process dedupe, and the jobstate 'queued' marker is
+        # skipped so the catalog shows the truth (running, not queued).
+        await asyncio.to_thread(jp.release_job_lock, name, token)
+        logger.info("job %s: no stream consumers — running in-process",
+                    name)
+        asyncio.create_task(_run_job(name, params))
+        return "started_local"
     enqueued = await asyncio.to_thread(
         jp.enqueue_scheduled_job, name, token, params, lane_stream)
     if not enqueued:
@@ -2002,12 +2015,6 @@ async def dispatch_named_job(name: str,
             503, f"job stream unreachable — {name} not queued")
     jp.mark_jobstate(name, {"status": "queued", "claim": token,
                             "queued_at": int(time.time())})
-    if consumers == 0:
-        logger.warning(
-            "job %s queued but NO stream consumers attached — it "
-            "sits pending on ts:jobs until a worker comes up "
-            "(compose 'workers' profile / python-worker-job-worker)",
-            name)
     return "queued"
 
 
