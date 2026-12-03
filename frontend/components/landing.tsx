@@ -358,7 +358,7 @@ export async function Landing() {
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             {featured.map((f) => (
-              <Link key={f.symbol} href={`/equity?sym=${f.symbol}`}
+              <Link key={f.symbol} href={`/explore?sym=${f.symbol}`}
                 className="group rounded-xl border border-hairline bg-card p-4 transition-colors hover:border-accent/50">
                 <div className="flex items-start justify-between">
                   <div>

@@ -40,16 +40,31 @@ AUTH_PROVIDER = os.getenv("MP_AUTH_PROVIDER", "local").strip().lower()
 # HTTP Bearer for token extraction
 security = HTTPBearer()
 
-def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
-    """Create JWT access token"""
+
+class _SkipCheck(Exception):
+    """Internal control-flow — skip the revocation DB check (non-local
+    sub) without tripping the degrade-open warning path."""
+
+def create_access_token(data: dict, expires_delta: Optional[timedelta] = None,
+                        jti: Optional[str] = None) -> str:
+    """Create JWT access token. iat + jti are always stamped: iat backs
+    the per-user sessions_invalidated_at watermark (admin 'revoke all
+    sessions' and disable kill tokens minted before it); jti joins a
+    session token to its user_sessions row for per-session revoke."""
+    import time, uuid
     to_encode = data.copy()
-    
+
     if expires_delta:
         expire = datetime.utcnow() + expires_delta
     else:
         expire = datetime.utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
-    
+
     to_encode.update({"exp": expire})
+    # float iat — whole-second truncation kills tokens minted in the
+    # same second as a revocation watermark (JWT NumericDate allows
+    # fractional seconds)
+    to_encode.setdefault("iat", time.time())
+    to_encode.setdefault("jti", jti or uuid.uuid4().hex)
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
     return encoded_jwt
 
@@ -204,9 +219,67 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
             detail="Invalid token payload",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    
-    # In a real application, you would fetch user from database
-    # For now, return basic user info from token
+
+    # Revocation re-check — a stateless JWT can't be un-issued, so the
+    # users row is authoritative: is_active kills disabled accounts,
+    # sessions_invalidated_at kills tokens minted before 'revoke all',
+    # and a revoked user_sessions.jti kills one session. One indexed
+    # lookup per request — the standard cost of real revocation.
+    # Non-uuid subs (supabase provider) skip — they aren't local users.
+    import uuid as _uuid
+    try:
+        _uuid.UUID(user_id)
+        _local_user = True
+    except (ValueError, AttributeError):
+        _local_user = False
+    try:
+        if not _local_user:
+            raise _SkipCheck()
+        import asyncio
+        from app.database import db as _db
+        jti = payload.get("jti")
+        rows = await asyncio.to_thread(
+            _db.execute_query,
+            "SELECT is_active, sessions_invalidated_at,"
+            " (SELECT revoked_at FROM user_sessions WHERE jti = :j)"
+            " AS sess_revoked FROM users"
+            " WHERE id = CAST(:u AS uuid)",
+            {"j": jti, "u": user_id}) if jti else await asyncio.to_thread(
+            _db.execute_query,
+            "SELECT is_active, sessions_invalidated_at"
+            " FROM users WHERE id = CAST(:u AS uuid)", {"u": user_id})
+        if rows:
+            row = rows[0]
+            inv = row.get("sessions_invalidated_at")
+            # a token with no iat is by definition pre-revocation —
+            # it dies under any watermark, same as an old mint
+            dead = (
+                row.get("is_active") is False or
+                row.get("sess_revoked") is not None or
+                (inv is not None and
+                 (payload.get("iat") is None or
+                  float(payload["iat"]) < inv.timestamp())))
+            if dead:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Session revoked or account disabled",
+                    headers={"WWW-Authenticate": "Bearer"})
+            # last_seen — throttled so it can't become a write-per-request
+            if jti:
+                await asyncio.to_thread(
+                    _db.execute_update,
+                    "UPDATE user_sessions SET last_seen_at = now()"
+                    " WHERE jti = :j AND (last_seen_at IS NULL OR"
+                    " last_seen_at < now() - interval '5 minutes')",
+                    {"j": jti})
+    except HTTPException:
+        raise
+    except _SkipCheck:
+        pass
+    except Exception:
+        # auth enforcement must degrade open, not take the API down
+        logger.warning("session revocation check skipped (db error)")
+
     return {
         "id": user_id,  # Keep as string (UUID)
         "username": payload.get("username"),

@@ -15,7 +15,7 @@ import { sessionUserFromToken } from '@/lib/auth/provider'
 
 const PUBLIC_PATHS = ['/login', '/signup', '/terms', '/verify',
   '/forgot-password', '/forgot-username', '/reset-password',
-  '/customize', '/pro']
+  '/customize', '/pro', '/explore']
 const PUBLIC_API = ['/api/auth/', '/api/health', '/api/customize']
 /** Auth-only pages a live session should bounce out of — distinct
     from PUBLIC_PATHS, which includes the open intake/marketing

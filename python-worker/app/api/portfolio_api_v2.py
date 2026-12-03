@@ -206,9 +206,10 @@ def _admin_override(user: dict) -> str:
     return user.get("role") or "basic"
 
 
-def _session_token(user: dict) -> str:
+def _session_token(user: dict, jti: Optional[str] = None) -> str:
     """UI session token — longer-lived than the 30min API default;
-    the cookie on the frontend carries the same horizon."""
+    the cookie on the frontend carries the same horizon. jti joins the
+    token to its user_sessions row for per-session revocation."""
     import os
     days = float(os.getenv("MP_SESSION_DAYS", "7"))
     role = _admin_override(user)
@@ -223,7 +224,86 @@ def _session_token(user: dict) -> str:
               "role": role, "email": user["email"],
               "email_verified": bool(user.get("email_verified")),
               "surfaces": surfaces},
-        expires_delta=timedelta(days=days))
+        expires_delta=timedelta(days=days), jti=jti)
+
+
+def _client_ip(request) -> Optional[str]:
+    fwd = request.headers.get("x-forwarded-for", "") if request else ""
+    return (fwd.split(",")[0].strip() or
+            (request.client.host if request and request.client else None))
+
+
+def _device_label(ua: Optional[str]) -> Optional[str]:
+    """Coarse 'Chrome · macOS' label — enough for the admin activity
+    view to answer 'which device' without a UA-parsing dependency."""
+    if not ua:
+        return None
+    os_name = ("Windows" if "Windows" in ua else
+               "macOS" if "Mac OS X" in ua or "Macintosh" in ua else
+               "iOS" if "iPhone" in ua or "iPad" in ua else
+               "Android" if "Android" in ua else
+               "Linux" if "Linux" in ua else "other")
+    if "Edg/" in ua:
+        br = "Edge"
+    elif "OPR/" in ua or "Opera" in ua:
+        br = "Opera"
+    elif "Chrome/" in ua:
+        br = "Chrome"
+    elif "Firefox/" in ua:
+        br = "Firefox"
+    elif "Safari/" in ua:
+        br = "Safari"
+    elif "curl" in ua:
+        br = "curl"
+    elif "python" in ua.lower():
+        br = "python"
+    else:
+        br = "other"
+    return f"{br} · {os_name}"
+
+
+def _geo_ip(ip: Optional[str]) -> dict:
+    """Best-effort coarse geo (country/city) for the session journal —
+    free ip-api.com lookup, short timeout, never blocks a login.
+    Private/loopback space skips the call entirely."""
+    if not ip or ip.startswith(("127.", "10.", "192.168.", "172.16.",
+                                "172.17.", "172.18.", "172.19.",
+                                "172.2", "::1", "fe80:")):
+        return {}
+    try:
+        import urllib.request, json as _json
+        req = urllib.request.Request(
+            f"http://ip-api.com/json/{ip}"
+            "?fields=status,country,city",
+            headers={"User-Agent": "equityzoom-auth"})
+        j = _json.loads(urllib.request.urlopen(req, timeout=1.5).read())
+        if j.get("status") == "success":
+            return {"ip_country": j.get("country"),
+                    "ip_city": j.get("city")}
+    except Exception:
+        pass
+    return {}
+
+
+def _journal_session(db, user_id: str, jti: str, request) -> None:
+    """One row per sign-in — who, from where, on what. Never raises:
+    the audit trail must not become a login failure mode."""
+    try:
+        ip = _client_ip(request)
+        ua = (request.headers.get("user-agent") or "")[:300] \
+            if request else None
+        geo = _geo_ip(ip)
+        db.execute_update(
+            "INSERT INTO user_sessions"
+            " (jti, user_id, ip, user_agent, device_label,"
+            "  ip_country, ip_city, last_seen_at)"
+            " VALUES (:j, CAST(:u AS uuid), :ip, :ua, :dl,"
+            " :co, :ci, now())",
+            {"j": jti, "u": user_id, "ip": ip, "ua": ua,
+             "dl": _device_label(ua),
+             "co": geo.get("ip_country"), "ci": geo.get("ip_city")})
+    except Exception as exc:
+        logger.warning("session journal failed: %r", exc)
 
 
 def _send_verification(user_id: str, email: str,
@@ -349,9 +429,18 @@ async def login_user(login_data: LoginRequest, request: Request,
     audit_event(db, "login", user_id=user_data['id'],
                 email=user_data['email'], request=request)
 
+    # journal the session (ip/device/geo) — the jti in the token joins
+    # it for per-session revoke. The frontend's internal device account
+    # logs in through this same route per server call; its rows would
+    # be pure noise in the admin activity view, so it's skipped.
+    import uuid, os
+    jti = uuid.uuid4().hex
+    if ident != os.getenv("MP_LOCAL_USERNAME", "__noenv__"):
+        _journal_session(db, user_data['id'], jti, request)
+
     role = _admin_override(user_data)
     return LoginResponse(
-        access_token=_session_token(user_data),
+        access_token=_session_token(user_data, jti=jti),
         token_type="bearer",
         user=UserResponse(
             id=str(user_data['id']),

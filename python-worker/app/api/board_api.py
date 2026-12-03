@@ -5856,12 +5856,29 @@ FEATURED_SYMBOLS = ["NVDA", "MSFT", "GOOGL", "AMZN", "META", "AAPL",
                     "TSLA"]
 
 
+def _featured_symbols() -> list[str]:
+    """Featured roster — featured_symbols table is the editable source
+    of truth (admin rotates the landing set without a deploy); the
+    constant stays as the pre-migration fallback."""
+    from app.database import db
+    try:
+        rows = db.execute_query(
+            "SELECT symbol FROM featured_symbols WHERE enabled"
+            " ORDER BY ord, symbol")
+        if rows:
+            return [r["symbol"] for r in rows]
+    except Exception:
+        pass
+    return FEATURED_SYMBOLS
+
+
 @router.get("/public/featured-health")
 async def public_featured_health():
     """Latest health score per featured company for the signed-out
     landing page. Deliberately thin: score, trend, delta — the full
     dossier stays gated behind /equity for signed-in users."""
     from app.database import db
+    symbols = await asyncio.to_thread(_featured_symbols)
     rows = await asyncio.to_thread(
         db.execute_query,
         "SELECT DISTINCT ON (h.symbol) h.symbol, h.period_end,"
@@ -5871,7 +5888,7 @@ async def public_featured_health():
         " LEFT JOIN stocks s ON s.symbol = h.symbol"
         " WHERE h.symbol = ANY(%s) AND NOT h.superseded"
         " ORDER BY h.symbol, h.period_end DESC",
-        [FEATURED_SYMBOLS])
+        [symbols])
     by_sym = {r["symbol"]: r for r in rows}
     return {"featured": [
         {"symbol": s,
@@ -5883,7 +5900,45 @@ async def public_featured_health():
          "score_delta": (by_sym.get(s) or {}).get("score_delta"),
          "period_end": str((by_sym.get(s) or {}).get("period_end")
                            or "") or None}
-        for s in FEATURED_SYMBOLS]}
+        for s in symbols]}
+
+
+@router.get("/public/featured/{sym}/health")
+async def public_featured_symbol_health(sym: str):
+    """Health dossier for ONE featured symbol — the signed-out explore
+    surface. Thin by design (score/verdict/trend history + spot), the
+    full card stays behind sign-in. 404 for anything off the roster so
+    the endpoint can't be abused as a free screener."""
+    from app.database import db
+    s = sym.upper()
+    if s not in await asyncio.to_thread(_featured_symbols):
+        raise HTTPException(status_code=404, detail="not featured")
+    info = await asyncio.to_thread(
+        db.execute_query,
+        "SELECT symbol, company_name, sector FROM stocks"
+        " WHERE symbol = :s", {"s": s})
+    hist = await asyncio.to_thread(
+        db.execute_query,
+        "SELECT period_end, score, verdict, trend, score_delta"
+        " FROM company_health_quarterly WHERE symbol = :s"
+        " AND NOT superseded ORDER BY period_end DESC LIMIT 8",
+        {"s": s})
+    px = await asyncio.to_thread(
+        db.execute_query,
+        "SELECT date, close FROM daily_bars WHERE symbol = :s"
+        " ORDER BY date DESC LIMIT 1", {"s": s})
+    i = dict(info[0]) if info else {}
+    p = dict(px[0]) if px else {}
+    return {
+        "symbol": s, "name": i.get("company_name"),
+        "sector": i.get("sector"),
+        "spot": float(p["close"]) if p.get("close") else None,
+        "spot_date": str(p.get("date") or "") or None,
+        "history": [
+            {"period_end": str(r["period_end"]),
+             "score": r["score"], "verdict": r["verdict"],
+             "trend": r["trend"], "score_delta": r["score_delta"]}
+            for r in (hist or [])]}
 
 
 _optional_security = HTTPBearer(auto_error=False)
@@ -6281,15 +6336,72 @@ async def access_catalog():
 
 @router.get("/access/users")
 async def access_users():
-    """Every account row — role, active, verified, last login."""
+    """Every account row — role, active, verified, last login, plus
+    live-session count and where the most recent sign-in came from."""
     from app.database import db
     rows = await asyncio.to_thread(db.execute_query,
-        "SELECT id, username, email, first_name, last_name, role,"
-        " is_active, email_verified, last_login, created_at"
-        " FROM users ORDER BY created_at")
+        "SELECT u.id, u.username, u.email, u.first_name, u.last_name,"
+        " u.role, u.is_active, u.email_verified, u.last_login,"
+        " u.created_at,"
+        " (SELECT count(*) FROM user_sessions s"
+        "   WHERE s.user_id = u.id AND s.revoked_at IS NULL)"
+        "   AS active_sessions,"
+        " (SELECT json_build_object('ip', s.ip, 'device', s.device_label,"
+        "    'country', s.ip_country, 'city', s.ip_city, 'at', s.created_at)"
+        "   FROM user_sessions s WHERE s.user_id = u.id"
+        "   ORDER BY s.created_at DESC LIMIT 1) AS last_session"
+        " FROM users u ORDER BY u.created_at")
     roles = await asyncio.to_thread(db.execute_query,
         "SELECT name FROM roles ORDER BY rank")
     return {"users": rows, "roles": [r["name"] for r in roles]}
+
+
+@router.get("/access/users/{user_id}/activity")
+async def access_user_activity(user_id: str):
+    """Sign-in trail for one account — session rows (device, ip, geo,
+    revoked state) + audit events, newest first."""
+    from app.database import db
+    sessions = await asyncio.to_thread(db.execute_query,
+        "SELECT id, jti, created_at, last_seen_at, ip, device_label,"
+        " user_agent, ip_country, ip_city, revoked_at"
+        " FROM user_sessions WHERE user_id = CAST(:u AS uuid)"
+        " ORDER BY created_at DESC LIMIT 50", {"u": user_id})
+    events = await asyncio.to_thread(db.execute_query,
+        "SELECT event, detail, ip, user_agent, created_at"
+        " FROM user_audit_log WHERE user_id = :u OR email ="
+        " (SELECT email FROM users WHERE id = CAST(:u AS uuid))"
+        " ORDER BY created_at DESC LIMIT 100", {"u": user_id})
+    return {"sessions": sessions, "events": events}
+
+
+@router.post("/access/users/{user_id}/sessions/revoke-all")
+async def access_user_revoke_all(user_id: str,
+                                 current_user: dict = Depends(
+                                     get_current_user)):
+    """Force-logout everywhere — the min-iat watermark kills every JWT
+    minted before now on its next request; rows get revoked_at stamps."""
+    from app.database import db
+    if user_id == str(current_user.get("id")):
+        raise HTTPException(400, "revoke your own sessions via logout")
+    await asyncio.to_thread(db.execute_update,
+        "UPDATE users SET sessions_invalidated_at = now()"
+        " WHERE id = CAST(:u AS uuid)", {"u": user_id})
+    await asyncio.to_thread(db.execute_update,
+        "UPDATE user_sessions SET revoked_at = now()"
+        " WHERE user_id = CAST(:u AS uuid) AND revoked_at IS NULL",
+        {"u": user_id})
+    return {"revoked_all": True}
+
+
+@router.post("/access/users/{user_id}/sessions/{session_id}/revoke")
+async def access_user_revoke_session(user_id: str, session_id: int):
+    """Revoke one session — its jti fails the next auth check."""
+    from app.database import db
+    await asyncio.to_thread(db.execute_update,
+        "UPDATE user_sessions SET revoked_at = now()"
+        " WHERE id = :s AND user_id = CAST(:u AS uuid)"
+        " AND revoked_at IS NULL", {"s": session_id, "u": user_id})
+    return {"revoked": session_id}
 
 
 @router.patch("/access/users/{user_id}")
@@ -6318,12 +6430,67 @@ async def access_user_patch(user_id: str, body: dict,
             detail={"by": str(current_user.get("id")), "role": role})
 
     if body.get("is_active") is not None:
+        active = bool(body["is_active"])
         await asyncio.to_thread(
             db.execute_update,
-            "UPDATE users SET is_active = :a, updated_at = NOW()"
+            "UPDATE users SET is_active = :a, updated_at = NOW(),"
+            " sessions_invalidated_at = CASE WHEN :a THEN"
+            " sessions_invalidated_at ELSE now() END"
             " WHERE id = :u",
-            {"a": bool(body["is_active"]), "u": uid})
+            {"a": active, "u": uid})
+        if not active:
+            # disable = kill live sessions now, not at token expiry —
+            # the watermark makes every outstanding JWT fail its next
+            # re-check; rows stamp revoked for the activity view
+            await asyncio.to_thread(
+                db.execute_update,
+                "UPDATE user_sessions SET revoked_at = now()"
+                " WHERE user_id = CAST(:u AS uuid)"
+                " AND revoked_at IS NULL", {"u": uid})
     return {"ok": True}
+
+
+@router.get("/access/featured-symbols")
+async def access_featured_symbols():
+    """The public featured roster (landing + /explore), ordered —
+    the editor's read."""
+    from app.database import db
+    rows = await asyncio.to_thread(db.execute_query,
+        "SELECT symbol, ord, enabled FROM featured_symbols"
+        " ORDER BY ord, symbol")
+    return {"items": rows}
+
+
+@router.put("/access/featured-symbols")
+async def access_featured_symbols_put(body: dict):
+    """Replace the featured roster — PUT semantics: symbols absent
+    from the list are removed, present ones upserted with ord +
+    enabled. The landing strip and /explore read the table directly,
+    so edits are live immediately."""
+    from app.database import db
+    items = body.get("items")
+    if not isinstance(items, list) or not items:
+        raise HTTPException(400, "items must be a non-empty list")
+    clean, seen = [], set()
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        sym = str(it.get("symbol") or "").strip().upper()
+        if not sym or not sym.isalnum() or len(sym) > 10 or sym in seen:
+            continue
+        seen.add(sym)
+        clean.append({"s": sym, "o": int(it.get("ord") or 0),
+                      "e": bool(it.get("enabled", True))})
+    if not clean:
+        raise HTTPException(400, "no valid symbols")
+    await asyncio.to_thread(db.execute_update,
+        "DELETE FROM featured_symbols WHERE symbol <> ALL(:keep)",
+        {"keep": [c["s"] for c in clean]})
+    await asyncio.to_thread(db.execute_many,
+        "INSERT INTO featured_symbols (symbol, ord, enabled)"
+        " VALUES (:s, :o, :e) ON CONFLICT (symbol) DO UPDATE SET"
+        " ord = EXCLUDED.ord, enabled = EXCLUDED.enabled", clean)
+    return {"items": clean}
 
 
 @router.get("/access/roles")
