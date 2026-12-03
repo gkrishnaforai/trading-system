@@ -189,11 +189,21 @@ primary source, verified in dual-run before cutover:
   null-fill; `MP_DATA_MODE=public_only` forces sec. Metrics TTM legs
   (EBITDA ≈ OI+D&A over last 4 quarters) and balance fields
   (buybacks, dividends, leases, NCI, derived total_debt) extract from
-  migrations 270/271 columns.
+  migrations 270-272 columns.
+- Provider-convention fields (verified against FMP journal):
+  `totalDebt = longTermDebt(NC) + shortTermDebt(current maturities +
+  CP + borrowings + bank repo legs) + capitalLeaseObligations
+  (finance + operating leases)`. Banks resolve gross revenue
+  (`InterestIncomeOperating + NoninterestIncome`, both legs required)
+  — JPM total_revenue and total_debt match FMP to the dollar.
+  Residual documented gaps: GOOGL total_debt +6~24% (FMP maps only
+  the presented noncurrent lease line; SEC carries the full
+  footnote-tagged stack — the SEC figure is more complete), AAPL
+  FY26 (+15% — FMP reported capitalLeaseObligations=0 on a 10-K that
+  does file lease facts; SEC is correct), and bank `sec_missing`
+  fields (gross_profit/inventory are not bank concepts).
 - Known scope limits: consensus/estimates and non-GAAP figures are
-  not filed data (FMP or another source stays); bank-taxonomy revenue
-  diverges from provider totals (industry model pending); issuers
+  not filed data (FMP or another source stays); issuers
   with no `GrossProfit` tag (GOOGL) report `sec_missing`, not a
-  synthesized value; annual-only tags (lease liabilities, FY-end
-  share averages) are `sec_missing` intra-year — dual-mode FMP fill
-  covers them until P4.
+  synthesized value; annual-only tags (FY-end share averages) are
+  `sec_missing` intra-year — dual-mode FMP fill covers them until P4.

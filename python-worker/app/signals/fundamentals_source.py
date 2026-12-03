@@ -74,6 +74,7 @@ _BS_MAP = {
     "net_receivables": "netReceivables",
     "inventory": "inventory",
     "total_debt": "totalDebt",
+    "capital_lease_obligations": "capitalLeaseObligations",
     "operating_lease_liability": "operatingLeaseLiability",
     "minority_interest": "minorityInterest",
 }
@@ -201,22 +202,28 @@ def _sec_metrics(db, sym: str) -> dict:
                            "returnOnEquity": None,
                            "returnOnInvestedCapital": None}
     b = bal[0] if bal else {}
-    ltd = float(b.get("long_term_debt") or 0)
-    std = float(b.get("short_term_debt") or 0)
+    # provider convention (FMP): totalDebt includes capital/operating
+    # lease obligations when filed; netDebt = totalDebt − cash − STI
+    total_debt = b.get("total_debt")
+    if total_debt is None:
+        ltd = float(b.get("long_term_debt") or 0)
+        std = float(b.get("short_term_debt") or 0)
+        total_debt = ltd + std if (ltd or std) else None
     cash = float(b.get("cash_and_cash_equivalents") or 0)
+    sti = float(b.get("short_term_investments") or 0)
     eq = float(b.get("total_shareholder_equity") or 0)
     ebitda_parts = [float(r["operating_income"])
                     + float(r.get("depreciation_and_amortization") or 0)
                     for r in legs if r.get("operating_income") is not None]
     ebitda = sum(ebitda_parts) if len(ebitda_parts) >= 3 else None
-    net_debt = ltd + std - cash
     # a negative/zero TTM EBITDA can't carry a leverage ratio —
     # the metric means 'how many EBITDA-years to cover net debt' and
     # dividing by a loss produces a meaningless sign
-    if ebitda is not None and ebitda > 0:
-        out["netDebtToEBITDATTM"] = round(net_debt / ebitda, 4)
-    if eq and eq > 0:
-        out["debtToEquityTTM"] = round((ltd + std) / eq, 4)
+    if ebitda is not None and ebitda > 0 and total_debt is not None:
+        out["netDebtToEBITDATTM"] = round(
+            (float(total_debt) - cash - sti) / ebitda, 4)
+    if eq and eq > 0 and total_debt is not None:
+        out["debtToEquityTTM"] = round(float(total_debt) / eq, 4)
     if ratios:
         out["returnOnEquity"] = ratios[0].get("roe")
         out["returnOnInvestedCapital"] = ratios[0].get("roic")

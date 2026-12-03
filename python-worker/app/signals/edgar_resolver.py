@@ -86,11 +86,16 @@ def _obs(cik: str, tags: tuple, unit: str, period_end,
         f"   AND tag IN ({tag_list})"
         f"   AND quality_state NOT IN ('rejected')"
         f"{as_of_clause}"
-        # SEC only assigns frames to consolidated facts — a frame
-        # marks the canonical observation among same-period
-        # dimension-flattened variants
-        f" ORDER BY (frame IS NOT NULL) DESC,"
-        f" filed_at DESC NULLS LAST", params)
+        # tag position first — the registry tuples are PREFERENCE
+        # chains (LongTermDebtNoncurrent before LongTermDebt etc.);
+        # without it a stale-filed fallback tag beats a preferred tag
+        # purely on vintage (AAPL short_term_debt resolved
+        # CommercialPaper over LongTermDebtCurrent this way). Then
+        # SEC's frame marks the canonical consolidated variant, then
+        # latest filing vintage wins within a tag.
+        f" ORDER BY array_position(ARRAY[{tag_list}]::text[], tag),"
+        f" (frame IS NOT NULL) DESC, filed_at DESC NULLS LAST",
+        params)
 
 
 def resolve_fact(cik: str, tags: tuple, unit: str, period_end,
@@ -343,16 +348,35 @@ _BALANCE = {
         "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"),
     "short_term_investments": ("ShortTermInvestments",
                                "AvailableForSaleSecuritiesDebtSecuritiesCurrent"),
-    "long_term_debt": ("LongTermDebtNoncurrent", "LongTermDebt",
+    "long_term_debt": ("LongTermDebtNoncurrent",
+                       "LongTermDebtExcludingCurrentMaturities",
+                       "LongTermDebt",
+                       "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities",
                        "LongTermDebtAndCapitalLeaseObligations"),
-    "short_term_debt": ("DebtCurrent", "ShortTermBorrowings",
-                        "LongTermDebtCurrent", "CommercialPaper",
-                        "ShortTermDebt"),
-    "operating_lease_liability": (
-        "OperatingLeaseLiability", "OperatingLeaseLiabilityNoncurrent",
-        "OperatingLeaseLiabilityCurrent"),
     "minority_interest": ("MinorityInterest",),
 }
+# short_term_debt and the lease fields are COMPOSITES, not tag picks —
+# FMP's convention is shortTermDebt = current maturities + commercial
+# paper + borrowings (+ bank repo legs), capitalLeaseObligations =
+# finance + operating lease liabilities. Each group is internally
+# first-wins, then groups sum; empty groups contribute 0.
+_STD_COMPONENTS = [
+    ("LongTermDebtCurrent", "DebtCurrent"),
+    ("CommercialPaper",),
+    ("ShortTermBorrowings", "OtherShortTermBorrowings",
+     "NotesPayableCurrent", "NotesPayable"),
+    ("FederalFundsPurchasedAndSecuritiesSoldUnderAgreementsToRepurchase",),
+]
+# LTD tags that already carry the current maturities — when one of
+# these wins, the current-debt group must not be summed again
+_LTD_TOTAL_TAGS = frozenset({
+    "LongTermDebt",
+    "LongTermDebtAndCapitalLeaseObligations",
+    "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities",
+})
+# lease concepts resolve the total tag first, else NC+Cur halves
+# summed — issuers differ on which lines they tag (GOOGL tags the
+# total each quarter; AAPL only at FY ends)
 _CASHFLOW = {
     "operating_cash_flow": ("NetCashProvidedByUsedInOperatingActivities",
                             "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"),
@@ -429,7 +453,7 @@ def _resolve_metric(cik, tags, unit, q_end, want_quarterly: bool,
                                    fy=None)
         elif best is not None:
             return {"value": best["value"], "accn": best["accn"],
-                    "filed_at": best["filed_at"],
+                    "filed_at": best["filed_at"], "tag": best["tag"],
                     "is_derived": best["is_derived"],
                     "source_fact_id": best["source_fact_id"],
                     "originally_reported": min(
@@ -440,9 +464,44 @@ def _resolve_metric(cik, tags, unit, q_end, want_quarterly: bool,
         return best
     best = next((o for o in rows if _dur_class(o) == "instant"), None)
     return ({"value": best["value"], "accn": best["accn"],
-             "filed_at": best["filed_at"], "is_derived": False,
+             "filed_at": best["filed_at"], "tag": best["tag"],
+             "is_derived": False,
              "source_fact_id": best["source_fact_id"],
              "originally_reported": None} if best else None)
+
+
+def _composite(cik, groups, q_end, as_of=None, want_quarterly=False,
+               require_all=False):
+    """Sum one resolved value per tag-group (first-wins inside each
+    group). require_all → every group must resolve, else None — a
+    partial sum misstates concepts like bank gross revenue that need
+    both an interest-income and a noninterest leg."""
+    parts, missing = [], False
+    for tags in groups:
+        r = _resolve_metric(cik, tags, "USD", q_end,
+                            want_quarterly=want_quarterly, as_of=as_of)
+        if r is None:
+            missing = True
+        else:
+            parts.append(r)
+    if not parts or (require_all and missing):
+        return None
+    return _sum_dicts(parts)
+
+
+def _sum_dicts(parts):
+    vals = [p for p in parts if p and p.get("value") is not None]
+    if not vals:
+        return None
+    return {"value": sum(float(p["value"]) for p in vals),
+            "accn": next((p.get("accn") for p in vals
+                          if p.get("accn")), None),
+            "filed_at": max((str(p.get("filed_at") or "")
+                             for p in vals), default=None) or None,
+            "is_derived": len(vals) > 1,
+            "source_fact_id": vals[0].get("source_fact_id"),
+            "originally_reported": None,
+            "tag": "+".join(str(p.get("tag")) for p in vals)}
 
 
 def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
@@ -465,9 +524,57 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
             cik, tags, _METRIC_UNIT.get(m, "USD"), q_end,
             want_quarterly=True, as_of=as_of)
             for m, tags in _INCOME_EXTRA.items()})
+        # bank-taxonomy gross revenue — providers report interest
+        # income + noninterest income (JPM 53.06+23.14=76.20 matches
+        # FMP 76.19 exactly); the plain chain resolves bank *net*
+        # revenue ~35% low. Industrials never tag either leg.
+        bank_gross = _composite(
+            cik, [("InterestAndDividendIncomeOperating",
+                   "InterestIncomeOperating"),
+                  ("NoninterestIncome",)],
+            q_end, as_of=as_of, want_quarterly=True, require_all=True)
+        if bank_gross is not None:
+            inc["total_revenue"] = bank_gross
         bal = {m: _resolve_metric(cik, tags, "USD", q_end,
                                   want_quarterly=False, as_of=as_of)
                for m, tags in _BALANCE.items()}
+        # debt composition, provider convention:
+        #   shortTermDebt = current maturities + CP + borrowings
+        #                   (+ bank repo legs — JPM resolves exact)
+        #   capitalLeaseObligations = finance + operating leases
+        #   totalDebt = ltd + std + leases
+        # When the winning LTD tag already includes current
+        # maturities (LongTermDebt, JPM's IncludingCurrentMaturities
+        # variant) or capital leases, those groups are skipped.
+        ltd_tag = (bal.get("long_term_debt") or {}).get("tag") or ""
+        std = _composite(
+            cik,
+            ([_STD_COMPONENTS[0]] if ltd_tag not in _LTD_TOTAL_TAGS
+             else []) + _STD_COMPONENTS[1:],
+            q_end, as_of=as_of)
+        if std is None:
+            std = _resolve_metric(cik, ("ShortTermDebt",), "USD",
+                                  q_end, want_quarterly=False,
+                                  as_of=as_of)
+        fin_l = (_resolve_metric(
+            cik, ("FinanceLeaseLiability",), "USD", q_end,
+            want_quarterly=False, as_of=as_of)
+            or _composite(cik, [("FinanceLeaseLiabilityNoncurrent",),
+                                ("FinanceLeaseLiabilityCurrent",)],
+                          q_end, as_of=as_of))
+        op_l = (_resolve_metric(
+            cik, ("OperatingLeaseLiability",), "USD", q_end,
+            want_quarterly=False, as_of=as_of)
+            or _composite(cik, [("OperatingLeaseLiabilityNoncurrent",),
+                                ("OperatingLeaseLiabilityCurrent",)],
+                          q_end, as_of=as_of))
+        bal["short_term_debt"] = std
+        bal["operating_lease_liability"] = op_l
+        bal["capital_lease_obligations"] = _sum_dicts([fin_l, op_l])
+        bal["total_debt"] = _sum_dicts(
+            [bal.get("long_term_debt"), std,
+             op_l if "CapitalLease" in ltd_tag
+             else bal["capital_lease_obligations"]])
         cf = {m: _resolve_metric(cik, tags, "USD", q_end,
                                  want_quarterly=True, as_of=as_of)
               for m, tags in _CASHFLOW.items()}
@@ -534,9 +641,10 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
             " total_shareholder_equity, cash_and_cash_equivalents,"
             " short_term_investments, long_term_debt, net_receivables,"
             " inventory, short_term_debt, operating_lease_liability,"
-            " minority_interest, total_debt, data_source)"
+            " minority_interest, total_debt, capital_lease_obligations,"
+            " data_source)"
             " VALUES (:s,:d,'USD',:ta,:tl,:eq,:cash,:sti,:ltd,:ar,:inv,"
-            " :std,:lease,:mi,:td,'sec_edgar')"
+            " :std,:lease,:mi,:td,:clo,'sec_edgar')"
             " ON CONFLICT (symbol, fiscal_date_ending, data_source)"
             " DO UPDATE SET total_assets=:ta, total_liabilities=:tl,"
             " total_shareholder_equity=:eq,"
@@ -544,7 +652,8 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
             " short_term_investments=:sti, long_term_debt=:ltd,"
             " net_receivables=:ar, inventory=:inv,"
             " short_term_debt=:std, operating_lease_liability=:lease,"
-            " minority_interest=:mi, total_debt=:td, updated_at=now()",
+            " minority_interest=:mi, total_debt=:td,"
+            " capital_lease_obligations=:clo, updated_at=now()",
             {"s": symbol, "d": str(q_end), "ta": _v(bal["total_assets"]),
              "tl": _v(bal["total_liabilities"]),
              "eq": _v(bal["total_shareholder_equity"]),
@@ -555,11 +664,8 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
              "std": _v(bal["short_term_debt"]),
              "lease": _v(bal["operating_lease_liability"]),
              "mi": _v(bal["minority_interest"]),
-             "td": ((_v(bal["long_term_debt"]) or 0)
-                    + (_v(bal["short_term_debt"]) or 0))
-                   if _v(bal["long_term_debt"]) is not None
-                      or _v(bal["short_term_debt"]) is not None
-                   else None})
+             "td": _v(bal["total_debt"]),
+             "clo": _v(bal["capital_lease_obligations"])})
         db.execute_update(
             "INSERT INTO cash_flow_statements (symbol,"
             " fiscal_date_ending, currency, operating_cash_flow,"
