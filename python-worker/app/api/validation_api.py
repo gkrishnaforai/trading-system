@@ -95,6 +95,50 @@ async def service_catalog():
     return {"services": rows}
 
 
+@router.get("/validation/sec-fmp-compare")
+async def sec_fmp_compare(symbol: str = "", limit: int = 10):
+    """SEC-resolved vs FMP-journal side-by-side for one symbol — the
+    admin cutover-testing surface. Every cell is scored by
+    compare_period, the identical comparator the nightly
+    sec-fmp-parity gate uses, so what the page shows IS what the
+    gate measured."""
+    from app.database import db
+    from app.validators.sec_fmp_parity import (
+        FIELD_SPECS, compare_period, load_parity_rows)
+    sym = (symbol or "").strip().upper()
+    syms = await asyncio.to_thread(
+        db.execute_query,
+        "SELECT DISTINCT symbol FROM income_statements"
+        " WHERE data_source='sec_edgar' ORDER BY symbol")
+    out: dict[str, Any] = {
+        "symbol": sym,
+        "symbols": [r["symbol"] for r in syms],
+        "statements": [
+            {"table": t,
+             "fields": [s.sec_col for s in FIELD_SPECS
+                        if s.table == t]}
+            for t in ("income", "balance", "cashflow")],
+    }
+    if not sym:
+        return out
+    sec, fmp_by_pe = await asyncio.to_thread(load_parity_rows, db, sym)
+    periods = sorted(set().union(*[set(t) for t in sec.values()])
+                     & set(fmp_by_pe), reverse=True)[:limit]
+    cells: dict[str, dict] = {}
+    summary: dict[str, int] = {}
+    for pe in periods:
+        bundle = {k: t.get(pe) or {} for k, t in sec.items()}
+        for c in compare_period(sym, pe, bundle,
+                                fmp_by_pe.get(pe) or {}):
+            summary[c["status"]] = summary.get(c["status"], 0) + 1
+            cells.setdefault(c["field"], {})[pe] = {
+                "status": c["status"], "sec": c["sec"],
+                "fmp": c["fmp"], "diff_pct": c.get("diff_pct")}
+    out.update({"periods": periods, "cells": cells,
+                "summary": summary})
+    return out
+
+
 @router.get("/validation/runs")
 async def validation_runs(validator: Optional[str] = None,
                           limit: int = 50):

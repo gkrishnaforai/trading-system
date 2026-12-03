@@ -114,6 +114,28 @@ def compare_period(symbol: str, period_end: str, sec: dict,
     return out
 
 
+def load_parity_rows(db, sym: str):
+    """SEC canonical + FMP journal rows for one symbol →
+    (sec{table→period→row}, fmp_by_pe). Shared by the nightly
+    validator and the /admin side-by-side surface — one loading
+    path so what the page shows is exactly what the validator
+    scored."""
+    sec: dict[str, dict[str, dict]] = {"income": {}, "balance": {},
+                                       "cashflow": {}}
+    for table_key, table in _TABLE_OF.items():
+        cols = sorted({s.sec_col for s in FIELD_SPECS
+                       if s.table == table_key})
+        for r in db.execute_query(
+                f"SELECT fiscal_date_ending, {', '.join(cols)}"
+                f" FROM {table} WHERE symbol=:s"
+                " AND data_source='sec_edgar'", {"s": sym}):
+            sec[table_key][str(r["fiscal_date_ending"])] = r
+    fmp_by_pe = {str(r["period_end"]): r for r in db.execute_query(
+        "SELECT * FROM fundamental_quarterly WHERE symbol=:s",
+        {"s": sym})}
+    return sec, fmp_by_pe
+
+
 def _symbols(db, params) -> list[str]:
     scope = (params.get("scope") or {}).get("symbols")
     if scope:
@@ -135,22 +157,10 @@ def validate(db, params: dict) -> dict[str, Any]:
         entities.add(sym)
         stats = {"match": 0, "divergent": 0, "sec_missing": 0,
                  "fmp_missing": 0, "both_missing": 0}
-        sec: dict[str, dict[str, dict]] = {"income": {}, "balance": {},
-                                           "cashflow": {}}
-        for table_key, table in _TABLE_OF.items():
-            cols = sorted({s.sec_col for s in FIELD_SPECS
-                           if s.table == table_key})
-            for r in db.execute_query(
-                    f"SELECT fiscal_date_ending, {', '.join(cols)}"
-                    f" FROM {table} WHERE symbol=:s"
-                    " AND data_source='sec_edgar'", {"s": sym}):
-                sec[table_key][str(r["fiscal_date_ending"])] = r
-        fmp_rows = db.execute_query(
-            "SELECT * FROM fundamental_quarterly WHERE symbol=:s",
-            {"s": sym})
+        sec, fmp_by_pe = load_parity_rows(db, sym)
+        fmp_rows = list(fmp_by_pe.values())
 
         periods = set().union(*[set(t) for t in sec.values()])
-        fmp_by_pe = {str(r["period_end"]): r for r in fmp_rows}
         periods |= set(fmp_by_pe)
 
         for pe in sorted(periods):

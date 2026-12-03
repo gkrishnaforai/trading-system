@@ -240,6 +240,10 @@ async function AdminContent() {
           </p>
         </div>
         <div className="flex items-center gap-4">
+          <a href="/admin/fundamentals"
+             className="text-[11px] font-semibold uppercase tracking-wider text-muted hover:text-accent transition-colors">
+            SEC↔FMP →
+          </a>
           <a href="/admin/access"
              className="text-[11px] font-semibold uppercase tracking-wider text-muted hover:text-accent transition-colors">
             Access →
