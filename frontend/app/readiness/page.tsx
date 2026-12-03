@@ -69,6 +69,10 @@ export default async function ReadinessPage() {
         each state.
       </p>
 
+      {/* the call — the stock page's tape-lean score across every
+          tracked symbol, sortable; 'upside favored' names float top */}
+      {d?.calls && <CallTable calls={d.calls} />}
+
       {/* actions today — the pulse's CURRENT call on every book name
           (holdings + watchlist): what to add, take profits on, cut, or
           leave alone. This is the trim/reduce + accumulate surface;
@@ -139,10 +143,6 @@ export default async function ReadinessPage() {
           )}
         </section>
       )}
-
-      {/* the call — the stock page's tape-lean score across every
-          tracked symbol, sortable; 'upside favored' names float top */}
-      {d?.calls && <CallTable calls={d.calls} />}
 
       {/* intraday recovery — the 5-min session engine: sustained
           buying (vwap hold + rs + rvol + breadth) vs relief rally vs
