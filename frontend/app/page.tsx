@@ -1823,6 +1823,38 @@ async function RegimeBoard() {
                 </span>}
             </span>
           </div>
+          {/* equity-conditions headline — the one-line answer to 'is
+              the backdrop getting better or worse for stocks'. State
+              comes from the score band; trend from journaled score
+              travel, so 'neutral, improving' literally means the
+              composite moved up ~5pts over the trailing window. */}
+          {(() => {
+            const ec = liq.equity_conditions as
+              Record<string, unknown> | undefined
+            if (!ec?.state || !ec?.trend) return null
+            const arrow = ec.trend === 'improving' ? ' ↑'
+              : ec.trend === 'deteriorating' ? ' ↓' : ''
+            return (
+              <div className="pt-3 flex flex-wrap items-baseline gap-x-2 text-xs">
+                <span className="text-[10px] uppercase tracking-wider text-faint">
+                  conditions for equities
+                </span>
+                <span className={`font-mono ${liqChipTone(String(ec.trend))}`}>
+                  {String(ec.state)}, {String(ec.trend)}{arrow}
+                </span>
+                {typeof ec.score_then === 'number' && (
+                  <span className="font-mono text-[11px] text-faint"
+                    title="the impulse score ~4 weeks ago — the trend is measured score travel, not a guess">
+                    was {String(ec.score_then)}
+                    {typeof ec.span_days === 'number' &&
+                      ` ${Math.round((ec.span_days as number) / 7)}w ago`}
+                    {typeof ec.delta === 'number' &&
+                      ` (${(ec.delta as number) > 0 ? '+' : ''}${String(ec.delta)})`}
+                  </span>
+                )}
+              </div>
+            )
+          })()}
           <div className="pt-4 flex items-baseline gap-6">
             {typeof liq.liquidity_score === 'number' && (
               <div>

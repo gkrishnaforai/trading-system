@@ -735,6 +735,35 @@ def _prior_score(days: int = 30) -> Optional[int]:
         return None
 
 
+def _conditions_headline(score: Optional[int],
+                         direction: Optional[str],
+                         prev30: Optional[int],
+                         prev7: Optional[int]) -> Optional[dict[str, Any]]:
+    """One-line 'where conditions for equities are heading' read.
+    State from the level band; trajectory from journaled score
+    movement (30d preferred, 7d fallback, then the level-based
+    direction) — measured travel, not a threshold label."""
+    if score is None:
+        return None
+    state = ("supportive" if score >= 65 else
+             "restrictive" if score < 45 else "neutral")
+    base = prev30 if prev30 is not None else prev7
+    span = 30 if prev30 is not None else 7
+    delta = score - base if base is not None else None
+    trend = ("improving" if delta is not None and delta >= 5 else
+             "deteriorating" if delta is not None and delta <= -5 else
+             direction if direction in ("improving", "deteriorating")
+             else "holding")
+    h: dict[str, Any] = {
+        "state": state, "trend": trend,
+        "label": f"conditions for equities: {state}, {trend}"}
+    if base is not None:
+        h["score_then"] = base
+        h["span_days"] = span
+        h["delta"] = delta
+    return h
+
+
 def run() -> dict[str, Any]:
     """Compute + journal a liquidity_snapshots row. Daily post-close
     — market legs move daily; weekly FRED prints just repeat (obs_age
@@ -743,6 +772,8 @@ def run() -> dict[str, Any]:
     st = evaluate()
     prev = _prior_score()
     prev7 = _prior_score(7)
+    st["equity_conditions"] = _conditions_headline(
+        st["liquidity_score"], st["liquidity_direction"], prev, prev7)
     st["liquidity_acceleration"] = (
         "accelerating" if prev is not None and st["liquidity_score"]
         is not None and st["liquidity_score"] - prev >= 5 else
@@ -799,6 +830,11 @@ def read() -> Optional[dict[str, Any]]:
         if isinstance(d, str):
             d = date.fromisoformat(d[:10])
         p["age_days"] = (date.today() - d).days
+        if p.get("equity_conditions") is None and \
+                p.get("liquidity_score") is not None:
+            p["equity_conditions"] = _conditions_headline(
+                p["liquidity_score"], p.get("liquidity_direction"),
+                _prior_score(30), _prior_score(7))
         return p
     except Exception:
         return None
