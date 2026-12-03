@@ -1,6 +1,7 @@
 import { api, type ReadinessRow } from '@/lib/api'
 import { ResilienceTable } from '@/components/resilience-table'
 import { ReadinessBoard } from '@/components/readiness-board'
+import { CallTable } from '@/components/call-table'
 import { requireAdmin } from '@/lib/auth'
 
 // how much of each state bucket ships to the client — 'ready' never
@@ -138,6 +139,10 @@ export default async function ReadinessPage() {
           )}
         </section>
       )}
+
+      {/* the call — the stock page's tape-lean score across every
+          tracked symbol, sortable; 'upside favored' names float top */}
+      {d?.calls && <CallTable calls={d.calls} />}
 
       {/* intraday recovery — the 5-min session engine: sustained
           buying (vwap hold + rs + rvol + breadth) vs relief rally vs

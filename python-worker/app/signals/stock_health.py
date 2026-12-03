@@ -1629,6 +1629,7 @@ def board() -> dict[str, Any]:
     skipped: list[str] = []
     breakouts: list[dict] = []
     reversals: list[dict] = []
+    calls: dict[str, dict] = {}
     for st in stocks:
         s = st["symbol"]
         try:
@@ -1733,6 +1734,28 @@ def board() -> dict[str, Any]:
                     "fv_upside": fv_up,
                     "catalyst": catalyst,
                 })
+            # the call — flat inputs the frontend scores with the same
+            # callSignals logic the stock page uses; diagnosis.state is
+            # momentum_state itself (tape_diagnosis just passes it
+            # through), so no extra query per symbol
+            _csw = det.get("swing") if isinstance(det, dict) else None
+            _csw = _csw if isinstance(_csw, dict) else {}
+            _cst = det.get("stoch") if isinstance(det, dict) else None
+            _cst_w = _cst.get("w") if isinstance(_cst, dict) else None
+            calls[s] = {
+                "name": st.get("company_name"),
+                "rsi": det.get("rsi"), "pct_b": det.get("pct_b"),
+                "hist_dir": det.get("hist_dir"),
+                "dip_phase": det.get("dip_phase"),
+                "stoch_w": _cst_w, "turn_conf": det.get("turn_conf"),
+                "vs_sma50": det.get("vs_sma50"),
+                "spot": px_v, "diag_state": cur,
+                "avwap": _csw.get("avwap"),
+                "swing_phase": _csw.get("phase"),
+                "swing_low": _csw.get("swing_low"),
+                "prior_low": _csw.get("prior_low"),
+                "confirm_level": _csw.get("confirm_level"),
+                "bear": (scen_map.get(s) or {}).get("bear")}
             for key in sections:
                 r = rd[key]
                 _rk = ({"rank": r["score"], "parts": {"put_entry":
@@ -1826,7 +1849,7 @@ def board() -> dict[str, Any]:
                                   -(r["rank"] or 0), r["symbol"]))
     return {"as_of": latest, "sections": sections,
             "skipped": skipped, "breakouts": breakouts,
-            "reversals": reversals,
+            "reversals": reversals, "calls": calls,
             "counts": {k: {s: sum(1 for r in v if r["state"] == s)
                            for s in ("ready", "close", "no")}
                        for k, v in sections.items()}}

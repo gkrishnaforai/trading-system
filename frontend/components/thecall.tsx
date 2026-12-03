@@ -27,12 +27,31 @@ export type CallSignals = {
   line: string
 }
 
-export function callSignals(card: Dict): CallSignals | null {
-  const det = obj(obj(card.technical)?.detail) ?? {}
-  const sw = obj(det.swing) ?? {}
-  const diag = obj(card.diagnosis) ?? {}
-  const spot = num(card.spot)
-  if (!Object.keys(det).length && !Object.keys(diag).length) return null
+// flat input shape — the readiness board ships these per symbol so the
+// same scoring runs list-wide, not just on the stock page's full card
+export type CallInputs = {
+  rsi?: number | null
+  pct_b?: number | null
+  hist_dir?: number | null
+  dip_phase?: string | null
+  stoch_w?: { k?: number | null; up?: boolean | null } | null
+  turn_conf?: string | null
+  vs_sma50?: number | null
+  spot?: number | null
+  diag_state?: string | null
+  avwap?: number | null
+  swing_phase?: string | null
+  swing_low?: number | null
+  prior_low?: number | null
+  confirm_level?: number | null
+  bear?: number | null
+}
+
+export function callScore(inp: CallInputs): CallSignals | null {
+  const det = inp
+  const spot = num(inp.spot)
+  if (inp.rsi == null && inp.pct_b == null && inp.hist_dir == null &&
+      !inp.swing_phase && !inp.dip_phase && !inp.diag_state) return null
 
   let score = 0
   const parts: CallSignals['parts'] = []
@@ -64,7 +83,7 @@ export function callSignals(card: Dict): CallSignals | null {
     else if (hd < -0.5) push('MACD hist ▼', 'dn', -1)
     else push('MACD hist →', 'mid')
   }
-  const avwap = num(sw.avwap)
+  const avwap = num(inp.avwap)
   if (avwap != null && spot != null) {
     if (spot >= avwap) push(`above AVWAP ${money(avwap)}`, 'up', 1)
     else push(`below AVWAP ${money(avwap)}`, 'dn', -1)
@@ -75,7 +94,7 @@ export function callSignals(card: Dict): CallSignals | null {
     else if (/fall|knife|new_low/i.test(dip)) push(`dip ${dip}`, 'dn', -1)
     else push(`dip ${dip}`, 'mid')
   }
-  const stw = (det.stoch as Record<string, Record<string, unknown>> | undefined)?.w
+  const stw = inp.stoch_w
   const tc = String(det.turn_conf ?? '')
   if (stw) {
     const wk = Number(stw.k), wu = stw.up === true
@@ -87,7 +106,7 @@ export function callSignals(card: Dict): CallSignals | null {
   if (tc === 'weekly') push('turn wk-confirmed', 'up', 1)
   else if (tc === 'weekly_leading') push('wk leading turn', 'up', 0.5)
   else if (tc === 'hook_forming') push('wk hook forming', 'mid')
-  const ph = String(sw.phase ?? '')
+  const ph = String(inp.swing_phase ?? '')
   if (ph) {
     if (/confirm|uptrend|breakout/i.test(ph) && !/unconfirm/i.test(ph)) {
       push(`swing ${ph}`, 'up', 1)
@@ -100,14 +119,14 @@ export function callSignals(card: Dict): CallSignals | null {
     if (vs50 < 0) push(`${(vs50 * 100).toFixed(1)}% under 50dma`, 'dn', -0.5)
     else push(`+${(vs50 * 100).toFixed(1)}% over 50dma`, 'up', 0.5)
   }
-  const dstate = String(diag.state ?? '')
+  const dstate = String(inp.diag_state ?? '')
   if (dstate === 'knife') score -= 1
   else if (dstate === 'capitulation') score -= 0.5
   else if (dstate === 'improving' || dstate === 'stabilizing') score += 0.5
 
   // floor — nearest levels below spot; reclaim/confirm above
-  const swingLow = num(sw.swing_low)
-  const priorLow = num(sw.prior_low)
+  const swingLow = num(inp.swing_low)
+  const priorLow = num(inp.prior_low)
   const below = [swingLow, priorLow]
     .filter((v): v is number => v != null && (spot == null || v <= spot * 1.01))
     .sort((a, b) => a - b)
@@ -118,13 +137,11 @@ export function callSignals(card: Dict): CallSignals | null {
     parts.push({ txt: 'testing floor', tone: 'up' })
     score += 0.5
   }
-  const confirm = num(sw.confirm_level)
+  const confirm = num(inp.confirm_level)
   const reclaim = avwap
 
   // fv bear ≈ floor = confluence worth naming
-  const fv = obj(card.fv)
-  const scen = obj(fv?.scenarios)
-  const bear = num(scen?.bear)
+  const bear = num(inp.bear)
   const bearConfluence =
     bear != null && floor.lo != null &&
     Math.abs(bear - floor.lo) / bear < 0.03
@@ -150,6 +167,26 @@ export function callSignals(card: Dict): CallSignals | null {
         : `mixed — waiting on a level to break either way`
 
   return { parts, score, lean, floor, reclaim, confirm, bearConfluence, flip: flips.join(' · '), line }
+}
+
+export function callSignals(card: Dict): CallSignals | null {
+  const det = obj(obj(card.technical)?.detail) ?? {}
+  const sw = obj(det.swing) ?? {}
+  const diag = obj(card.diagnosis) ?? {}
+  if (!Object.keys(det).length && !Object.keys(diag).length) return null
+  return callScore({
+    rsi: num(det.rsi), pct_b: num(det.pct_b), hist_dir: num(det.hist_dir),
+    dip_phase: det.dip_phase as string | null,
+    stoch_w: (det.stoch as Record<string, Record<string, unknown>> | undefined)?.w as CallInputs['stoch_w'],
+    turn_conf: det.turn_conf as string | null,
+    vs_sma50: num(det.vs_sma50),
+    spot: num(card.spot),
+    diag_state: diag.state as string | null,
+    avwap: num(sw.avwap), swing_phase: sw.phase as string | null,
+    swing_low: num(sw.swing_low), prior_low: num(sw.prior_low),
+    confirm_level: num(sw.confirm_level),
+    bear: num(obj(obj(card.fv)?.scenarios)?.bear),
+  })
 }
 
 const toneCls = { up: 'text-aggressive', dn: 'text-defensive', mid: 'text-muted' } as const

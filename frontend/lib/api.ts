@@ -1266,6 +1266,7 @@ export type ReadinessBoard = {
     rvol?: number | null; ext?: string | null
     catalyst?: string | null
   }[]
+  calls?: Record<string, Record<string, unknown>>
   reversals?: {
     symbol: string; name?: string | null
     stage?: string | null; note?: string | null; mom?: string | null
