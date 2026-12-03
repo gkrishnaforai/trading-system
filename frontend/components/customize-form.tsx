@@ -50,9 +50,10 @@ const ROLES = [
     is the honeypot (bots fill it, humans never see it). */
 export function CustomizeForm(
   { initialTemplate, initialPrompt, initialFocus, initialRole,
-    professional }:
+    initialName, initialEmail, professional }:
   { initialTemplate?: string; initialPrompt?: string;
     initialFocus?: string; initialRole?: string;
+    initialName?: string; initialEmail?: string;
     professional?: boolean }) {
   const valid = TEMPLATES.some((t) => t.id === initialTemplate)
   const validRole = ROLES.some((r) => r[0] === initialRole)
@@ -64,8 +65,8 @@ export function CustomizeForm(
   const [role, setRole] =
     useState<string>(validRole ? initialRole! : '')
   const [firm, setFirm] = useState('')
-  const [name, setName] = useState('')
-  const [email, setEmail] = useState('')
+  const [name, setName] = useState(initialName ?? '')
+  const [email, setEmail] = useState(initialEmail ?? '')
   const [state, setState] =
     useState<'idle' | 'busy' | 'sent' | 'err'>('idle')
   const [err, setErr] = useState<string | null>(null)

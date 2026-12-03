@@ -83,6 +83,18 @@ export function Nav() {
               </Link>
             )
           })}
+          {role && role !== 'anonymous' && (
+            <Link
+              href="/customize"
+              className={`relative px-2 py-1.5 text-[12.5px] font-medium transition-colors ${path.startsWith('/customize') ? 'text-accent' : 'text-muted hover:text-ink'
+                }`}
+            >
+              Customize
+              {path.startsWith('/customize') && (
+                <span className="absolute inset-x-3 -bottom-[13px] h-[2px] rounded-full bg-accent" />
+              )}
+            </Link>
+          )}
           {isAdmin && (
             <Link
               href="/brain"

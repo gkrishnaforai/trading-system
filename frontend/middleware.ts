@@ -14,8 +14,14 @@ import { sessionUserFromToken } from '@/lib/auth/provider'
     provider's claimsToUser owns the claim-shape differences. */
 
 const PUBLIC_PATHS = ['/login', '/signup', '/terms', '/verify',
-  '/forgot-password', '/forgot-username', '/reset-password']
-const PUBLIC_API = ['/api/auth/', '/api/health']
+  '/forgot-password', '/forgot-username', '/reset-password',
+  '/customize', '/pro']
+const PUBLIC_API = ['/api/auth/', '/api/health', '/api/customize']
+/** Auth-only pages a live session should bounce out of — distinct
+    from PUBLIC_PATHS, which includes the open intake/marketing
+    surfaces (/customize, /pro) that signed-in users may also use. */
+const AUTH_PAGES = ['/login', '/signup', '/forgot-password',
+  '/forgot-username', '/reset-password']
 
 /** Role → allowed surfaces. Group-2 advisory content (rankings,
     verdicts, scores, targets, forecasts, engine calls) is
@@ -50,6 +56,7 @@ const ROLE_ALLOWED: Record<string, string[]> = {
 const ALWAYS_ALLOWED = [
   '/api/me', '/api/auth/', '/api/health', '/api/data-mode',
   '/api/feedback', '/feedback', '/terms', '/api/portfolio/',
+  '/customize', '/api/customize', '/pro',
 ]
 
 function allowedPaths(u: { role?: string; surfaces?: string[] } | null) {
@@ -93,10 +100,12 @@ export function middleware(req: NextRequest) {
   }
 
   // signed-in visitors don't need the auth pages — /verify excepted:
-  // the emailed link must run while logged in too
+  // the emailed link must run while logged in too. The open intake
+  // pages (/customize, /pro) stay reachable for sessions — a signed-in
+  // user may still request a build.
   const role = session?.role ?? 'basic'
   const home = role === 'admin' ? '/portfolio' : '/portfolio-equity'
-  if (isPublicPage && !path.startsWith('/verify')) {
+  if (AUTH_PAGES.some((p) => path.startsWith(p))) {
     const url = req.nextUrl.clone()
     url.pathname = home
     url.search = ''
