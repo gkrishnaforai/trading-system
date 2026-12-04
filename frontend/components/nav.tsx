@@ -85,6 +85,18 @@ export function Nav() {
           })}
           {role && role !== 'anonymous' && (
             <Link
+              href="/chart"
+              className={`relative px-2 py-1.5 text-[12.5px] font-medium transition-colors ${path.startsWith('/chart') ? 'text-accent' : 'text-muted hover:text-ink'
+                }`}
+            >
+              Chart
+              {path.startsWith('/chart') && (
+                <span className="absolute inset-x-3 -bottom-[13px] h-[2px] rounded-full bg-accent" />
+              )}
+            </Link>
+          )}
+          {role && role !== 'anonymous' && (
+            <Link
               href="/customize"
               className={`relative px-2 py-1.5 text-[12.5px] font-medium transition-colors ${path.startsWith('/customize') ? 'text-accent' : 'text-muted hover:text-ink'
                 }`}

@@ -3802,6 +3802,26 @@ async def symbol_fv_refresh(sym: SymPath):
     return await asyncio.to_thread(fv_sweep.refresh_after_print, sym.upper())
 
 
+@router.post("/chart-read")
+async def chart_read(body: dict):
+    """User-supplied chart → structured 'why it matters' read.
+    {image_b64+mime} for uploads, {url} for links (direct images or
+    pages — og:image fallback), {hint} optional focus. LLM spend is
+    upstream-gated by the frontend's signed-in + rate-limit wall."""
+    from app.signals import chart_read as cr
+    try:
+        return await asyncio.to_thread(cr.run, body)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    except Exception as e:
+        # e.g. configured model can't see images — surface the real
+        # error so the UI says why, not just 'error 500'
+        logger.warning("chart-read failed: %s", e)
+        raise HTTPException(
+            502, f"analysis failed: {type(e).__name__}: "
+                 f"{str(e)[:200]}")
+
+
 @router.post("/symbol/{sym}/fundamentals-refresh")
 async def symbol_fundamentals_refresh(sym: SymPath):
     """On-demand: rebuild this symbol's flywheel from the provider
