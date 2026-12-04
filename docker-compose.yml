@@ -426,6 +426,44 @@ services:
           cpus: '0.75'
           memory: 1.5G
 
+  # Agent-crew lane — crew-* runs last up to 45min and must never
+  # serialize against cadence jobs (ts:jobs) or batch heavies
+  # (ts:jobs:batch). Own stream + own consumer group.
+  python-worker-agent-worker:
+    image: trading-system-python-worker
+    env_file:
+      - .env
+    environment:
+      <<: [ *job-runtime-env, *job-stream-env ]
+      JOB_STREAM_KEY: ts:jobs:agents
+      JOB_STREAM_GROUP: agent-workers
+      JOB_DLQ_STREAM_KEY: ts:jobs:agents:dlq
+    depends_on:
+      postgres:
+        condition: service_healthy
+      pgbouncer:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - trading-network
+    restart: unless-stopped
+    stop_grace_period: 60s
+    labels:
+      - autoheal=true
+    healthcheck:
+      test: [ "CMD-SHELL", "python -c \"import os,time,redis,socket;r=redis.from_url(os.environ['REDIS_URL']);c=os.getenv('JOB_STREAM_CONSUMER') or socket.gethostname();v=r.hget(os.getenv('JOB_WORKER_HEALTH_KEY','ts:jobs:worker:health')+':'+c,'ts_epoch');assert v and time.time()-float(v)<180\" || exit 1" ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+    command: [ "python", "app/workers/redis_stream_job_worker.py" ]
+    deploy:
+      resources:
+        limits:
+          cpus: '0.75'
+          memory: 1.5G
+
   # Redis - Queue and cache
   redis:
     image: redis:7-alpine

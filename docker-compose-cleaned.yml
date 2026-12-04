@@ -293,6 +293,49 @@ services:
           cpus: '0.75'
           memory: 1.5G
 
+  # Agent-crew lane — crew-* runs last up to 45min and must never
+  # serialize against cadence jobs on ts:jobs. Own stream + group.
+  python-worker-agent-worker:
+    image: trading-system-python-worker
+    env_file:
+      - .env
+    environment:
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - ENVIRONMENT=${ENVIRONMENT:-development}
+      - PYTHON_GRPC_URL=go-api:50051
+      - REDIS_URL=redis://redis:6379/0
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-trading}:${POSTGRES_PASSWORD:-trading-dev}@pgbouncer:5432/${POSTGRES_DB:-trading_system}?sslmode=disable
+      - PYTHONPATH=/app
+      - JOB_DISABLE_POSTPROCESSING=${JOB_DISABLE_POSTPROCESSING:-true}
+      - JOB_STREAM_KEY=ts:jobs:agents
+      - JOB_STREAM_GROUP=agent-workers
+      - JOB_STREAM_MAXLEN=${JOB_STREAM_MAXLEN:-10000}
+      - JOB_DLQ_STREAM_KEY=${JOB_AGENT_DLQ_STREAM_KEY:-ts:jobs:agents:dlq}
+      - JOB_DLQ_MAXLEN=${JOB_DLQ_MAXLEN:-2000}
+      - JOB_PENDING_MIN_IDLE_MS=${JOB_PENDING_MIN_IDLE_MS:-60000}
+      - JOB_PENDING_CLAIM_BATCH=${JOB_PENDING_CLAIM_BATCH:-10}
+      - JOB_PENDING_CLAIM_INTERVAL_SECONDS=${JOB_PENDING_CLAIM_INTERVAL_SECONDS:-5}
+      - JOB_RATE_LIMIT_FMP_CALLS=${JOB_RATE_LIMIT_FMP_CALLS:-0}
+      - JOB_RATE_LIMIT_FMP_WINDOW_SECONDS=${JOB_RATE_LIMIT_FMP_WINDOW_SECONDS:-0}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      pgbouncer:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      go-api:
+        condition: service_healthy
+    networks:
+      - trading-network
+    restart: unless-stopped
+    command: [ "python", "app/workers/redis_stream_job_worker.py" ]
+    deploy:
+      resources:
+        limits:
+          cpus: '0.75'
+          memory: 1.5G
+
   # Scheduler (single instance) - polls Go API /api/v1/scheduler/tick
   scheduler:
     build:

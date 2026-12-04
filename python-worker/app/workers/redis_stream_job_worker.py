@@ -1663,6 +1663,11 @@ class RedisStreamWorker:
                             "Connection closed by server",
                             "Connection refused",
                             "ConnectionError",
+                            # half-open sockets after a redis/docker
+                            # restart fail every read as TimeoutError —
+                            # without this the client is never rebuilt
+                            # and the loop wedges permanently
+                            "Timeout", "timed out",
                         ]
                     ):
                         self._recreate_redis_client()

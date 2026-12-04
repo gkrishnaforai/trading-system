@@ -2014,13 +2014,19 @@ async def dispatch_named_job(name: str,
     token = await asyncio.to_thread(jp.acquire_job_lock, name, ttl)
     if token is None:
         return "already_running"
-    # lane routing — long jobs go to the batch stream so a 4h
-    # sec-book-load can't starve the 3-min cadence jobs (consumers
-    # on ts:jobs:batch are dedicated to the heavy catalog entries)
-    lane_stream = (os.getenv("JOB_BATCH_STREAM_KEY", "ts:jobs:batch")
-                   if (_JOB_TIMEOUT.get(name, 10 * 60) >= 30 * 60
-                       or name in _BATCH_JOBS)
-                   else None)
+    # lane routing — crew runs get a dedicated agents stream: a 45-min
+    # crew must starve neither the interactive cadence jobs nor the
+    # batch heavies behind it (and vice versa). Long non-crew jobs go
+    # to the batch stream so a 4h sec-book-load can't starve the
+    # 3-min cadence jobs (each lane has dedicated consumers).
+    if name.startswith("crew-"):
+        lane_stream = os.getenv("JOB_AGENT_STREAM_KEY",
+                                "ts:jobs:agents")
+    elif (_JOB_TIMEOUT.get(name, 10 * 60) >= 30 * 60
+          or name in _BATCH_JOBS):
+        lane_stream = os.getenv("JOB_BATCH_STREAM_KEY", "ts:jobs:batch")
+    else:
+        lane_stream = None
     consumers = await asyncio.to_thread(jp.stream_consumers, lane_stream)
     if consumers == 0:
         # no stream workers attached — run in-process (the scheduler,
