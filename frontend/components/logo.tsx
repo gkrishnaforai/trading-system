@@ -15,8 +15,20 @@ export function LogoMark({ size = 20, className = '' }:
   )
 }
 
-export function Logo({ size = 20, dark = false, muted = false }:
-    { size?: number; dark?: boolean; muted?: boolean }) {
+/** Pre-release marker — rides the wordmark while the platform is in
+    shared-with-members beta. Remove the prop (and this component)
+    at GA. */
+export function BetaChip() {
+  return (
+    <span className="rounded border border-accent/50 px-1.5 py-px font-mono text-[8.5px] font-semibold uppercase tracking-[0.14em] text-accent">
+      Beta
+    </span>
+  )
+}
+
+export function Logo({ size = 20, dark = false, muted = false,
+    beta = false }:
+    { size?: number; dark?: boolean; muted?: boolean; beta?: boolean }) {
   const tone = muted ? 'text-faint' : dark ? 'text-white' : 'text-ink'
   return (
     <span className="inline-flex items-center gap-2">
@@ -26,6 +38,7 @@ export function Logo({ size = 20, dark = false, muted = false }:
         style={{ fontSize: `${(size * 0.86).toFixed(1)}px` }}>
         Equity<span className="text-accent">Zoom</span>
       </span>
+      {beta && <BetaChip />}
     </span>
   )
 }

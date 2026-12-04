@@ -187,6 +187,11 @@ export async function Landing() {
                   Now with agentic research crews
                 </span>
               </div>
+              <div className="inline-flex items-center gap-2 rounded-full border border-accent/40 bg-elevated px-3 py-1">
+                <span className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-accent">
+                  Private beta
+                </span>
+              </div>
             </div>
             <h1 className="pt-5 font-semibold text-ink"
               style={{ fontSize: 'clamp(2rem,4.6vw,3.1rem)', lineHeight: 1.05, letterSpacing: '-0.03em' }}>

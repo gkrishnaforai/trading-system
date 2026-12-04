@@ -39,7 +39,8 @@ export default function RootLayout({
             <span className="flex items-center gap-3">
               <Logo size={12} muted />
               <span>
-                Research &amp; education platform — not investment advice.
+                Private beta — features in flight. Research &amp;
+                education platform — not investment advice.
                 Investing involves risk, including loss of principal.
               </span>
             </span>

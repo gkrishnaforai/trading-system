@@ -63,7 +63,7 @@ export function Nav() {
     <nav className="sticky top-0 z-20 border-b border-hairline bg-canvas/85 backdrop-blur">
       <div className="mx-auto flex max-w-3xl items-center justify-between px-5 py-3.5">
         <Link href="/" aria-label="EquityZoom home">
-          <Logo size={22} />
+          <Logo size={22} beta />
         </Link>
         <div className="flex items-center gap-1">
           {links.map((l) => {
