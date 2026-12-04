@@ -83,7 +83,9 @@ export function Nav() {
               </Link>
             )
           })}
-          {role && role !== 'anonymous' && (
+          {role && role !== 'anonymous' &&
+            (isAdmin || (surfaces ?? []).includes('chart') ||
+             (surfaces ?? []).includes('*')) && (
             <Link
               href="/chart"
               className={`relative px-2 py-1.5 text-[12.5px] font-medium transition-colors ${path.startsWith('/chart') ? 'text-accent' : 'text-muted hover:text-ink'

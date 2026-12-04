@@ -60,6 +60,10 @@ const ALWAYS_ALLOWED = [
   '/api/me', '/api/auth/', '/api/health', '/api/data-mode',
   '/api/feedback', '/feedback', '/terms', '/api/portfolio/',
   '/customize', '/api/customize', '/pro', '/api/llm-prefs',
+  // the 'chart' surface grants /chart the page; this proxy route
+  // enforces the same claim server-side (its own 403, not
+  // middleware's) since '/api/chart/' wouldn't match 'chart-read'
+  '/api/chart-read',
 ]
 
 function allowedPaths(u: { role?: string; surfaces?: string[] } | null) {

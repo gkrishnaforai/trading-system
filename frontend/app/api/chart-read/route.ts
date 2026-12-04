@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getToken } from '@/lib/auth'
+import { getToken, sessionUserFromToken } from '@/lib/auth'
 import { BASE } from '@/lib/api'
 import { rateLimit, clientIp, tooManyRequests }
   from '@/lib/ratelimit'
@@ -14,6 +14,18 @@ export async function POST(req: NextRequest) {
   if (!token) {
     return NextResponse.json(
       { error: 'sign in to read charts' }, { status: 401 },
+    )
+  }
+  // the 'chart' surface is the grant — middleware lets any session
+  // reach this proxy (see ALWAYS_ALLOWED), so the claim check lives
+  // here: admin, '*', or 'chart' in the JWT's surfaces
+  const su = sessionUserFromToken(token)
+  if (su && su.role !== 'admin' &&
+      !(su.surfaces ?? []).includes('*') &&
+      !(su.surfaces ?? []).includes('chart')) {
+    return NextResponse.json(
+      { error: 'chart read not enabled for this account' },
+      { status: 403 },
     )
   }
   const rl = rateLimit(`chartread:${clientIp(req)}`, 12, 3600)

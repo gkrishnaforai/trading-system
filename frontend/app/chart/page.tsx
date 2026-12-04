@@ -13,6 +13,11 @@ export const metadata = {
 export default async function ChartPage() {
   const user = await getUser()
   const signedIn = user.role !== 'anonymous'
+  // the 'chart' surface (roles.permissions via /admin/access) grants
+  // the page — admins and '*' roles see it unrestricted
+  const enabled = user.role === 'admin' ||
+    (user.surfaces ?? []).includes('chart') ||
+    (user.surfaces ?? []).includes('*')
   return (
     <main className="mx-auto max-w-2xl px-5 pb-20">
       <header className="pt-6 pb-6">
@@ -28,7 +33,14 @@ export default async function ChartPage() {
           should care, with caveats on what the chart might hide.
         </p>
       </header>
-      {signedIn ? <ChartRead /> : (
+      {signedIn && enabled ? <ChartRead /> : signedIn ? (
+        <section className="rounded-xl border border-hairline bg-card px-5 py-8 text-center">
+          <p className="text-[13px] text-muted">
+            Chart read isn&apos;t enabled on your account — ask your
+            admin to grant the <span className="font-mono text-[12px] text-ink">chart</span> surface.
+          </p>
+        </section>
+      ) : (
         <section className="rounded-xl border border-hairline bg-card px-5 py-8 text-center">
           <p className="text-[13px] text-muted">
             Sign in to read charts — each analysis is a live model call.

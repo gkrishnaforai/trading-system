@@ -51,6 +51,7 @@ SURFACES: dict[str, str] = {
     "stock": "Stock deep-dive",
     "regime": "Regime board",
     "agents": "Agents",
+    "chart": "Chart read",
     "settings": "Settings (BYOK)",
 }
 
