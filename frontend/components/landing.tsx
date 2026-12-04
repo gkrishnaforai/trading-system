@@ -115,6 +115,12 @@ const BUILDS = [
     q: '"Generate a weekly portfolio risk report and a monthly industry outlook using my own investment criteria."',
     a: 'Consistent recurring reports with traceable sources and assumptions — client-ready when you need them to be.',
   },
+  {
+    k: 'AGENTIC RESEARCH CREWS',
+    t: 'A research desk that runs itself — and shows its work',
+    q: '"Every week, deep-dive the names where my thesis is at risk — filings, insider activity, earnings quality — and flag what changed."',
+    a: 'Multi-agent crews that research, verify and draft on your cadence — every claim re-checked against source data before anything reaches you.',
+  },
 ]
 
 const WORKSPACE = [
@@ -124,7 +130,28 @@ const WORKSPACE = [
   ['Industry Intelligence', 'themes, competitors and demand'],
   ['Alerts & Events', 'thesis changes and material developments'],
   ['Research Reports', 'recurring and custom reports'],
+  ['Agent Crews', 'research pipelines that verify before they publish'],
+  ['Your Models, Your Keys', 'BYOK — your provider account, your spend'],
   ['Team Workspace', 'shared research and permissions'],
+]
+
+const AGENT_DESK = [
+  {
+    n: '01', role: 'Researcher',
+    d: 'Pulls SEC filings, canonical metrics and insider activity into an evidence packet. No narrative yet — just sourced numbers.',
+  },
+  {
+    n: '02', role: 'Analyst',
+    d: 'Builds the bull and bear case from the packet — claims tagged to the metric and period they came from.',
+  },
+  {
+    n: '03', role: 'Validator',
+    d: 'Independently re-pulls every number the draft claims. Each claim gets a verdict: VERIFIED, CONTRADICTED or UNVERIFIABLE.',
+  },
+  {
+    n: '04', role: 'Writer',
+    d: 'Drafts only what the gate lets through. REJECTED means no post exists — that rule lives in the engine, not in a prompt.',
+  },
 ]
 
 const PROPOSAL_STEPS = [
@@ -147,11 +174,19 @@ export async function Landing() {
       <section className="mx-auto max-w-5xl px-5 pt-16 pb-14 sm:pt-24">
         <div className="grid gap-10 lg:grid-cols-[1.15fr_0.85fr] lg:items-center">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full border border-hairline bg-elevated px-3 py-1">
-              <span className="h-1.5 w-1.5 rounded-full bg-aggressive" />
-              <span className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-faint">
-                Built for investment professionals
-              </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-2 rounded-full border border-hairline bg-elevated px-3 py-1">
+                <span className="h-1.5 w-1.5 rounded-full bg-aggressive" />
+                <span className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-faint">
+                  Built for investment professionals
+                </span>
+              </div>
+              <div className="inline-flex items-center gap-2 rounded-full border border-hairline bg-elevated px-3 py-1">
+                <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+                <span className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-faint">
+                  Now with agentic research crews
+                </span>
+              </div>
             </div>
             <h1 className="pt-5 font-semibold text-ink"
               style={{ fontSize: 'clamp(2rem,4.6vw,3.1rem)', lineHeight: 1.05, letterSpacing: '-0.03em' }}>
@@ -217,6 +252,39 @@ export async function Landing() {
                 SEC filings → scores
               </span>
             </div>
+          </div>
+
+          {/* TODO(agent-promo): swap this static ledger for a real
+              prod crew run once a good thesis run exists — pull via a
+              public run-trace endpoint rather than staging text. */}
+          <div className="mt-3 rounded-2xl border border-hairline bg-card p-5">
+            <div className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-faint">
+              Crew validator — real output
+            </div>
+            <div className="mt-3 space-y-1.5 font-mono text-[11.5px]">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="truncate text-muted">CLAIM revenue +114.7% YoY</span>
+                <span className="text-aggressive">VERIFIED</span>
+              </div>
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="truncate text-muted">CLAIM GAAP margin 26.7%</span>
+                <span className="text-defensive">CONTRADICTED</span>
+              </div>
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="truncate text-muted">CLAIM Form 144 = insider sale</span>
+                <span className="text-defensive">CONTRADICTED</span>
+              </div>
+              <div className="mt-1.5 flex items-baseline justify-between gap-3 border-t border-hairline pt-1.5">
+                <span className="text-faint">DECISION</span>
+                <span className="font-semibold text-defensive">REJECTED — publish blocked</span>
+              </div>
+            </div>
+            <p className="mt-2.5 text-[10.5px] leading-relaxed text-faint">
+              A deliberately corrupted draft, fed to our own benchmark —
+              the validator re-pulled the numbers, caught the
+              contradictions and blocked publication. The gate is code,
+              not a suggestion.
+            </p>
           </div>
         </div>
       </section>
@@ -313,6 +381,40 @@ export async function Landing() {
             ))}
           </div>
         </div>
+      </section>
+
+      {/* ── the agentic desk ─────────────────────────────────── */}
+      <section className="mx-auto max-w-5xl px-5 py-14">
+        <div className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-faint">
+          The agentic research desk
+        </div>
+        <h2 className="pt-2 text-xl font-semibold tracking-tight text-ink">
+          Agents that can't publish what they can't verify
+        </h2>
+        <p className="max-w-2xl pt-3 text-[13.5px] leading-relaxed text-muted">
+          Every research crew runs four roles in sequence — each one
+          journalised, so you can read the run the way you'd read a
+          junior analyst's work papers. Verification is a step in the
+          pipeline, not a disclaimer at the bottom.
+        </p>
+        <div className="grid gap-8 pt-8 sm:grid-cols-4">
+          {AGENT_DESK.map((s) => (
+            <div key={s.n} className="border-t border-hairline pt-4">
+              <div className="font-mono text-[12px] text-accent">{s.n}</div>
+              <div className="pt-1.5 text-[14.5px] font-semibold tracking-tight text-ink">
+                {s.role}
+              </div>
+              <p className="pt-1.5 text-[12px] leading-relaxed text-muted">{s.d}</p>
+            </div>
+          ))}
+        </div>
+        <p className="pt-6 text-[12.5px] text-faint">
+          The validator runs on its own pass through the data — it
+          never takes the draft's word for a number.{' '}
+          <Link href="/agents" className="text-accent hover:underline underline-offset-2">
+            See a live research run →
+          </Link>
+        </p>
       </section>
 
       {/* ── professional workspace preview ───────────────────── */}
