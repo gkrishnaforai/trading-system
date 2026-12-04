@@ -108,6 +108,27 @@ rules → engineering charter → compliance rules.
 - Reproduce a frontend build failure locally: `docker build
   --platform linux/amd64 --progress=plain -f frontend/Dockerfile .`
 
+### Job-queue lanes (streams + worker spillover)
+- Lanes: `ts:jobs:hi` (manual/heal kicks — everyone drains first),
+  `ts:jobs` (interactive cadence), `ts:jobs:batch` (heavies),
+  `ts:jobs:agents` (crew-* runs). Each stream has its own DLQ
+  (`<stream>:dlq`).
+- One group name fleet-wide: `python-workers` on EVERY stream —
+  spillover correctness depends on it (a different group name on a
+  shared stream fans out = double execution).
+- `JOB_STREAMS` = a worker's ordered drain list (own lane first, then
+  lanes it may help when idle). Heavy lanes are only on
+  batch/agent workers — eligibility is by subscription, so a light
+  worker can never pick up a heavy job.
+- `JOB_CONCURRENCY` (default 4) — pool size inside each worker;
+  jobs no longer serialize behind one another within a worker.
+- `ts:worker:config` hash = live lane overrides (`<consumer>` or
+  `default` → JSON list); workers re-read every loop. Admin writes
+  via `GET/POST /api/admin/worker-lanes`.
+- Lane health: `/api/admin/jobs/catalog` returns `lanes` — depth,
+  pendings, consumers, `oldest_undelivered_age_s` per stream.
+  Oldest-age (not depth) is the real "is this lane behind" metric.
+
 ### Runtime logs on the VPS (ssh root@srv2156379 / 2.25.243.217)
 - Container names are `<service>-<coolify-uuid>-<deploy-ts>` — never
   hardcode; discover: `docker ps --format '{{.Names}}' | grep worker`.

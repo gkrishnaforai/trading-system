@@ -221,17 +221,108 @@ def lock_token(name: str) -> Optional[str]:
         return None
 
 
-def stream_pending_summary() -> dict:
-    """XPENDING summary for the job group — visibility into
+def stream_pending_summary(stream_key: Optional[str] = None) -> dict:
+    """XPENDING summary for the job group on a lane — visibility into
     un-ACKed entries the workers' XAUTOCLAIM net is chewing on.
     Read-only; healing pendings stays the consumers' job."""
     try:
+        key = stream_key or os.getenv("JOB_STREAM_KEY", "ts:jobs")
         return _get_client().xpending(
-            os.getenv("JOB_STREAM_KEY", "ts:jobs"),
+            key,
             os.getenv("JOB_STREAM_GROUP", "python-workers")) or {}
     except Exception as e:
         logger.debug(f"stream pending read failed: {e}")
         return {}
+
+
+def _oldest_undelivered_age_s(stream: str, group: str) -> Optional[int]:
+    """Seconds since the oldest never-delivered entry was enqueued —
+    the real wait-time metric. Depth (XLEN) counts volume; THIS is
+    the number that says whether a lane is actually behind."""
+    try:
+        r = _get_client()
+        groups = r.xinfo_groups(stream) or []
+        g = next((x for x in groups if x.get("name") == group), None)
+        if not g:
+            return None
+        last = str(g.get("last-delivered-id") or "0-0")
+        rows = r.xrange(stream, min=f"({last}", count=1)
+        if not rows:
+            return 0
+        ms = int(str(rows[0][0]).split("-")[0])
+        return max(0, int(time.time() * 1000 - ms) // 1000)
+    except Exception:
+        return None
+
+
+def lanes_summary() -> dict:
+    """Per-lane health across the fleet's streams — depth, un-ACKed
+    pendings, live consumers and oldest undelivered age. The admin
+    surface's answer to 'which lane is behind, and by how long.'"""
+    group = os.getenv("JOB_STREAM_GROUP", "python-workers")
+    lanes = [
+        os.getenv("JOB_HI_STREAM_KEY", "ts:jobs:hi"),
+        os.getenv("JOB_STREAM_KEY", "ts:jobs"),
+        os.getenv("JOB_BATCH_STREAM_KEY", "ts:jobs:batch"),
+        os.getenv("JOB_AGENT_STREAM_KEY", "ts:jobs:agents"),
+    ]
+    out = {}
+    for s in dict.fromkeys(lanes):
+        try:
+            r = _get_client()
+            pend = r.xpending(s, group) or {}
+            out[s] = {
+                "depth": r.xlen(s),
+                "pending": pend.get("pending"),
+                "consumers": len(
+                    r.xinfo_consumers(s, group) or []),
+                "oldest_undelivered_age_s":
+                    _oldest_undelivered_age_s(s, group),
+            }
+        except Exception as e:
+            out[s] = {"error": str(e)[:120]}
+    return out
+
+
+_WORKER_CFG_KEY = "ts:worker:config"
+
+
+def get_worker_config() -> dict:
+    """Live lane overrides — {consumer_or_default: [ordered streams]}.
+    Workers re-read this each loop, so an admin reshuffle lands
+    without a redeploy."""
+    try:
+        raw = _get_client().hgetall(_WORKER_CFG_KEY) or {}
+        out = {}
+        for k, v in raw.items():
+            try:
+                out[k] = json.loads(v)
+            except Exception:
+                pass
+        return out
+    except Exception:
+        return {}
+
+
+def set_worker_config(consumer: str,
+                      streams: Optional[list]) -> dict:
+    """Set or clear a consumer's lane override. streams=None clears.
+    Validated: ordered ts:* stream names only, ≤8 lanes — a bad lane
+    set would strand jobs where no consumer reads them."""
+    if not consumer:
+        raise ValueError("consumer required")
+    r = _get_client()
+    if streams is None:
+        r.hdel(_WORKER_CFG_KEY, consumer)
+        return {"consumer": consumer, "cleared": True}
+    if (not isinstance(streams, list) or not streams
+            or len(streams) > 8
+            or not all(isinstance(s, str) and s.startswith("ts:")
+                       for s in streams)):
+        raise ValueError(
+            "streams must be 1-8 'ts:*' stream names, in drain order")
+    r.hset(_WORKER_CFG_KEY, consumer, json.dumps(streams))
+    return {"consumer": consumer, "streams": streams}
 
 
 def jobstate_snapshot() -> Dict[str, dict]:

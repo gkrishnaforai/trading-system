@@ -279,6 +279,7 @@ services:
     environment:
       <<: [ *job-runtime-env, *job-stream-env ]
       JOB_STREAM_KEY: ts:jobs
+      JOB_STREAMS: ts:jobs:hi,ts:jobs
       JOB_DLQ_STREAM_KEY: ${JOB_DLQ_STREAM_KEY:-ts:jobs:dlq}
     depends_on:
       postgres:
@@ -323,6 +324,7 @@ services:
     environment:
       <<: [ *job-runtime-env, *job-stream-env ]
       JOB_STREAM_KEY: ts:jobs
+      JOB_STREAMS: ts:jobs:hi,ts:jobs
       JOB_DLQ_STREAM_KEY: ${JOB_DLQ_STREAM_KEY:-ts:jobs:dlq}
     depends_on:
       postgres:
@@ -361,6 +363,7 @@ services:
     environment:
       <<: [ *job-runtime-env, *job-stream-env ]
       JOB_STREAM_KEY: ts:jobs:batch
+      JOB_STREAMS: ts:jobs:batch,ts:jobs:hi,ts:jobs
       JOB_DLQ_STREAM_KEY: ts:jobs:batch:dlq
     depends_on:
       postgres:
@@ -399,6 +402,7 @@ services:
     environment:
       <<: [ *job-runtime-env, *job-stream-env ]
       JOB_STREAM_KEY: ts:jobs:batch
+      JOB_STREAMS: ts:jobs:batch,ts:jobs:hi,ts:jobs
       JOB_DLQ_STREAM_KEY: ts:jobs:batch:dlq
     depends_on:
       postgres:
@@ -436,7 +440,8 @@ services:
     environment:
       <<: [ *job-runtime-env, *job-stream-env ]
       JOB_STREAM_KEY: ts:jobs:agents
-      JOB_STREAM_GROUP: agent-workers
+      JOB_STREAMS: ts:jobs:agents,ts:jobs:hi,ts:jobs
+      JOB_STREAM_GROUP: python-workers
       JOB_DLQ_STREAM_KEY: ts:jobs:agents:dlq
     depends_on:
       postgres:

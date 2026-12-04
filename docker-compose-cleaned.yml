@@ -183,6 +183,7 @@ services:
       - PYTHONPATH=/app
       - JOB_DISABLE_POSTPROCESSING=${JOB_DISABLE_POSTPROCESSING:-true}
       - JOB_STREAM_KEY=ts:jobs
+      - JOB_STREAMS=ts:jobs:hi,ts:jobs
       - JOB_STREAM_GROUP=python-workers
       - JOB_STREAM_MAXLEN=${JOB_STREAM_MAXLEN:-10000}
       - JOB_DLQ_STREAM_KEY=${JOB_DLQ_STREAM_KEY:-ts:jobs:dlq}
@@ -224,6 +225,7 @@ services:
       - PYTHONPATH=/app
       - JOB_DISABLE_POSTPROCESSING=${JOB_DISABLE_POSTPROCESSING:-true}
       - JOB_STREAM_KEY=ts:jobs
+      - JOB_STREAMS=ts:jobs:hi,ts:jobs
       - JOB_STREAM_GROUP=python-workers
       - JOB_STREAM_MAXLEN=${JOB_STREAM_MAXLEN:-10000}
       - JOB_DLQ_STREAM_KEY=${JOB_DLQ_STREAM_KEY:-ts:jobs:dlq}
@@ -265,6 +267,7 @@ services:
       - PYTHONPATH=/app
       - JOB_DISABLE_POSTPROCESSING=${JOB_DISABLE_POSTPROCESSING:-true}
       - JOB_STREAM_KEY=ts:jobs
+      - JOB_STREAMS=ts:jobs:hi,ts:jobs
       - JOB_STREAM_GROUP=python-workers
       - JOB_STREAM_MAXLEN=${JOB_STREAM_MAXLEN:-10000}
       - JOB_DLQ_STREAM_KEY=${JOB_DLQ_STREAM_KEY:-ts:jobs:dlq}
@@ -308,7 +311,8 @@ services:
       - PYTHONPATH=/app
       - JOB_DISABLE_POSTPROCESSING=${JOB_DISABLE_POSTPROCESSING:-true}
       - JOB_STREAM_KEY=ts:jobs:agents
-      - JOB_STREAM_GROUP=agent-workers
+      - JOB_STREAMS=ts:jobs:agents,ts:jobs:hi,ts:jobs
+      - JOB_STREAM_GROUP=python-workers
       - JOB_STREAM_MAXLEN=${JOB_STREAM_MAXLEN:-10000}
       - JOB_DLQ_STREAM_KEY=${JOB_AGENT_DLQ_STREAM_KEY:-ts:jobs:agents:dlq}
       - JOB_DLQ_MAXLEN=${JOB_DLQ_MAXLEN:-2000}

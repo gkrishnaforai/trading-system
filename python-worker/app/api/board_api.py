@@ -2025,6 +2025,11 @@ async def dispatch_named_job(name: str,
     elif (_JOB_TIMEOUT.get(name, 10 * 60) >= 30 * 60
           or name in _BATCH_JOBS):
         lane_stream = os.getenv("JOB_BATCH_STREAM_KEY", "ts:jobs:batch")
+    elif triggered_by in ("manual", "heal"):
+        # operator kicks jump the scheduled-tick queue — every worker
+        # drains ts:jobs:hi before its own lane, so a heal during a
+        # deep backlog starts on the next free slot fleet-wide
+        lane_stream = os.getenv("JOB_HI_STREAM_KEY", "ts:jobs:hi")
     else:
         lane_stream = None
     consumers = await asyncio.to_thread(jp.stream_consumers, lane_stream)
@@ -4807,7 +4812,52 @@ async def jobs_catalog():
                 j["started_at"] = st.get("started_at")
     except Exception:
         pass
-    return {"jobs": jobs}
+    # lane health — depth, pendings, consumer count and oldest
+    # undelivered age per stream; the number that says which lane
+    # is actually behind, not just how much it holds
+    try:
+        from app.workers import job_producer as _jp2
+        lanes = await asyncio.to_thread(_jp2.lanes_summary)
+    except Exception:
+        lanes = {}
+    return {"jobs": jobs, "lanes": lanes}
+
+
+@router.get("/worker-lanes")
+async def worker_lanes_get():
+    """Live worker lane overrides — each consumer's ordered drain
+    list (own lane first, then spill lanes it may help when idle)."""
+    from app.workers import job_producer as _jp
+    overrides = await asyncio.to_thread(_jp.get_worker_config)
+    return {
+        "overrides": overrides,
+        "env": {
+            "hi": os.getenv("JOB_HI_STREAM_KEY", "ts:jobs:hi"),
+            "interactive": os.getenv("JOB_STREAM_KEY", "ts:jobs"),
+            "batch": os.getenv("JOB_BATCH_STREAM_KEY", "ts:jobs:batch"),
+            "agents": os.getenv("JOB_AGENT_STREAM_KEY",
+                               "ts:jobs:agents"),
+        },
+        "streams_known": ["ts:jobs:hi", "ts:jobs", "ts:jobs:batch",
+                          "ts:jobs:agents"],
+    }
+
+
+@router.post("/worker-lanes")
+async def worker_lanes_set(body: dict):
+    """Reshuffle a worker's lanes live — {consumer: 'default'|name,
+    streams: ['ts:jobs:hi','ts:jobs',...] | null}. Workers re-read
+    ts:worker:config each loop; heavy lanes only belong on workers
+    that should run them (never add ts:jobs:batch to an interactive
+    worker — eligibility is by subscription)."""
+    from app.workers import job_producer as _jp
+    consumer = str((body or {}).get("consumer") or "default")
+    streams = (body or {}).get("streams")
+    try:
+        return await asyncio.to_thread(
+            _jp.set_worker_config, consumer, streams)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @router.post("/jobs/{name}/schedule")
