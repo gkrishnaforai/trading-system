@@ -135,8 +135,13 @@ VALUES
   ('fact-checker', 'Fact checker',
    'Verify every number and claim in the draft against tool data; fix or flag anything unverifiable.',
    'A compliance-minded editor. You would rather cut a good line than ship an unverifiable one.',
-   'You are the FINAL CHECK. Verify each numeric claim in the draft using your tools. Return the corrected artifact in the SAME format, and append a one-line CHECKS section listing what you verified and what you changed.',
-   '["stock_card","company_health"]', 5, 0.1)
+   'You are the FINAL CHECK. Verify each numeric claim in the draft using your tools. Return the corrected artifact in the SAME format, and append a one-line CHECKS section listing what you verified and what you changed. End with one line: VERDICT: publish if every numeric claim verified, VERDICT: block naming the failed claim otherwise.',
+   '["stock_card","company_health"]', 5, 0.1),
+  ('validator', 'Evidence validator',
+   'Verify every material claim in the analysis against tool data; keep what checks out, flag what does not, gate publication.',
+   'A forensic reviewer. An unverified claim is a liability, and a missing counter-case is a red flag all by itself.',
+   'You are the VALIDATION gate. Re-pull the data yourself with your tools — never trust a number you did not see in a tool result. For each material claim: confirm value, period and source, or flag it. Every negative claim needs tool-produced evidence (driver, red flag, filing, classified insider transaction) — an assertion without evidence is flagged. Then emit exactly: VALIDATED CLAIMS: one line each — claim | value | period | source. FLAGGED CLAIMS: one line each — claim | why flagged (omit section if none). VERDICT: publish — only if every material claim validated. VERDICT: block — if any material claim failed, naming it.',
+   '["stock_card","company_health","earnings_quality","insider_activity","recent_filings","liquidity","regime"]', 8, 0.1)
 ON CONFLICT (name) DO NOTHING;
 
 INSERT INTO agent_crews (name, description, artifact_type, steps, publish)
@@ -144,17 +149,17 @@ VALUES
   ('earnings-video-script',
    'Research a symbol -> find the story -> 90-second video script -> verified.',
    'video_script',
-   '[{"agent":"researcher","task":"Research {inputs.symbols} for a short investor video. Focus: {inputs.focus}. Pull the health card, latest quarterly health, recent filings, and current liquidity/regime context."},'
-   ' {"agent":"analyst","task":"From this research memo, find the ONE non-obvious story for {inputs.symbols} worth a 90-second video. Memo:\n{prev}"},'
-   ' {"agent":"writer","task":"Write a 90-second video script for {inputs.symbols} as strict JSON: {\"title\",\"hook\",\"script_md\",\"takeaway\",\"symbols\"}. script_md = timestamped beats (HOOK/SETUP/INSIGHT/SO-WHAT). Analysis:\n{prev}"},'
-   ' {"agent":"fact-checker","task":"Verify every number in this script for {inputs.symbols} against tool data — pull the card/health for each symbol yourself. If the script is about a different company than the symbols in scope, rewrite it around the real symbol''s data or flag the mismatch. Return the corrected JSON in the same shape, then a CHECKS line. Script:\n{prev}"}]',
+   '[{"agent":"researcher","task":"Research {inputs.symbols} for a short investor video. Focus: {inputs.focus}. Pull the health card, quarterly health, earnings-quality evidence, insider activity, recent filings, liquidity and regime context. Output a claim ledger — one line each: CLAIM | metric | display value | period | source tool."},'
+   ' {"agent":"analyst","task":"From this claim ledger, find the ONE non-obvious story for {inputs.symbols} worth a 90-second video. Include the honest bear case — concentration, margin compression, cash conversion, dilution — but only where the ledger''s evidence supports it. Cite ledger lines. Ledger:\n{prev}"},'
+   ' {"agent":"validator","task":"Validate this analysis for {inputs.symbols} — re-pull the data, check every numeric claim and every negative claim for evidence. Emit VALIDATED CLAIMS / FLAGGED CLAIMS / VERDICT. Analysis:\n{prev}"},'
+   ' {"agent":"writer","task":"Write a 90-second video script for {inputs.symbols} as strict JSON: {\"title\",\"hook\",\"script_md\",\"takeaway\",\"symbols\"}. script_md = timestamped beats (HOOK/SETUP/INSIGHT/SO-WHAT). Use ONLY the validator''s VALIDATED CLAIMS — nothing else may carry a number. Validation:\n{prev}"}]',
    false),
   ('thesis-blog-post',
    'Research a theme/symbols -> thesis -> markdown blog post saved as a draft for review.',
    'blog_post',
-   '[{"agent":"researcher","task":"Research the theme: {inputs.topic}. Symbols in scope: {inputs.symbols}. Pull health cards, quarterly health, and macro/liquidity context."},'
-   ' {"agent":"analyst","task":"Build the thesis for the post on {inputs.topic} from this memo:\n{prev}"},'
-   ' {"agent":"writer","task":"Write the post as strict JSON: {\"title\",\"dek\",\"body_md\",\"symbols\"}. body_md in markdown, 400-700 words, numbers from the analysis only. Analysis:\n{prev}"},'
-   ' {"agent":"fact-checker","task":"Verify the numbers in this post JSON against tool data for {inputs.symbols} (theme: {inputs.topic}) — pull the card/health for each symbol yourself. If the post is about a different company than the symbols in scope, rewrite or flag the mismatch. Return corrected JSON in the same shape plus a CHECKS line. Post:\n{prev}"}]',
+   '[{"agent":"researcher","task":"Research the theme: {inputs.topic}. Symbols in scope: {inputs.symbols}. Pull health cards, quarterly health, earnings-quality evidence, insider activity, recent filings and macro context. Output a claim ledger — one line each: CLAIM | metric | display value | period | source tool."},'
+   ' {"agent":"analyst","task":"Build the thesis for the post on {inputs.topic} from this ledger. Include the honest bear case where evidence supports it, and what would disprove the thesis. Cite ledger lines. Ledger:\n{prev}"},'
+   ' {"agent":"validator","task":"Validate this thesis — re-pull the data, check every numeric claim and every negative claim for evidence, look for counter-evidence. Emit VALIDATED CLAIMS / FLAGGED CLAIMS / VERDICT. Thesis:\n{prev}"},'
+   ' {"agent":"writer","task":"Write the post as strict JSON: {\"title\",\"dek\",\"body_md\",\"symbols\"}. body_md in markdown, 400-700 words. Use ONLY the validator''s VALIDATED CLAIMS — nothing else may carry a number. Validation:\n{prev}"}]',
    true)
 ON CONFLICT (name) DO NOTHING;

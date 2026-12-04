@@ -60,7 +60,18 @@ _CONSTITUTION = (
     "result or the provided context. Output is research and "
     "analysis for an investor audience — not personalized "
     "investment advice and never a buy/sell instruction. Stay "
-    "strictly in the requested output format.")
+    "strictly in the requested output format. "
+    "EVIDENCE RULES (non-negotiable): Numbers arrive with display "
+    "strings — quote them verbatim; NEVER recompute, normalize or "
+    "convert a raw value (a stored 1.147 already means +114.7%). "
+    "Every negative claim needs evidence a tool produced — an "
+    "earnings_quality driver/red_flag, a filing, a classified insider "
+    "transaction. If the tools show none, the claim does not exist in "
+    "your output. Insider claims come only from insider_activity and "
+    "carry its transaction classification — never say 'insider "
+    "trading'. Distinguish GAAP vs non-GAAP whenever profitability or "
+    "margins are stated. Always name the reporting period for any "
+    "financial figure.")
 
 # {inputs.<key>} -> form field type. Anything else renders as text.
 _INPUT_TYPES = {
@@ -352,6 +363,22 @@ def _artifact(kind: str, final_text: str) -> dict:
     return {"kind": kind, "body_md": txt}
 
 
+_VERDICT = re.compile(r"VERDICT:\s*(publish|block)", re.IGNORECASE)
+
+
+def _gate_verdict(step_rows: list[dict]) -> Optional[str]:
+    """The publish gate — the LAST 'VERDICT: publish|block' line across
+    step outputs wins. A crew that emits no verdict cannot publish
+    (safe default: unvalidated content stays un-published)."""
+    verdict = None
+    for s in step_rows or []:
+        for line in (s.get("output_text") or "").splitlines():
+            m = _VERDICT.search(line)
+            if m:
+                verdict = m.group(1).lower()
+    return verdict
+
+
 def _publish_draft(run_id: str, crew_name: str, artifact: dict
                    ) -> Optional[str]:
     """blog_post artifacts with crew.publish land in blog_posts as
@@ -505,15 +532,25 @@ def run_crew(crew_id: str, inputs: Optional[dict] = None,
         err = state.get("error")
         artifact = None if err else _artifact(
             crew["artifact_type"], state.get("prev") or "")
+        step_rows = state.get("steps") or []
+        verdict = _gate_verdict(step_rows)
+        if artifact:
+            artifact["gate_verdict"] = verdict or "none"
         slug = None
         if artifact and crew.get("publish"):
-            try:
-                slug = _publish_draft(run_id, crew["name"], artifact)
-                if slug:
-                    artifact["draft_slug"] = slug
-            except Exception as exc:
-                logger.warning("draft publish failed: %s", exc)
-        step_rows = state.get("steps") or []
+            if verdict != "publish":
+                artifact["publish_blocked"] = (
+                    "no VERDICT: publish from the validation step"
+                    if not verdict else
+                    f"validation returned VERDICT: {verdict}")
+            else:
+                try:
+                    slug = _publish_draft(run_id, crew["name"],
+                                          artifact)
+                    if slug:
+                        artifact["draft_slug"] = slug
+                except Exception as exc:
+                    logger.warning("draft publish failed: %s", exc)
         ptok = sum(s.get("tokens_prompt") or 0 for s in step_rows)
         ctok = sum(s.get("tokens_completion") or 0
                    for s in step_rows)
