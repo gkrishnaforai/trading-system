@@ -735,6 +735,48 @@ def _prior_score(days: int = 30) -> Optional[int]:
         return None
 
 
+def _prev_snapshot(before: Optional[date] = None) -> Optional[dict]:
+    """Row immediately before `before` (today if unset) — the
+    snap-over-snap reference for 'why did the score just move'."""
+    from app.database import db
+    try:
+        r = db.execute_query(
+            "SELECT as_of, score, payload FROM liquidity_snapshots"
+            " WHERE as_of < :d ORDER BY as_of DESC LIMIT 1",
+            {"d": before or date.today()})
+        if not r:
+            return None
+        p = r[0].get("payload")
+        if isinstance(p, str):
+            p = json.loads(p)
+        return {"as_of": r[0]["as_of"], "score": r[0].get("score"),
+                "payload": p or {}}
+    except Exception:
+        return None
+
+
+def _score_drivers(now: Optional[list], prev: Optional[list],
+                   top: int = 3) -> list[dict]:
+    """Which legs moved the score — weighted components that changed
+    ≥3pts vs the prior snapshot, biggest movers first. Weight-0
+    context legs (NFCI/IG/VIX levels) don't move the headline, so
+    they can't be drivers."""
+    pmap = {c["name"]: c.get("score") for c in (prev or [])}
+    out = []
+    for c in now or []:
+        if not c.get("weight"):
+            continue
+        was, cur = pmap.get(c["name"]), c.get("score")
+        if was is None or cur is None:
+            continue
+        d = cur - was
+        if abs(d) >= 3:
+            out.append({"name": c["name"], "then": was,
+                        "now": cur, "delta": d})
+    out.sort(key=lambda x: -abs(x["delta"]))
+    return out[:top]
+
+
 def _conditions_headline(score: Optional[int],
                          direction: Optional[str],
                          prev30: Optional[int],
@@ -774,6 +816,19 @@ def run() -> dict[str, Any]:
     prev7 = _prior_score(7)
     st["equity_conditions"] = _conditions_headline(
         st["liquidity_score"], st["liquidity_direction"], prev, prev7)
+    # score movers — which legs drove the snap-over-snap change
+    # (the 'why' under the headline: 55 → 41 = breadth −22, risk
+    # appetite −9, …)
+    psnap = _prev_snapshot()
+    if st["equity_conditions"] and psnap:
+        st["equity_conditions"]["movers"] = _score_drivers(
+            st["components"],
+            (psnap["payload"] or {}).get("components"))
+        pa = psnap["as_of"]
+        if isinstance(pa, str):
+            pa = date.fromisoformat(pa[:10])
+        st["equity_conditions"]["movers_span_days"] = \
+            (date.today() - pa).days
     st["liquidity_acceleration"] = (
         "accelerating" if prev is not None and st["liquidity_score"]
         is not None and st["liquidity_score"] - prev >= 5 else
@@ -835,6 +890,17 @@ def read() -> Optional[dict[str, Any]]:
             p["equity_conditions"] = _conditions_headline(
                 p["liquidity_score"], p.get("liquidity_direction"),
                 _prior_score(30), _prior_score(7))
+        ec = p.get("equity_conditions")
+        if isinstance(ec, dict) and "movers" not in ec:
+            psnap = _prev_snapshot(d)
+            if psnap:
+                ec["movers"] = _score_drivers(
+                    p.get("components"),
+                    (psnap["payload"] or {}).get("components"))
+                pa = psnap["as_of"]
+                if isinstance(pa, str):
+                    pa = date.fromisoformat(pa[:10])
+                ec["movers_span_days"] = (d - pa).days
         return p
     except Exception:
         return None

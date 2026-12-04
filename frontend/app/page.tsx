@@ -26,6 +26,20 @@ const LABEL: Record<string, string> = {
   defensive: 'Defensive',
 }
 
+// liquidity-driver names → the short labels the leg rows already use
+const MOVER_LABEL: Record<string, string> = {
+  fed_asset_trend_4w: 'fed asset',
+  tga: 'tga',
+  on_rrp: 'rrp',
+  bank_reserves: 'reserves',
+  bank_credit: 'bank credit',
+  bank_loans: 'bank loans',
+  bank_deposits: 'deposits',
+  credit_conditions: 'credit',
+  equity_risk_appetite_proxy: 'risk appetite',
+  market_breadth: 'breadth',
+}
+
 function fmtDate(d?: string) {
   if (!d) return '—'
   try {
@@ -1850,6 +1864,23 @@ async function RegimeBoard() {
                       ` ${Math.round((ec.span_days as number) / 7)}w ago`}
                     {typeof ec.delta === 'number' &&
                       ` (${(ec.delta as number) > 0 ? '+' : ''}${String(ec.delta)})`}
+                  </span>
+                )}
+                {Array.isArray(ec.movers) && ec.movers.length > 0 && (
+                  <span className="font-mono text-[11px] text-faint"
+                    title="which weighted legs moved the impulse vs the prior daily read — the 'why' behind the score change">
+                    {`drivers${typeof ec.movers_span_days === 'number' && (ec.movers_span_days as number) > 1 ? ` ${ec.movers_span_days}d` : ''}:`}
+                    {' '}
+                    {(ec.movers as Array<Record<string, unknown>>).map((m, i) => (
+                      <span key={String(m.name)}>
+                        {i > 0 && ' · '}
+                        <span className={
+                          (m.delta as number) < 0 ? 'text-defensive' : 'text-aggressive'}>
+                          {MOVER_LABEL[String(m.name)] ?? String(m.name).replace(/_/g, ' ')}
+                          {' '}{(m.delta as number) > 0 ? '+' : ''}{String(m.delta)}
+                        </span>
+                      </span>
+                    ))}
                   </span>
                 )}
               </div>
