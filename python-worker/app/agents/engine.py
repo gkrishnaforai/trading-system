@@ -133,6 +133,45 @@ class CrewState(TypedDict, total=False):
     error: str
 
 
+def _journal_step(run_id: Optional[str], rec: dict, phase: str) -> None:
+    """Live-write the step row so the run-detail trace shows progress
+    mid-run (running -> done/error) instead of staying empty until the
+    whole graph returns. Journaling must never kill a run."""
+    if not run_id:
+        return
+    from app.database import db
+    try:
+        if phase == "start":
+            row = db.execute_query(
+                "INSERT INTO agent_run_steps"
+                " (run_id, step_index, agent_name, status, input_text,"
+                "  model)"
+                " VALUES (:r,:i,:a,'running',:inp,:m) RETURNING id",
+                {"r": run_id, "i": rec.get("step_index"),
+                 "a": rec.get("agent_name"),
+                 "inp": (rec.get("input_text") or "")[:20000],
+                 "m": rec.get("model")})
+            if row:
+                rec["step_row_id"] = row[0]["id"]
+        elif rec.get("step_row_id"):
+            db.execute_update(
+                "UPDATE agent_run_steps SET status=:st,"
+                " output_text=:out, model=:m, tool_calls=:tc,"
+                " tokens_prompt=:p, tokens_completion=:c,"
+                " duration_s=:d, error=:e WHERE id=:i",
+                {"st": rec.get("status"),
+                 "out": (rec.get("output_text") or "")[:20000],
+                 "m": rec.get("model"),
+                 "tc": json.dumps(rec.get("tool_calls") or [],
+                                  default=str),
+                 "p": rec.get("tokens_prompt") or 0,
+                 "c": rec.get("tokens_completion") or 0,
+                 "d": rec.get("duration_s"), "e": rec.get("error"),
+                 "i": rec["step_row_id"]})
+    except Exception as exc:
+        logger.warning("step journal %s failed: %s", phase, exc)
+
+
 def _render(template: str, state: CrewState) -> str:
     def sub(m: re.Match) -> str:
         if m.group(1) is not None:
@@ -197,6 +236,7 @@ def _make_node(idx: int, agent: dict, task: str, ctx: dict
             if guidance:
                 user_text += f"\n\nUser guidance: {guidance}"
             rec["input_text"] = user_text
+            _journal_step(ctx.get("run_id"), rec, "start")
             msgs = [{"role": "system",
                      "content": _system_for(agent)},
                     {"role": "user", "content": user_text}]
@@ -250,11 +290,13 @@ def _make_node(idx: int, agent: dict, task: str, ctx: dict
                               "completion_tokens": ctok})
             outputs = dict(state.get("outputs") or {})
             outputs[name] = out
+            _journal_step(ctx.get("run_id"), rec, "end")
             return {"prev": out, "outputs": outputs,
                     "steps": [rec]}
         except Exception as exc:
             rec.update(status="error", error=str(exc)[:500],
                        duration_s=round(time.time() - t0, 2))
+            _journal_step(ctx.get("run_id"), rec, "end")
             return {"error": f"{name}: {str(exc)[:300]}",
                     "steps": [rec]}
     return _node
@@ -450,7 +492,7 @@ def run_crew(crew_id: str, inputs: Optional[dict] = None,
              "tr": trigger, "u": user_id, "t": tr["id"],
              "inp": json.dumps(inputs, default=str)})
 
-    ctx = {"trace": tr, "user_id": user_id}
+    ctx = {"trace": tr, "user_id": user_id, "run_id": run_id}
     try:
         state = _compile(steps, agents, ctx).invoke(
             {"inputs": inputs, "outputs": {}, "prev": "",
@@ -481,26 +523,6 @@ def run_crew(crew_id: str, inputs: Optional[dict] = None,
              if artifact else None,
              "k": crew["artifact_type"] if artifact else None,
              "p": ptok, "c": ctok, "e": err, "i": run_id})
-        for s in step_rows:
-            db.execute_update(
-                "INSERT INTO agent_run_steps"
-                " (run_id, step_index, agent_name, status,"
-                "  input_text, output_text, model, tool_calls,"
-                "  tokens_prompt, tokens_completion, duration_s,"
-                "  error)"
-                " VALUES (:r,:i,:a,:st,:in,:out,:m,:tc,:p,:c,:d,:e)",
-                {"r": run_id, "i": s.get("step_index"),
-                 "a": s.get("agent_name"),
-                 "st": s.get("status"),
-                 "in": (s.get("input_text") or "")[:20000],
-                 "out": (s.get("output_text") or "")[:20000],
-                 "m": s.get("model"),
-                 "tc": json.dumps(s.get("tool_calls") or [],
-                                  default=str),
-                 "p": s.get("tokens_prompt") or 0,
-                 "c": s.get("tokens_completion") or 0,
-                 "d": s.get("duration_s"),
-                 "e": s.get("error")})
         trace.end_trace(tr, status,
                         {"tokens": ptok + ctok, "error": err})
         if eval_id and not err:
