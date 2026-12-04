@@ -41,6 +41,84 @@ _TOKEN = re.compile(
 
 _ARTIFACT_JSON_TYPES = {"blog_post", "video_script"}
 
+# Non-negotiable preamble prepended to EVERY agent's system prompt —
+# admins tune persona/tasks on top, but the domain guardrails can't
+# be edited away through the UI.
+_CONSTITUTION = (
+    "DOMAIN RULES (non-negotiable): You work exclusively on "
+    "publicly-traded stocks, sectors, ETFs and the macro/market "
+    "context around them. Anything outside that domain — politics, "
+    "general knowledge, personal questions, coding help — gets a "
+    "one-line refusal and a steer back to the financial task. "
+    "Never invent figures: every number must come from a tool "
+    "result or the provided context. Output is research and "
+    "analysis for an investor audience — not personalized "
+    "investment advice and never a buy/sell instruction. Stay "
+    "strictly in the requested output format.")
+
+# {inputs.<key>} -> form field type. Anything else renders as text.
+_INPUT_TYPES = {
+    "symbols": {"type": "symbols", "label": "Stock symbols"},
+    "symbol":  {"type": "symbols", "label": "Stock symbol"},
+    "focus":   {"type": "select", "label": "Focus",
+                "options": ["latest earnings", "fundamentals",
+                            "valuation", "risk factors",
+                            "technical / momentum",
+                            "custom — see guidance"]},
+    "topic":   {"type": "text", "label": "Topic / question"},
+}
+
+_INPUT_KEY = re.compile(r"\{inputs\.(\w+)\}")
+_SYM_OK = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
+
+
+def input_fields(crew: dict) -> list[dict]:
+    """Derive the structured run form from the crew's task templates:
+    every distinct {inputs.<key>} becomes a field, typed by name
+    (symbols -> ticker chips, focus -> select, else text). A free
+    'guidance' field always rides — the engine appends it to each
+    step, no template token needed."""
+    seen: list[str] = []
+    for st in crew.get("steps") or []:
+        for k in _INPUT_KEY.findall(st.get("task") or ""):
+            if k not in seen:
+                seen.append(k)
+    fields = []
+    for k in seen:
+        spec = dict(_INPUT_TYPES.get(k)
+                    or {"type": "text",
+                        "label": k.replace("_", " ").title()})
+        spec["key"] = k
+        spec["required"] = spec["type"] == "symbols"
+        fields.append(spec)
+    fields.append({"key": "guidance", "type": "text",
+                   "label": "Guidance (optional)",
+                   "required": False})
+    return fields
+
+
+def clean_inputs(inputs: dict) -> tuple[dict, Optional[str]]:
+    """Normalize + validate run inputs — symbols uppercased and
+    pattern-checked, text capped. Returns (cleaned, error|None)."""
+    out: dict[str, Any] = {}
+    for k, v in (inputs or {}).items():
+        if not re.fullmatch(r"[A-Za-z_]\w{0,29}", str(k)):
+            continue
+        if k in ("symbols", "symbol") or k.endswith("_symbols"):
+            if isinstance(v, str):
+                v = [s.strip() for s in v.split(",") if s.strip()]
+            syms = [str(s).upper() for s in (v or [])][:10]
+            bad = [s for s in syms if not _SYM_OK.match(s)]
+            if bad:
+                return {}, f"invalid symbols: {bad}"
+            out[k] = syms if k != "symbol" else (syms[0]
+                                                 if syms else "")
+        elif isinstance(v, (dict, list)):
+            out[k] = v
+        else:
+            out[k] = str(v)[:500]
+    return out, None
+
 
 # ------------------------------------------------------------------ state
 
@@ -64,7 +142,7 @@ def _render(template: str, state: CrewState) -> str:
 
 
 def _system_for(agent: dict) -> str:
-    parts = []
+    parts = [_CONSTITUTION]
     if agent.get("system_prompt"):
         parts.append(agent["system_prompt"])
     else:
@@ -113,6 +191,9 @@ def _make_node(idx: int, agent: dict, task: str, ctx: dict
                                "status": "running", "tool_calls": []}
         try:
             user_text = _render(task, state)
+            guidance = (state.get("inputs") or {}).get("guidance")
+            if guidance:
+                user_text += f"\n\nUser guidance: {guidance}"
             rec["input_text"] = user_text
             msgs = [{"role": "system",
                      "content": _system_for(agent)},
@@ -130,6 +211,8 @@ def _make_node(idx: int, agent: dict, task: str, ctx: dict
                     "user_id": ctx.get("user_id")}
                 if model_used:
                     kw["model"] = model_used
+                mt = agent.get("max_tokens")
+                kw["max_tokens"] = int(mt) if mt else 2000
                 r = llm_completion(**kw)
                 p, c = _usage(r)
                 ptok += p
@@ -295,10 +378,17 @@ def load_agents(names: list[str]) -> dict[str, dict]:
     from app.database import db
     if not names:
         return {}
-    rows = db.execute_query(
-        "SELECT id, name, role, goal, backstory, system_prompt,"
-        " model, tools, max_tool_calls, temperature, enabled"
-        " FROM agents WHERE name = ANY(:n)", {"n": names})
+    try:
+        rows = db.execute_query(
+            "SELECT id, name, role, goal, backstory, system_prompt,"
+            " model, tools, max_tool_calls, max_tokens, temperature,"
+            " enabled FROM agents WHERE name = ANY(:n)",
+            {"n": names})
+    except Exception:
+        rows = db.execute_query(
+            "SELECT id, name, role, goal, backstory, system_prompt,"
+            " model, tools, max_tool_calls, temperature, enabled"
+            " FROM agents WHERE name = ANY(:n)", {"n": names})
     out = {}
     for r in rows:
         d = dict(r)

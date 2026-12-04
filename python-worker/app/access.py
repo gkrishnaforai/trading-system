@@ -50,6 +50,8 @@ SURFACES: dict[str, str] = {
     "research": "Research",
     "stock": "Stock deep-dive",
     "regime": "Regime board",
+    "agents": "Agents",
+    "settings": "Settings (BYOK)",
 }
 
 NOTIFICATION_CLASSES: dict[str, str] = {

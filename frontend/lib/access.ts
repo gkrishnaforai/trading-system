@@ -27,6 +27,8 @@ export const SURFACE_LINKS: {
   { id: 'research', href: '/research', label: 'Research' },
   { id: 'stock', href: '/stock', label: 'Stock' },
   { id: 'apis', href: '/apis', label: 'APIs' },
+  { id: 'agents', href: '/agents', label: 'Agents' },
+  { id: 'settings', href: '/settings', label: 'Settings' },
 ]
 
 export function linksFor(surfaces: string[] | undefined | null,

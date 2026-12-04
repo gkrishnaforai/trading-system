@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { InputField, RunInputs } from '@/components/run-inputs'
 
 /* ── types ─────────────────────────────────────────────────────── */
 
@@ -14,6 +15,7 @@ interface Agent {
   model: string | null
   tools: string[]
   max_tool_calls: number
+  max_tokens: number | null
   temperature: number
   enabled: boolean
 }
@@ -31,6 +33,7 @@ interface Crew {
   enabled: boolean
   visibility: string
   visible_user_ids: string[]
+  input_fields: InputField[]
 }
 
 interface Eval {
@@ -145,7 +148,8 @@ function AgentEditor({ agent, tools, onSaved, onCancel }: {
   const [f, setF] = useState<Agent>(agent ?? {
     id: '', name: '', role: '', goal: '', backstory: '',
     system_prompt: '', model: null, tools: [],
-    max_tool_calls: 6, temperature: 0.3, enabled: true,
+    max_tool_calls: 6, max_tokens: null,
+    temperature: 0.3, enabled: true,
   })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -217,6 +221,15 @@ function AgentEditor({ agent, tools, onSaved, onCancel }: {
             className={`mt-1 ${inp}`} value={f.max_tool_calls}
             onChange={(e) => set('max_tool_calls', Number(e.target.value))} />
         </label>
+        <label className="block">
+          <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-faint">
+            max tokens <span className="normal-case">(blank = 2000)</span>
+          </span>
+          <input type="number" min="256" max="16000"
+            className={`mt-1 ${inp}`} value={f.max_tokens ?? ''}
+            onChange={(e) => set('max_tokens',
+              e.target.value ? Number(e.target.value) : null)} />
+        </label>
       </div>
       <div>
         <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-faint">tools</span>
@@ -269,7 +282,7 @@ function CrewEditor({ crew, agents, types, users, onSaved,
     id: '', name: '', description: '', artifact_type: 'analysis',
     steps: [{ agent: agents[0]?.name ?? '', task: '' }],
     publish: false, schedule_cron: null, enabled: true,
-    visibility: 'admin', visible_user_ids: [],
+    visibility: 'admin', visible_user_ids: [], input_fields: [],
   })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -549,8 +562,8 @@ export function AgentBuilder() {
     useState<Agent | null | 'new'>(null)
   const [editingCrew, setEditingCrew] =
     useState<Crew | null | 'new'>(null)
-  const [runInputs, setRunInputs] =
-    useState<Record<string, string>>({})
+  const [runInputs, setRunInputs] = useState<
+    Record<string, Record<string, unknown>>>({})
   const [kickMsg, setKickMsg] =
     useState<Record<string, string>>({})
   const [openRun, setOpenRun] = useState<string | null>(null)
@@ -575,14 +588,9 @@ export function AgentBuilder() {
   }, [loadCatalog, loadRuns])
 
   async function kick(crewId: string) {
-    const raw = runInputs[crewId] ?? '{}'
-    let inputs: Record<string, unknown>
-    try { inputs = JSON.parse(raw || '{}') }
-    catch { setKickMsg((m) =>
-      ({ ...m, [crewId]: 'inputs must be JSON' })); return }
     try {
       const j = await call(`agents/crews/${crewId}/run`, 'POST',
-        { inputs })
+        { inputs: runInputs[crewId] ?? {} })
       setKickMsg((m) => ({
         ...m, [crewId]:
           j.status === 'started_local'
@@ -664,13 +672,13 @@ export function AgentBuilder() {
                       </span>
                     ))}
                   </div>
+                  <div className="pt-3">
+                    <RunInputs fields={c.input_fields ?? []}
+                      value={runInputs[c.id] ?? {}}
+                      onChange={(v) => setRunInputs((m) =>
+                        ({ ...m, [c.id]: v }))} />
+                  </div>
                   <div className="flex flex-wrap items-center gap-2 pt-3">
-                    <input
-                      className={`${inp} h-7 w-64 font-mono text-[11px]`}
-                      placeholder='run inputs: {"symbols":"CRDO","focus":"Q3"}'
-                      value={runInputs[c.id] ?? ''}
-                      onChange={(e) => setRunInputs((m) =>
-                        ({ ...m, [c.id]: e.target.value }))} />
                     <button className={btn} onClick={() => kick(c.id)}>
                       ▶ run
                     </button>

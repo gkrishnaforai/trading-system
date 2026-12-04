@@ -52,11 +52,14 @@ const ROLE_ALLOWED: Record<string, string[]> = {
 }
 
 /** Always-on prefixes regardless of surfaces — the plumbing every
-    session needs (whoami, data-mode banner, feedback intake). */
+    session needs (whoami, data-mode banner, feedback intake).
+    /api/llm-prefs rides here too: BYOK prefs are strictly the
+    caller's own row — there's no surface to grant for editing
+    yourself. */
 const ALWAYS_ALLOWED = [
   '/api/me', '/api/auth/', '/api/health', '/api/data-mode',
   '/api/feedback', '/feedback', '/terms', '/api/portfolio/',
-  '/customize', '/api/customize', '/pro',
+  '/customize', '/api/customize', '/pro', '/api/llm-prefs',
 ]
 
 function allowedPaths(u: { role?: string; surfaces?: string[] } | null) {
@@ -65,7 +68,10 @@ function allowedPaths(u: { role?: string; surfaces?: string[] } | null) {
   if (Array.isArray(u?.surfaces)) {
     return [
       ...ALWAYS_ALLOWED,
-      ...u.surfaces.map((s) => `/${s}`),
+      // a surface grants its page AND its API namespace —
+      // 'agents' → /agents + /api/agents/*; surface-specific
+      // proxies enforce their own scope inside that prefix
+      ...u.surfaces.flatMap((s) => [`/${s}`, `/api/${s}/`]),
       '/portfolio-equity',  // home — never strand a user
     ]
   }

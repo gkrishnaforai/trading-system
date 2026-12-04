@@ -18,6 +18,11 @@ export default async function AgentsPage() {
   if (user.role === 'anonymous') {
     redirect('/signin?next=/agents')
   }
+  const s = user.surfaces ?? []
+  if (user.role !== 'admin' &&
+      !s.includes('*') && !s.includes('agents')) {
+    redirect('/')
+  }
   return (
     <main className="bg-canvas">
       <div className="mx-auto max-w-3xl px-5 pt-14 pb-24 sm:pt-20">

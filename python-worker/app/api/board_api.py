@@ -3868,11 +3868,18 @@ async def agents_catalog():
     the tool registry, artifact types, evals with latest scores."""
     from app.agents import engine, tools
     from app.database import db
-    agents = await asyncio.to_thread(
-        db.execute_query,
-        "SELECT id, name, role, goal, backstory, system_prompt,"
-        " model, tools, max_tool_calls, temperature, enabled,"
-        " updated_at FROM agents ORDER BY name", {})
+    try:
+        agents = await asyncio.to_thread(
+            db.execute_query,
+            "SELECT id, name, role, goal, backstory, system_prompt,"
+            " model, tools, max_tool_calls, max_tokens, temperature,"
+            " enabled, updated_at FROM agents ORDER BY name", {})
+    except Exception:
+        agents = await asyncio.to_thread(
+            db.execute_query,
+            "SELECT id, name, role, goal, backstory, system_prompt,"
+            " model, tools, max_tool_calls, temperature, enabled,"
+            " updated_at FROM agents ORDER BY name", {})
     crews = await asyncio.to_thread(
         db.execute_query,
         "SELECT id, name, description, artifact_type, steps,"
@@ -3900,6 +3907,8 @@ async def agents_catalog():
         for k in ("tools", "steps", "inputs", "checks"):
             if isinstance(d.get(k), str):
                 d[k] = json.loads(d[k])
+        if d.get("steps") is not None:
+            d["input_fields"] = engine.input_fields(d)
         if d.get("crew_id"):
             d["crew_id"] = str(d["crew_id"])
         if d.get("updated_at"):
@@ -3938,6 +3947,8 @@ async def agent_upsert(body: dict):
         "m": (body.get("model") or "").strip() or None,
         "t": json.dumps(body.get("tools") or []),
         "tc": int(body.get("max_tool_calls") or 6),
+        "mt": (int(body["max_tokens"])
+               if body.get("max_tokens") else None),
         "tp": float(body.get("temperature")
                     if body.get("temperature") is not None else 0.3),
         "e": bool(body.get("enabled", True))}
@@ -3946,18 +3957,18 @@ async def agent_upsert(body: dict):
         await asyncio.to_thread(db.execute_update,
             "UPDATE agents SET name=:n, role=:r, goal=:g,"
             " backstory=:b, system_prompt=:s, model=:m, tools=:t,"
-            " max_tool_calls=:tc, temperature=:tp, enabled=:e,"
-            " updated_at=now() WHERE id=:i", fields)
+            " max_tool_calls=:tc, max_tokens=:mt, temperature=:tp,"
+            " enabled=:e, updated_at=now() WHERE id=:i", fields)
     else:
         await asyncio.to_thread(db.execute_update,
             "INSERT INTO agents (name, role, goal, backstory,"
             " system_prompt, model, tools, max_tool_calls,"
-            " temperature, enabled) VALUES"
-            " (:n,:r,:g,:b,:s,:m,:t,:tc,:tp,:e)"
+            " max_tokens, temperature, enabled) VALUES"
+            " (:n,:r,:g,:b,:s,:m,:t,:tc,:mt,:tp,:e)"
             " ON CONFLICT (name) DO UPDATE SET role=:r, goal=:g,"
             " backstory=:b, system_prompt=:s, model=:m, tools=:t,"
-            " max_tool_calls=:tc, temperature=:tp, enabled=:e,"
-            " updated_at=now()", fields)
+            " max_tool_calls=:tc, max_tokens=:mt, temperature=:tp,"
+            " enabled=:e, updated_at=now()", fields)
     return {"ok": True}
 
 
@@ -4043,7 +4054,10 @@ async def crew_run(crew_id: str, body: dict = None,
     if not crew.get("enabled"):
         raise HTTPException(400, "crew disabled")
     run_id = str(uuid.uuid4())
-    inputs = (body or {}).get("inputs") or {}
+    inputs, ierr = engine.clean_inputs((body or {}).get("inputs")
+                                     or {})
+    if ierr:
+        raise HTTPException(400, ierr)
     await asyncio.to_thread(db.execute_update,
         "INSERT INTO agent_runs"
         " (id, crew_id, crew_name, status, trigger, user_id, inputs)"
@@ -4260,6 +4274,7 @@ async def agents_my(user: dict = Depends(get_current_user)):
         d["id"] = str(d["id"])
         if isinstance(d.get("steps"), str):
             d["steps"] = json.loads(d["steps"])
+        d["input_fields"] = engine.input_fields(d)
         d["steps"] = [{"agent": s.get("agent")}
                       for s in d["steps"]]   # names only — task
         crews.append(d)                     # text stays admin-side
@@ -4299,7 +4314,10 @@ async def agents_my_run(crew_id: str, body: dict = None,
             raise HTTPException(
                 402, "add your own provider key in Settings "
                      "to run agents — spend bills to your account")
-    inputs = (body or {}).get("inputs") or {}
+    inputs, ierr = engine.clean_inputs((body or {}).get("inputs")
+                                       or {})
+    if ierr:
+        raise HTTPException(400, ierr)
     run_id = str(uuid.uuid4())
     await asyncio.to_thread(db.execute_update,
         "INSERT INTO agent_runs"

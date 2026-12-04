@@ -18,6 +18,11 @@ export default async function SettingsPage() {
   if (user.role === 'anonymous') {
     redirect('/signin?next=/settings')
   }
+  const s = user.surfaces ?? []
+  if (user.role !== 'admin' &&
+      !s.includes('*') && !s.includes('settings')) {
+    redirect('/')
+  }
   return (
     <main className="bg-canvas">
       <div className="mx-auto max-w-2xl px-5 pt-14 pb-20 sm:pt-20">

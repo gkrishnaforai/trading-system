@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { InputField, RunInputs } from '@/components/run-inputs'
 
 interface Crew {
   id: string
@@ -8,6 +9,7 @@ interface Crew {
   description: string
   artifact_type: string
   steps: { agent: string }[]
+  input_fields: InputField[]
 }
 
 interface Run {
@@ -137,7 +139,8 @@ export function UserAgents({ isAdmin }: { isAdmin: boolean }) {
     crews: Crew[]; runs: Run[]; can_run: boolean
   } | null>(null)
   const [err, setErr] = useState('')
-  const [inputs, setInputs] = useState<Record<string, string>>({})
+  const [inputs, setInputs] = useState<
+    Record<string, Record<string, unknown>>>({})
   const [msg, setMsg] = useState<Record<string, string>>({})
   const [openRun, setOpenRun] = useState<string | null>(null)
 
@@ -150,18 +153,26 @@ export function UserAgents({ isAdmin }: { isAdmin: boolean }) {
     return () => clearInterval(t)
   }, [load])
 
-  async function kick(crewId: string) {
-    let parsed: Record<string, unknown>
-    try { parsed = JSON.parse(inputs[crewId] || '{}') }
-    catch { setMsg((m) => ({ ...m, [crewId]: 'inputs must be JSON' }))
-            return }
+  async function kick(crew: Crew) {
+    const vals = inputs[crew.id] ?? {}
+    const missing = (crew.input_fields ?? [])
+      .filter((f) => f.required)
+      .filter((f) => {
+        const v = vals[f.key]
+        return !v || (Array.isArray(v) && v.length === 0)
+      })
+    if (missing.length) {
+      setMsg((m) => ({ ...m, [crew.id]:
+        `${missing[0].label.toLowerCase()} required` }))
+      return
+    }
     try {
-      const j = await call(`my/crews/${crewId}/run`, 'POST',
-        { inputs: parsed })
-      setMsg((m) => ({ ...m, [crewId]: `${j.status} ✓` }))
+      const j = await call(`my/crews/${crew.id}/run`, 'POST',
+        { inputs: vals })
+      setMsg((m) => ({ ...m, [crew.id]: `${j.status} ✓` }))
       load()
     } catch (e) {
-      setMsg((m) => ({ ...m, [crewId]: String(e) }))
+      setMsg((m) => ({ ...m, [crew.id]: String(e) }))
     }
   }
 
@@ -195,14 +206,15 @@ export function UserAgents({ isAdmin }: { isAdmin: boolean }) {
             </div>
             {c.description &&
               <p className="pt-1.5 text-[12.5px] text-muted">{c.description}</p>}
-            <div className="flex flex-wrap items-center gap-2 pt-3">
-              <input className={`${inp} h-8 w-72 font-mono text-[11px]`}
-                placeholder='inputs: {"symbols":"CRDO","focus":"Q3"}'
-                value={inputs[c.id] ?? ''}
-                onChange={(e) => setInputs((m) =>
-                  ({ ...m, [c.id]: e.target.value }))} />
+            <div className="pt-3">
+              <RunInputs fields={c.input_fields ?? []}
+                value={inputs[c.id] ?? {}}
+                onChange={(v) => setInputs((m) =>
+                  ({ ...m, [c.id]: v }))} />
+            </div>
+            <div className="flex items-center gap-2 pt-3">
               <button className={btn} disabled={!data.can_run}
-                onClick={() => kick(c.id)}>
+                onClick={() => kick(c)}>
                 ▶ run
               </button>
               {msg[c.id] &&
