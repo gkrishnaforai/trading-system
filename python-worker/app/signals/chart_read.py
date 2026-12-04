@@ -27,8 +27,50 @@ _MAX_BYTES = 6 * 1024 * 1024          # ~4.5MB decoded image ceiling
 _IMAGE_MIMES = {"image/png", "image/jpeg", "image/webp", "image/gif"}
 _FETCH_TIMEOUT = 15
 
-_PROMPT = """You are reading a chart for an average US-based retail
-stock investor. Look at the image and answer with ONE JSON object
+_META_PROMPT = """Look at this image and answer with ONE JSON object
+(no markdown fences):
+
+{"is_chart": <true if this is a price/financial chart or graph>,
+ "symbols": ["<tickers the chart is about — the primary symbol first>"],
+ "timeframe": "<what the chart's x-axis/window shows, e.g. '1Y daily',
+ '6M', 'intraday 5m' — or UNKNOWN>",
+ "chart_claims": "<1 sentence: the pattern/claim the chart visually
+ suggests, if any — e.g. 'descending channel', 'breakout'>",
+ "subject": "<stock | sector | macro | crypto | other>"}"""
+
+_WRITER_PROMPT = """You are explaining a chart to an average US-based
+retail stock investor. A deterministic engine already analyzed the
+symbol's real price series — its verdict is the ground truth below.
+Your job is explanation, not detection.
+
+VERDICT (deterministic, do not contradict):
+{verdict}
+
+Rules:
+- Never contradict the verdict. If the image seems to show something
+  different, say so in caveats — don't override the verdict.
+- Use the verdict's real numbers (boundaries, triggers, touches).
+- publication.status REQUIRES_VALIDATION means the pattern is
+  provisional — say that plainly; never write a confident call off it.
+- If is_chart is false, say the image isn't a chart in headline.
+
+Answer with ONE JSON object (no markdown fences):
+{"headline": "<one line — the non-obvious thing the analysis shows>",
+ "what_it_shows": "<2-3 sentences: the pattern + boundaries/touches
+ from the verdict, tied to what the image depicts>",
+ "why_interesting": "<2-3 sentences: what is unintuitive or
+ counter-consensus, and why a retail investor should care>",
+ "investor_takeaway": "<1-2 sentences: actionable framing — or
+ explicitly 'context, not a signal' when verdict is provisional>",
+ "caveats": "<1-2 sentences: validation gaps, alternative scenarios,
+ what the verdict cannot see (fundamentals, news)>",
+ "symbols": ["<tickers>"],
+ "subject": "<stock | sector | macro | crypto | other>"}"""
+
+_FALLBACK_PROMPT = """You are reading a chart for an average US-based
+retail stock investor. No price series could be verified for this
+image, so this is a screenshot-only read — mark pattern claims as
+provisional, never confident. Answer with ONE JSON object
 (no markdown fences):
 
 {"headline": "<one line — the non-obvious thing the chart shows>",
@@ -37,15 +79,14 @@ stock investor. Look at the image and answer with ONE JSON object
  "why_interesting": "<2-3 sentences: what is unintuitive or
  counter-consensus here, and why a retail investor should care>",
  "investor_takeaway": "<1-2 sentences: what an investor could do
- differently knowing this — or explicitly 'context, not a signal'
- when it's trivia-grade>",
- "caveats": "<1-2 sentences: what the chart may hide — survivorship,
- cherry-picked window, axis tricks, missing denominator>",
+ differently knowing this — or explicitly 'context, not a signal'>",
+ "caveats": "<must mention this read is unverified against real
+ price data, plus what the chart may hide>",
  "symbols": ["<tickers the chart is about, if identifiable>"],
  "subject": "<stock | sector | macro | crypto | other>"}
 
-Be specific about numbers visible in the chart. If the image is not
-a chart/graph, say so in headline and leave other fields null."""
+If the image is not a chart/graph, say so in headline and leave other
+fields null."""
 
 
 def _b64(b: bytes) -> str:
@@ -136,21 +177,17 @@ def _resolve_input(body: dict) -> tuple[bytes, str]:
     return data, mime
 
 
-def run(body: dict, user_id: Optional[str] = None) -> dict:
-    """Analyze one chart image → structured verdict dict.
-    user_id rides to the LLM door — BYOK users spend their own key."""
+def _vision_call(prompt: str, raw: bytes, mime: str, user_text: str,
+                 user_id: Optional[str]) -> dict:
+    """One image+prompt round-trip through the LLM door → parsed JSON."""
     from app.llm.client import llm_completion
-    raw, mime = _resolve_input(body)
-    hint = (body.get("hint") or "").strip()[:500]
-    user_text = ("Analyze this chart." +
-                 (f" Focus: {hint}" if hint else ""))
     r = llm_completion(
         model="gpt-4o-mini",   # admin override still applies; must
                                # stay vision-capable to see the image
         timeout=60,
         user_id=user_id,
         messages=[
-            {"role": "system", "content": _PROMPT},
+            {"role": "system", "content": prompt},
             {"role": "user", "content": [
                 {"type": "text", "text": user_text},
                 {"type": "image_url", "image_url":
@@ -161,10 +198,57 @@ def run(body: dict, user_id: Optional[str] = None) -> dict:
     text = (r.choices[0].message.content or "").strip()
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text)
     try:
-        out = json.loads(text)
+        return json.loads(text)
     except json.JSONDecodeError:
-        out = {"headline": None, "what_it_shows": text,
+        return {"_raw": text}
+
+
+def _pick_symbol(meta: dict) -> Optional[str]:
+    for s in meta.get("symbols") or []:
+        s = re.sub(r"[^A-Za-z0-9.\-]", "", str(s)).upper()
+        if 1 <= len(s) <= 12:
+            return s
+    return None
+
+
+def run(body: dict, user_id: Optional[str] = None) -> dict:
+    """Three stages: vision identifies the subject → the deterministic
+    engine analyzes the real price series → the writer explains the
+    verdict. Falls back to a labeled screenshot-only read when no
+    series is obtainable."""
+    from app.signals.chart_patterns import analyze
+    raw, mime = _resolve_input(body)
+    hint = (body.get("hint") or "").strip()[:500]
+    focus = f" Focus: {hint}" if hint else ""
+
+    meta = _vision_call(_META_PROMPT, raw, mime,
+                        "Identify this chart." + focus, user_id)
+    sym = _pick_symbol(meta)
+
+    verdict = None
+    if sym and meta.get("is_chart", True):
+        try:
+            verdict = analyze(sym, meta.get("timeframe"))
+        except Exception as e:
+            logger.info("chart verdict for %s failed: %s", sym, e)
+
+    if verdict:
+        out = _vision_call(
+            _WRITER_PROMPT.format(verdict=json.dumps(verdict)),
+            raw, mime, "Explain this chart's verdict." + focus, user_id)
+        mode = "series_verified"
+    else:
+        out = _vision_call(_FALLBACK_PROMPT, raw, mime,
+                           "Analyze this chart." + focus, user_id)
+        mode = "screenshot_only"
+
+    if "_raw" in out:
+        out = {"headline": None, "what_it_shows": out["_raw"],
                "why_interesting": None, "investor_takeaway": None,
                "caveats": None, "symbols": [], "subject": None}
     out["mime"] = mime
+    out["analysis_mode"] = mode
+    if verdict:
+        out["verdict"] = verdict
+        out["symbols"] = out.get("symbols") or [sym]
     return out

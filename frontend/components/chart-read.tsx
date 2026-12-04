@@ -2,6 +2,27 @@
 
 import { useState } from 'react'
 
+type Verdict = {
+  symbol?: string
+  timeframe?: string
+  pattern?: {
+    detected?: string
+    classification_confidence?: string
+    upper_boundary?: string
+    lower_boundary?: string
+    boundaries_parallel?: boolean | string
+    touches?: { upper?: number; lower?: number }
+    levels?: { price: number; touches: number }[]
+  }
+  trend?: { primary?: string; short_term?: string;
+            reversal_confirmed?: boolean }
+  breakout?: { status?: string; upside_trigger?: number;
+               downside_trigger?: number;
+               volume_confirmation?: string }
+  context?: { market_regime?: string; relative_strength?: string }
+  publication?: { status?: string }
+}
+
 type Analysis = {
   headline?: string | null
   what_it_shows?: string | null
@@ -10,6 +31,8 @@ type Analysis = {
   caveats?: string | null
   symbols?: string[] | null
   subject?: string | null
+  analysis_mode?: string | null
+  verdict?: Verdict | null
 }
 
 /** Chart read — upload a chart image or paste a link; the worker's
@@ -134,6 +157,48 @@ export function ChartRead() {
                    className="rounded border border-accent/40 px-1.5 py-0.5 font-mono text-[10px] text-accent hover:bg-accent/10">
                   {s}
                 </a>
+              ))}
+            </div>
+          )}
+          {out.analysis_mode === 'screenshot_only' && !out.verdict && (
+            <p className="rounded border border-hairline px-2.5 py-1.5 text-[11px] text-faint">
+              screenshot-only read — no price series could be verified,
+              so pattern claims are provisional
+            </p>
+          )}
+          {out.verdict && (
+            <div className="rounded-lg border border-hairline px-3 py-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] uppercase tracking-[0.15em] text-faint">
+                  deterministic verdict · {out.verdict.symbol}
+                  {out.verdict.timeframe ? ` · ${out.verdict.timeframe}` : ''}
+                </span>
+                <span className={`font-mono text-[10px] font-semibold ${
+                  out.verdict.publication?.status === 'VERIFIED'
+                    ? 'text-accent' : 'text-defensive'}`}>
+                  {out.verdict.publication?.status ?? 'REQUIRES_VALIDATION'}
+                </span>
+              </div>
+              {([
+                ['pattern',
+                 `${out.verdict.pattern?.detected ?? '—'} · ${out.verdict.pattern?.classification_confidence ?? ''}` +
+                 ` · upper ${out.verdict.pattern?.upper_boundary ?? '?'} / lower ${out.verdict.pattern?.lower_boundary ?? '?'}` +
+                 ` · touches ${out.verdict.pattern?.touches?.upper ?? 0}+${out.verdict.pattern?.touches?.lower ?? 0}` +
+                 ` · parallel ${String(out.verdict.pattern?.boundaries_parallel)}`],
+                ['trend',
+                 `${out.verdict.trend?.primary ?? '—'} · short ${out.verdict.trend?.short_term ?? '—'}` +
+                 ` · reversal ${out.verdict.trend?.reversal_confirmed ? 'confirmed' : 'not confirmed'}`],
+                ['breakout',
+                 `${out.verdict.breakout?.status ?? '—'}` +
+                 ` · up ${out.verdict.breakout?.upside_trigger ?? '?'} / dn ${out.verdict.breakout?.downside_trigger ?? '?'}` +
+                 ` · vol ${out.verdict.breakout?.volume_confirmation ?? 'UNKNOWN'}`],
+                ['context',
+                 `regime ${out.verdict.context?.market_regime ?? 'UNKNOWN'} · RS ${out.verdict.context?.relative_strength ?? 'UNKNOWN'}`],
+              ] as const).map(([k, v]) => (
+                <div key={k} className="flex gap-2 pt-1 font-mono text-[10.5px] leading-relaxed">
+                  <span className="w-16 shrink-0 text-faint">{k}</span>
+                  <span className="text-muted">{v}</span>
+                </div>
               ))}
             </div>
           )}
