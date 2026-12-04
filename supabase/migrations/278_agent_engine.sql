@@ -147,7 +147,7 @@ VALUES
    '[{"agent":"researcher","task":"Research {inputs.symbols} for a short investor video. Focus: {inputs.focus}. Pull the health card, latest quarterly health, recent filings, and current liquidity/regime context."},'
    ' {"agent":"analyst","task":"From this research memo, find the ONE non-obvious story for {inputs.symbols} worth a 90-second video. Memo:\n{prev}"},'
    ' {"agent":"writer","task":"Write a 90-second video script for {inputs.symbols} as strict JSON: {\"title\",\"hook\",\"script_md\",\"takeaway\",\"symbols\"}. script_md = timestamped beats (HOOK/SETUP/INSIGHT/SO-WHAT). Analysis:\n{prev}"},'
-   ' {"agent":"fact-checker","task":"Verify every number in this script against tool data. Return the corrected JSON in the same shape, then a CHECKS line. Script:\n{prev}"}]',
+   ' {"agent":"fact-checker","task":"Verify every number in this script for {inputs.symbols} against tool data — pull the card/health for each symbol yourself. If the script is about a different company than the symbols in scope, rewrite it around the real symbol''s data or flag the mismatch. Return the corrected JSON in the same shape, then a CHECKS line. Script:\n{prev}"}]',
    false),
   ('thesis-blog-post',
    'Research a theme/symbols -> thesis -> markdown blog post saved as a draft for review.',
@@ -155,6 +155,6 @@ VALUES
    '[{"agent":"researcher","task":"Research the theme: {inputs.topic}. Symbols in scope: {inputs.symbols}. Pull health cards, quarterly health, and macro/liquidity context."},'
    ' {"agent":"analyst","task":"Build the thesis for the post on {inputs.topic} from this memo:\n{prev}"},'
    ' {"agent":"writer","task":"Write the post as strict JSON: {\"title\",\"dek\",\"body_md\",\"symbols\"}. body_md in markdown, 400-700 words, numbers from the analysis only. Analysis:\n{prev}"},'
-   ' {"agent":"fact-checker","task":"Verify the numbers in this post JSON against tool data. Return corrected JSON in the same shape plus a CHECKS line. Post:\n{prev}"}]',
+   ' {"agent":"fact-checker","task":"Verify the numbers in this post JSON against tool data for {inputs.symbols} (theme: {inputs.topic}) — pull the card/health for each symbol yourself. If the post is about a different company than the symbols in scope, rewrite or flag the mismatch. Return corrected JSON in the same shape plus a CHECKS line. Post:\n{prev}"}]',
    true)
 ON CONFLICT (name) DO NOTHING;

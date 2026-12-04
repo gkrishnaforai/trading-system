@@ -32,7 +32,8 @@ import logging
 import re
 import time
 import uuid
-from typing import Any, Callable, Optional, TypedDict
+from operator import add
+from typing import Annotated, Any, Callable, Optional, TypedDict
 
 logger = logging.getLogger(__name__)
 
@@ -126,7 +127,8 @@ class CrewState(TypedDict, total=False):
     inputs: dict
     outputs: dict[str, str]
     prev: str
-    steps: list[dict]          # journal records (db write happens at run end)
+    steps: Annotated[list[dict], add]   # journal records accumulate
+                                        # across nodes (db write at run end)
     artifact: dict
     error: str
 

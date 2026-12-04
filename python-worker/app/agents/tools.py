@@ -112,17 +112,20 @@ TOOLS: dict[str, dict] = {
                 " momentum/fundamental states, rating, price target,"
                 " next earnings, sector.",
         "run": lambda a: _stock_card(str(a.get("symbol") or "")),
+        "needs_symbol": True,
     },
     "company_health": {
         "desc": 'company_health {"symbol":"AAPL"} — latest quarterly'
                 " fundamental health: score /100, trend, category"
                 " scores, red-flag classes.",
         "run": lambda a: _company_health(str(a.get("symbol") or "")),
+        "needs_symbol": True,
     },
     "recent_filings": {
         "desc": 'recent_filings {"symbol":"AAPL"} — latest SEC filings'
                 " (form, date, period, 8-K items) from our EDGAR index.",
         "run": lambda a: _recent_filings(str(a.get("symbol") or "")),
+        "needs_symbol": True,
     },
     "liquidity": {
         "desc": 'liquidity {} — equity liquidity conditions: impulse'
@@ -157,6 +160,9 @@ def execute(name: str, args: dict) -> tuple[bool, str]:
     t = TOOLS.get(name)
     if not t:
         return False, f"unknown tool {name!r}"
+    if t.get("needs_symbol") and not str(
+            (args or {}).get("symbol") or "").strip():
+        return False, f'{name} needs {{"symbol":"TICKER"}} — got none'
     try:
         return True, _clamp(t["run"](args or {}))
     except Exception as exc:
