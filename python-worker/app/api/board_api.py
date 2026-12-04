@@ -7,6 +7,7 @@ GET /board/refresh/status reports last-run state for the poll banner.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import time
@@ -3880,12 +3881,19 @@ async def agents_catalog():
             "SELECT id, name, role, goal, backstory, system_prompt,"
             " model, tools, max_tool_calls, temperature, enabled,"
             " updated_at FROM agents ORDER BY name", {})
-    crews = await asyncio.to_thread(
-        db.execute_query,
-        "SELECT id, name, description, artifact_type, steps,"
-        " publish, schedule_cron, enabled, visibility,"
-        " visible_user_ids, updated_at"
-        " FROM agent_crews ORDER BY name", {})
+    try:
+        crews = await asyncio.to_thread(
+            db.execute_query,
+            "SELECT id, name, description, artifact_type, steps,"
+            " publish, schedule_cron, enabled, visibility,"
+            " visible_user_ids, updated_at"
+            " FROM agent_crews ORDER BY name", {})
+    except Exception:
+        crews = await asyncio.to_thread(
+            db.execute_query,
+            "SELECT id, name, description, artifact_type, steps,"
+            " publish, schedule_cron, enabled, updated_at"
+            " FROM agent_crews ORDER BY name", {})
     users = await asyncio.to_thread(
         db.execute_query,
         "SELECT id, username, email, role FROM users"
@@ -4006,25 +4014,46 @@ async def crew_upsert(body: dict):
         "e": bool(body.get("enabled", True)),
         "v": vis,
         "vu": body.get("visible_user_ids") or []}
-    if cid:
-        fields["i"] = cid
-        await asyncio.to_thread(db.execute_update,
-            "UPDATE agent_crews SET name=:n, description=:d,"
-            " artifact_type=:a, steps=:s, publish=:p,"
-            " schedule_cron=:c, enabled=:e, visibility=:v,"
-            " visible_user_ids=:vu, updated_at=now()"
-            " WHERE id=:i", fields)
-    else:
-        await asyncio.to_thread(db.execute_update,
-            "INSERT INTO agent_crews (name, description,"
-            " artifact_type, steps, publish, schedule_cron, enabled,"
-            " visibility, visible_user_ids) VALUES"
-            " (:n,:d,:a,:s,:p,:c,:e,:v,:vu)"
-            " ON CONFLICT (name) DO UPDATE SET description=:d,"
-            " artifact_type=:a, steps=:s, publish=:p,"
-            " schedule_cron=:c, enabled=:e, visibility=:v,"
-            " visible_user_ids=:vu, updated_at=now()",
-            fields)
+    try:
+        if cid:
+            fields["i"] = cid
+            await asyncio.to_thread(db.execute_update,
+                "UPDATE agent_crews SET name=:n, description=:d,"
+                " artifact_type=:a, steps=:s, publish=:p,"
+                " schedule_cron=:c, enabled=:e, visibility=:v,"
+                " visible_user_ids=:vu, updated_at=now()"
+                " WHERE id=:i", fields)
+        else:
+            await asyncio.to_thread(db.execute_update,
+                "INSERT INTO agent_crews (name, description,"
+                " artifact_type, steps, publish, schedule_cron,"
+                " enabled, visibility, visible_user_ids) VALUES"
+                " (:n,:d,:a,:s,:p,:c,:e,:v,:vu)"
+                " ON CONFLICT (name) DO UPDATE SET description=:d,"
+                " artifact_type=:a, steps=:s, publish=:p,"
+                " schedule_cron=:c, enabled=:e, visibility=:v,"
+                " visible_user_ids=:vu, updated_at=now()",
+                fields)
+    except Exception:
+        # pre-279: visibility columns absent — write without them
+        if cid:
+            await asyncio.to_thread(db.execute_update,
+                "UPDATE agent_crews SET name=:n, description=:d,"
+                " artifact_type=:a, steps=:s, publish=:p,"
+                " schedule_cron=:c, enabled=:e, updated_at=now()"
+                " WHERE id=:i",
+                {k: v for k, v in fields.items()
+                 if k not in ("v", "vu")})
+        else:
+            await asyncio.to_thread(db.execute_update,
+                "INSERT INTO agent_crews (name, description,"
+                " artifact_type, steps, publish, schedule_cron,"
+                " enabled) VALUES (:n,:d,:a,:s,:p,:c,:e)"
+                " ON CONFLICT (name) DO UPDATE SET description=:d,"
+                " artifact_type=:a, steps=:s, publish=:p,"
+                " schedule_cron=:c, enabled=:e, updated_at=now()",
+                {k: v for k, v in fields.items()
+                 if k not in ("v", "vu")})
     await asyncio.to_thread(engine.sync_crew_jobs)
     return {"ok": True}
 
@@ -4261,11 +4290,18 @@ async def agents_my(user: dict = Depends(get_current_user)):
     from app.database import db
     from app.llm import byok
     uid, role = user["id"], user.get("role") or ""
-    rows = await asyncio.to_thread(
-        db.execute_query,
-        "SELECT id, name, description, artifact_type, steps,"
-        " visibility, visible_user_ids, enabled"
-        " FROM agent_crews WHERE enabled ORDER BY name", {})
+    try:
+        rows = await asyncio.to_thread(
+            db.execute_query,
+            "SELECT id, name, description, artifact_type, steps,"
+            " visibility, visible_user_ids, enabled"
+            " FROM agent_crews WHERE enabled ORDER BY name", {})
+    except Exception:
+        rows = await asyncio.to_thread(
+            db.execute_query,
+            "SELECT id, name, description, artifact_type, steps,"
+            " enabled FROM agent_crews WHERE enabled"
+            " ORDER BY name", {})
     crews = []
     for r in rows:
         d = dict(r)
