@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import time
 import uuid
@@ -41,6 +42,10 @@ _TOKEN = re.compile(
     r"\{inputs\.(\w+)\}|\{prev\}|\{outputs\.([\w\-]+)\}")
 
 _ARTIFACT_JSON_TYPES = {"blog_post", "video_script"}
+
+# crews outrun the 10m generic job timeout — a 4-step crew looping
+# tool calls at 120s/call needs real headroom (env-tunable)
+AGENT_RUN_TIMEOUT_S = int(os.getenv("AGENT_RUN_TIMEOUT_S", "2700"))
 
 # Non-negotiable preamble prepended to EVERY agent's system prompt —
 # admins tune persona/tasks on top, but the domain guardrails can't
@@ -557,14 +562,36 @@ def _mk_crew_job(crew_id: str) -> Callable:
     return _go
 
 
+def groom_stale_runs() -> int:
+    """Runs that can never finish — queued but never claimed (executor
+    missed the entry), or running past the job timeout (worker restart
+    / watchdog) — get marked error instead of sitting green forever."""
+    from app.database import db
+    try:
+        return db.execute_update(
+            "UPDATE agent_runs SET status='error', finished_at=now(),"
+            " error=CASE WHEN status='queued'"
+            "  THEN 'orphaned: never claimed by an executor'"
+            "  ELSE 'lost: worker restarted or timed out mid-run' END"
+            " WHERE (status='queued' AND created_at < now()"
+            "        - interval '30 minutes')"
+            " OR (status='running' AND started_at < now()"
+            "     - (:t || ' seconds')::interval)",
+            {"t": AGENT_RUN_TIMEOUT_S})
+    except Exception as exc:
+        logger.warning("stale agent-run groom failed: %s", exc)
+        return 0
+
+
 def sync_crew_jobs() -> int:
     """Every enabled crew gets JOBS['crew-<id>'] + a job_definitions
     row; schedule_cron mirrors through set_schedule; removed/disabled
     crews get their job row switched off. Called from
     scheduler.sync_registry (startup) and on every crew write."""
-    from app.api.board_api import JOBS
+    from app.api.board_api import JOBS, _JOB_TIMEOUT
     from app.database import db
     from app.support import scheduler
+    groom_stale_runs()
     rows = db.execute_query(
         "SELECT id, name, schedule_cron, enabled FROM agent_crews", {})
     live: dict[str, dict] = {}
@@ -574,11 +601,13 @@ def sync_crew_jobs() -> int:
             live[f"crew-{cid}"] = dict(r)
             JOBS[f"crew-{cid}"] = (
                 f"Crew — {r['name']}", _mk_crew_job(cid))
+            _JOB_TIMEOUT[f"crew-{cid}"] = AGENT_RUN_TIMEOUT_S
     # retire stale crew jobs (deleted or disabled crews)
     stale = [n for n in list(JOBS) if n.startswith("crew-")
              and n not in live]
     for n in stale:
         JOBS.pop(n, None)
+        _JOB_TIMEOUT.pop(n, None)
     synced = 0
     for jname, r in live.items():
         db.execute_update(

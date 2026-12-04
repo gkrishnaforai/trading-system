@@ -1878,7 +1878,33 @@ _BATCH_JOBS = {
 }
 
 async def _run_job(name: str, params: Optional[dict] = None):
-    label, fn = JOBS[name]
+    if name.startswith("crew-") and name not in JOBS:
+        # crew jobs are row-defined — this process's registry may not
+        # have synced them (consumers are separate processes from the
+        # API; sync_crew_jobs runs wherever sync_registry fires).
+        # Resync from the DB so any process can execute any crew.
+        try:
+            from app.agents import engine as _ae
+            await asyncio.to_thread(_ae.sync_crew_jobs)
+        except Exception as exc:
+            logger.warning("crew job resync failed: %s", exc)
+    try:
+        label, fn = JOBS[name]
+    except KeyError:
+        if name.startswith("crew-") and params \
+                and params.get("run_id"):
+            # crew deleted/disabled between kick and execution —
+            # don't leave the run row stuck 'queued' forever
+            try:
+                from app.database import db as _db
+                _db.execute_update(
+                    "UPDATE agent_runs SET status='error',"
+                    " error='crew deleted or disabled before the run"
+                    " could start', finished_at=now() WHERE id=:i"
+                    " AND status='queued'", {"i": params["run_id"]})
+            except Exception:
+                pass
+        raise
     # run_id — minted here, journaled into job_runs, and stamped on the
     # JOB_START/END/FAIL log markers so an external watchdog can
     # correlate ledger rows with log lines end to end.
