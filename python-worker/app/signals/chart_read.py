@@ -136,8 +136,9 @@ def _resolve_input(body: dict) -> tuple[bytes, str]:
     return data, mime
 
 
-def run(body: dict) -> dict:
-    """Analyze one chart image → structured verdict dict."""
+def run(body: dict, user_id: Optional[str] = None) -> dict:
+    """Analyze one chart image → structured verdict dict.
+    user_id rides to the LLM door — BYOK users spend their own key."""
     from app.llm.client import llm_completion
     raw, mime = _resolve_input(body)
     hint = (body.get("hint") or "").strip()[:500]
@@ -147,6 +148,7 @@ def run(body: dict) -> dict:
         model="gpt-4o-mini",   # admin override still applies; must
                                # stay vision-capable to see the image
         timeout=60,
+        user_id=user_id,
         messages=[
             {"role": "system", "content": _PROMPT},
             {"role": "user", "content": [

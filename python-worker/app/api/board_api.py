@@ -3803,14 +3803,15 @@ async def symbol_fv_refresh(sym: SymPath):
 
 
 @router.post("/chart-read")
-async def chart_read(body: dict):
+async def chart_read(body: dict,
+                     user: dict = Depends(get_current_user)):
     """User-supplied chart → structured 'why it matters' read.
     {image_b64+mime} for uploads, {url} for links (direct images or
-    pages — og:image fallback), {hint} optional focus. LLM spend is
-    upstream-gated by the frontend's signed-in + rate-limit wall."""
+    pages — og:image fallback), {hint} optional focus. Signed-in
+    users only; BYOK prefs route the spend to their own key."""
     from app.signals import chart_read as cr
     try:
-        return await asyncio.to_thread(cr.run, body)
+        return await asyncio.to_thread(cr.run, body, user["id"])
     except ValueError as e:
         raise HTTPException(422, str(e))
     except Exception as e:
@@ -3820,6 +3821,38 @@ async def chart_read(body: dict):
         raise HTTPException(
             502, f"analysis failed: {type(e).__name__}: "
                  f"{str(e)[:200]}")
+
+
+@router.get("/llm-prefs")
+async def llm_prefs_get(user: dict = Depends(get_current_user)):
+    """The caller's model choice + BYOK state (masked) plus the
+    offered catalog — platform providers mark which models ride
+    without a personal key."""
+    from app.llm import byok
+    return {"prefs": await asyncio.to_thread(
+                byok.public_prefs, user["id"]),
+            "catalog": byok.MODEL_CATALOG,
+            "providers": byok.PROVIDERS,
+            "platform_providers": await asyncio.to_thread(
+                byok.platform_providers)}
+
+
+@router.put("/llm-prefs")
+async def llm_prefs_put(body: dict,
+                        user: dict = Depends(get_current_user)):
+    """Upsert the caller's mode/model/provider/base_url; api_key is
+    written only when supplied (blank keeps the stored key — never
+    echoed back)."""
+    from app.llm import byok
+    return {"prefs": await asyncio.to_thread(
+                byok.save_prefs, user["id"], body or {})}
+
+
+@router.delete("/llm-prefs")
+async def llm_prefs_delete(user: dict = Depends(get_current_user)):
+    from app.llm import byok
+    await asyncio.to_thread(byok.delete_prefs, user["id"])
+    return {"ok": True}
 
 
 @router.post("/symbol/{sym}/fundamentals-refresh")

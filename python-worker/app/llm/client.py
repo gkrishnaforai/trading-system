@@ -31,19 +31,35 @@ litellm.request_timeout = 60
 
 
 def llm_completion(*, timeout: int = 45, num_retries: int = 2,
-                   **kw):
+                   user_id: Optional[str] = None, **kw):
     """All LLM calls go through here. Never raw litellm.completion
-    in new code (see AGENTS.md)."""
+    in new code (see AGENTS.md).
+
+    user_id marks a user-triggered call — their user_llm_prefs row
+    applies: mode 'platform' swaps in their model pick (platform key,
+    their spend), mode 'byok' passes their own api_key/base_url
+    straight to the provider (their account, never the proxy)."""
     cfg = llm_config.effective()
     if not cfg["enabled"]:
         raise ProviderDown("llm disabled by admin — all calls gated")
     llm_config.apply_env(cfg)
-    kw["model"] = llm_config.resolve_model(kw.get("model"), cfg)
-    if llm_config.route(cfg) == "proxy":
-        # sole credential is a litellm proxy — route through it
-        kw["api_base"] = cfg["litellm_proxy_url"]
-        if cfg["litellm_master_key"]:
-            kw["api_key"] = cfg["litellm_master_key"]
+    from app.llm import byok
+    creds = byok.creds(user_id) if user_id else None
+    if creds and creds.get("api_key"):
+        # BYOK — the user's own credentials, bypass platform routing
+        kw["model"] = creds.get("model") or \
+            llm_config.resolve_model(kw.get("model"), cfg)
+        kw["api_key"] = creds["api_key"]
+        if creds.get("api_base"):
+            kw["api_base"] = creds["api_base"]
+    else:
+        kw["model"] = ((creds or {}).get("model")
+                       or llm_config.resolve_model(kw.get("model"), cfg))
+        if llm_config.route(cfg) == "proxy":
+            # sole credential is a litellm proxy — route through it
+            kw["api_base"] = cfg["litellm_proxy_url"]
+            if cfg["litellm_master_key"]:
+                kw["api_key"] = cfg["litellm_master_key"]
     br = breaker("llm", threshold=3, cooldown=600)
     if not br.allow():
         raise ProviderDown("llm circuit open — failing fast")
