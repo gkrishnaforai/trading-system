@@ -255,10 +255,17 @@ def _publish_draft(run_id: str, crew_name: str, artifact: dict
 
 def load_crew(crew_id: str) -> Optional[dict]:
     from app.database import db
-    rows = db.execute_query(
-        "SELECT id, name, description, artifact_type, steps,"
-        " publish, schedule_cron, enabled, created_by"
-        " FROM agent_crews WHERE id=:i", {"i": crew_id})
+    try:
+        rows = db.execute_query(
+            "SELECT id, name, description, artifact_type, steps,"
+            " publish, schedule_cron, enabled, created_by,"
+            " visibility, visible_user_ids"
+            " FROM agent_crews WHERE id=:i", {"i": crew_id})
+    except Exception:
+        rows = db.execute_query(
+            "SELECT id, name, description, artifact_type, steps,"
+            " publish, schedule_cron, enabled, created_by"
+            " FROM agent_crews WHERE id=:i", {"i": crew_id})
     if not rows:
         return None
     r = dict(rows[0])
@@ -266,6 +273,22 @@ def load_crew(crew_id: str) -> Optional[dict]:
     if isinstance(r.get("steps"), str):
         r["steps"] = json.loads(r["steps"])
     return r
+
+
+def visible_to(crew: dict, user_id: str, role: str) -> bool:
+    """Can this signed-in user see/run this crew on /agents?
+    Admin sees everything; 'all' opens it to signed-in users;
+    'users' checks the id list. Missing visibility cols (pre-279)
+    degrade to admin-only — never wider."""
+    if role == "admin":
+        return True
+    vis = crew.get("visibility") or "admin"
+    if vis == "all":
+        return True
+    if vis == "users":
+        ids = crew.get("visible_user_ids") or []
+        return user_id in [str(i) for i in ids]
+    return False
 
 
 def load_agents(names: list[str]) -> dict[str, dict]:

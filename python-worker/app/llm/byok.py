@@ -84,9 +84,20 @@ def public_prefs(user_id: str) -> dict:
 
 def save_prefs(user_id: str, body: dict) -> dict:
     """Upsert mode/model/provider/base_url; api_key only written when
-    a new one is supplied (blank keeps the stored key)."""
+    a new one is supplied (blank keeps the stored key).
+
+    'platform' mode is an admin privilege — platform keys are the
+    site's spend. Non-admins are coerced to byok regardless of what
+    the client sends (the /settings UI hides the option; this is the
+    belt behind it)."""
     from app.database import db
-    mode = "byok" if body.get("mode") == "byok" else "platform"
+    rows = db.execute_query(
+        "SELECT role FROM users WHERE id = CAST(:u AS uuid)",
+        {"u": user_id})
+    role = rows[0]["role"] if rows else ""
+    mode = ("byok" if body.get("mode") == "byok" else "platform")
+    if role != "admin":
+        mode = "byok"
     key = (body.get("api_key") or "").strip() or None
     db.execute_update(
         "INSERT INTO user_llm_prefs (user_id, mode, model, provider,"

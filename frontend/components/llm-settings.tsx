@@ -33,9 +33,10 @@ const input =
   'focus:border-accent'
 
 /** Model choice + BYOK — one row per user on the worker, edited here.
-    platform mode: model pick rides our keys; byok mode: the stored
-    key/base pass straight through litellm per call. */
-export function LlmSettings() {
+    platform mode (model pick rides our keys) is admin-only — the
+    worker coerces non-admin saves to byok, and non-admin agents
+    can't run at all without a stored key. */
+export function LlmSettings({ isAdmin }: { isAdmin: boolean }) {
   const [data, setData] = useState<PrefsResponse | null>(null)
   const [loadErr, setLoadErr] = useState('')
   const [mode, setMode] = useState<'platform' | 'byok'>('platform')
@@ -52,13 +53,13 @@ export function LlmSettings() {
       .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
       .then((d: PrefsResponse) => {
         setData(d)
-        setMode(d.prefs.mode)
+        setMode(isAdmin ? d.prefs.mode : 'byok')
         setModel(d.prefs.model ?? '')
         setProvider(d.prefs.provider ?? 'openai')
         setBaseUrl(d.prefs.base_url ?? '')
       })
       .catch((e) => setLoadErr(`couldn't load prefs (${e})`))
-  }, [])
+  }, [isAdmin])
 
   async function save() {
     setSaving(true)
@@ -122,25 +123,35 @@ export function LlmSettings() {
 
   return (
     <div className="space-y-8">
-      {/* ── mode ─────────────────────────────────────────────── */}
-      <div className="grid grid-cols-2 gap-3">
-        {(['platform', 'byok'] as const).map((m) => (
-          <button key={m} type="button" onClick={() => setMode(m)}
-            className={`rounded-lg border px-4 py-3 text-left transition-colors ${
-              mode === m
-                ? 'border-accent bg-accent/5'
-                : 'border-edge hover:border-faint'}`}>
-            <div className="text-[13px] font-medium text-ink">
-              {m === 'platform' ? 'Platform models' : 'Bring your own key'}
-            </div>
-            <div className="pt-1 text-[11.5px] leading-snug text-muted">
-              {m === 'platform'
-                ? 'Use our provider accounts — pick any model below'
-                : 'Your provider key bills the spend to you'}
-            </div>
-          </button>
-        ))}
-      </div>
+      {/* ── mode (admins only — users always BYOK) ─────────────── */}
+      {isAdmin ? (
+        <div className="grid grid-cols-2 gap-3">
+          {(['platform', 'byok'] as const).map((m) => (
+            <button key={m} type="button" onClick={() => setMode(m)}
+              className={`rounded-lg border px-4 py-3 text-left transition-colors ${
+                mode === m
+                  ? 'border-accent bg-accent/5'
+                  : 'border-edge hover:border-faint'}`}>
+              <div className="text-[13px] font-medium text-ink">
+                {m === 'platform' ? 'Platform models' : 'Bring your own key'}
+              </div>
+              <div className="pt-1 text-[11.5px] leading-snug text-muted">
+                {m === 'platform'
+                  ? 'Use our provider accounts — pick any model below'
+                  : 'Your provider key bills the spend to you'}
+              </div>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="rounded-lg border border-accent/40 bg-accent/5 px-4 py-3">
+          <div className="text-[13px] font-medium text-ink">Bring your own key</div>
+          <div className="pt-1 text-[11.5px] leading-snug text-muted">
+            Your runs and reads bill to your provider account — pick
+            any model below, it calls through your key.
+          </div>
+        </div>
+      )}
 
       {/* ── model picker ─────────────────────────────────────── */}
       <div>

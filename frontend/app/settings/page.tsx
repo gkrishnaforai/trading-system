@@ -36,15 +36,20 @@ export default async function SettingsPage() {
             Your models, <span className="text-accent">your key.</span>
           </h1>
           <p className="max-w-lg pt-4 text-[14px] leading-relaxed text-muted">
-            Pick which model powers your AI reads (chart read,
-            and agent outputs as they land) — or bring your own
-            provider key and the spend bills to your account
-            instead of ours.
+            {user.role === 'admin'
+              ? <>Pick which model powers your AI reads (chart read,
+                  and agent outputs as they land) — or bring your own
+                  provider key and the spend bills to your account
+                  instead of ours.</>
+              : <>Add your own provider key — your agent runs and AI
+                  reads bill to your account. Your key is stored
+                  server-side and only ever passed to the provider
+                  you pick.</>}
           </p>
         </div>
 
         <div className="pt-9">
-          <LlmSettings />
+          <LlmSettings isAdmin={user.role === 'admin'} />
         </div>
       </div>
     </main>

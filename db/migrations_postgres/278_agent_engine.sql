@@ -1,3 +1,4 @@
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
 -- 278 — the agent engine's row layer.
 -- agents:       named personas (role/goal/backstory/system prompt +
 --               model + tool list) — created/edited entirely in rows.

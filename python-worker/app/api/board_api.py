@@ -3876,8 +3876,13 @@ async def agents_catalog():
     crews = await asyncio.to_thread(
         db.execute_query,
         "SELECT id, name, description, artifact_type, steps,"
-        " publish, schedule_cron, enabled, updated_at"
+        " publish, schedule_cron, enabled, visibility,"
+        " visible_user_ids, updated_at"
         " FROM agent_crews ORDER BY name", {})
+    users = await asyncio.to_thread(
+        db.execute_query,
+        "SELECT id, username, email, role FROM users"
+        " WHERE is_active ORDER BY username", {})
     evals = await asyncio.to_thread(
         db.execute_query,
         "SELECT e.id, e.crew_id, e.name, e.inputs, e.checks,"
@@ -3905,10 +3910,14 @@ async def agents_catalog():
     return {"agents": [_fix(a) for a in agents],
             "crews": [_fix(c) for c in crews],
             "evals": [_fix(e) for e in evals],
+            "users": [{"id": str(u["id"]), "username": u["username"],
+                       "email": u["email"], "role": u["role"]}
+                      for u in users],
             "tools": [{"name": n, "desc": t["desc"]}
                       for n, t in tools.TOOLS.items()],
             "artifact_types": ["analysis", "blog_post",
-                               "video_script", "brief"]}
+                               "video_script", "brief"],
+            "visibilities": ["admin", "all", "users"]}
 
 
 @router.put("/agents/agent")
@@ -3973,6 +3982,9 @@ async def crew_upsert(body: dict):
     if not name or not isinstance(steps, list):
         raise HTTPException(400, "name + steps list required")
     cron = (body.get("schedule_cron") or "").strip() or None
+    vis = body.get("visibility") or "admin"
+    if vis not in ("admin", "all", "users"):
+        raise HTTPException(400, "visibility must be admin|all|users")
     fields = {
         "n": name,
         "d": (body.get("description") or "").strip(),
@@ -3980,22 +3992,27 @@ async def crew_upsert(body: dict):
         "s": json.dumps(steps),
         "p": bool(body.get("publish")),
         "c": cron,
-        "e": bool(body.get("enabled", True))}
+        "e": bool(body.get("enabled", True)),
+        "v": vis,
+        "vu": body.get("visible_user_ids") or []}
     if cid:
         fields["i"] = cid
         await asyncio.to_thread(db.execute_update,
             "UPDATE agent_crews SET name=:n, description=:d,"
             " artifact_type=:a, steps=:s, publish=:p,"
-            " schedule_cron=:c, enabled=:e, updated_at=now()"
+            " schedule_cron=:c, enabled=:e, visibility=:v,"
+            " visible_user_ids=:vu, updated_at=now()"
             " WHERE id=:i", fields)
     else:
         await asyncio.to_thread(db.execute_update,
             "INSERT INTO agent_crews (name, description,"
-            " artifact_type, steps, publish, schedule_cron, enabled)"
-            " VALUES (:n,:d,:a,:s,:p,:c,:e)"
+            " artifact_type, steps, publish, schedule_cron, enabled,"
+            " visibility, visible_user_ids) VALUES"
+            " (:n,:d,:a,:s,:p,:c,:e,:v,:vu)"
             " ON CONFLICT (name) DO UPDATE SET description=:d,"
             " artifact_type=:a, steps=:s, publish=:p,"
-            " schedule_cron=:c, enabled=:e, updated_at=now()",
+            " schedule_cron=:c, enabled=:e, visibility=:v,"
+            " visible_user_ids=:vu, updated_at=now()",
             fields)
     await asyncio.to_thread(engine.sync_crew_jobs)
     return {"ok": True}
@@ -4201,6 +4218,152 @@ async def eval_run(eval_id: str,
         {"run_id": run_id, "inputs": ev["inputs"],
          "_user_id": user["id"], "_eval_id": eval_id})
     return {"run_id": run_id, "status": status}
+
+
+# -- user-facing agent surface (/agents page) -------------------------
+# Signed-in users run the crews an admin made visible to them.
+# Non-admins must hold a BYOK key — their provider account pays
+# their spend, never the platform's.
+
+
+def _run_row(d: dict) -> dict:
+    for k in ("id", "crew_id"):
+        if d.get(k):
+            d[k] = str(d[k])
+    for k in ("created_at", "started_at", "finished_at"):
+        if d.get(k):
+            d[k] = str(d[k])
+    if isinstance(d.get("inputs"), str):
+        d["inputs"] = json.loads(d["inputs"])
+    return d
+
+
+@router.get("/agents/my")
+async def agents_my(user: dict = Depends(get_current_user)):
+    """Crews visible to the caller + their recent runs + BYOK state.
+    Non-admin can_run requires an active BYOK key — the kick endpoint
+    enforces the same gate; this flag only drives the UI prompt."""
+    from app.agents import engine
+    from app.database import db
+    from app.llm import byok
+    uid, role = user["id"], user.get("role") or ""
+    rows = await asyncio.to_thread(
+        db.execute_query,
+        "SELECT id, name, description, artifact_type, steps,"
+        " visibility, visible_user_ids, enabled"
+        " FROM agent_crews WHERE enabled ORDER BY name", {})
+    crews = []
+    for r in rows:
+        d = dict(r)
+        if not engine.visible_to(d, uid, role):
+            continue
+        d["id"] = str(d["id"])
+        if isinstance(d.get("steps"), str):
+            d["steps"] = json.loads(d["steps"])
+        d["steps"] = [{"agent": s.get("agent")}
+                      for s in d["steps"]]   # names only — task
+        crews.append(d)                     # text stays admin-side
+    runs = await asyncio.to_thread(
+        db.execute_query,
+        "SELECT id, crew_id, crew_name, status, trigger, inputs,"
+        " artifact_kind, tokens_prompt + tokens_completion AS tokens,"
+        " error, created_at, started_at, finished_at"
+        " FROM agent_runs WHERE user_id = :u"
+        " ORDER BY created_at DESC LIMIT 15", {"u": uid})
+    prefs = await asyncio.to_thread(byok.get_prefs, uid)
+    has_key = bool(prefs and prefs.get("mode") == "byok"
+                   and prefs.get("api_key") and prefs.get("enabled"))
+    return {"crews": crews,
+            "runs": [_run_row(dict(r)) for r in runs],
+            "can_run": role == "admin" or has_key}
+
+
+@router.post("/agents/my/crews/{crew_id}/run")
+async def agents_my_run(crew_id: str, body: dict = None,
+                        user: dict = Depends(get_current_user)):
+    """User kick — visibility-checked, BYOK-gated for non-admins.
+    The run carries the caller's user_id → their key, their spend."""
+    from app.agents import engine
+    from app.database import db
+    from app.llm import byok
+    uid, role = user["id"], user.get("role") or ""
+    crew = await asyncio.to_thread(engine.load_crew, crew_id)
+    if not crew or not crew.get("enabled"):
+        raise HTTPException(404, "crew not found")
+    if not engine.visible_to(crew, uid, role):
+        raise HTTPException(403, "crew not visible to you")
+    if role != "admin":
+        prefs = await asyncio.to_thread(byok.get_prefs, uid)
+        if not (prefs and prefs.get("mode") == "byok"
+                and prefs.get("api_key") and prefs.get("enabled")):
+            raise HTTPException(
+                402, "add your own provider key in Settings "
+                     "to run agents — spend bills to your account")
+    inputs = (body or {}).get("inputs") or {}
+    run_id = str(uuid.uuid4())
+    await asyncio.to_thread(db.execute_update,
+        "INSERT INTO agent_runs"
+        " (id, crew_id, crew_name, status, trigger, user_id, inputs)"
+        " VALUES (:i,:c,:n,'queued','manual',:u,:inp)",
+        {"i": run_id, "c": crew_id, "n": crew["name"], "u": uid,
+         "inp": json.dumps(inputs, default=str)})
+    status = await dispatch_named_job(
+        f"crew-{crew_id}",
+        {"run_id": run_id, "inputs": inputs, "_user_id": uid})
+    return {"run_id": run_id, "status": status}
+
+
+@router.get("/agents/my/runs")
+async def agents_my_runs(limit: int = 15,
+                         user: dict = Depends(get_current_user)):
+    """The caller's own run ledger."""
+    from app.database import db
+    rows = await asyncio.to_thread(
+        db.execute_query,
+        "SELECT id, crew_id, crew_name, status, trigger, inputs,"
+        " artifact_kind, tokens_prompt + tokens_completion AS tokens,"
+        " error, created_at, started_at, finished_at"
+        " FROM agent_runs WHERE user_id = :u"
+        " ORDER BY created_at DESC LIMIT :n",
+        {"u": user["id"], "n": min(int(limit), 50)})
+    return {"runs": [_run_row(dict(r)) for r in rows]}
+
+
+@router.get("/agents/my/runs/{run_id}")
+async def agents_my_run_detail(
+        run_id: str, user: dict = Depends(get_current_user)):
+    """One of the caller's runs + step timeline. Admin can read any
+    run (supporting a user means seeing their trace)."""
+    from app.database import db
+    where = "WHERE id=:i" if user.get("role") == "admin" \
+        else "WHERE id=:i AND user_id=:u"
+    rows = await asyncio.to_thread(
+        db.execute_query,
+        f"SELECT id, crew_id, crew_name, status, trigger, inputs,"
+        f" artifact, artifact_kind, tokens_prompt,"
+        f" tokens_completion, error, created_at, started_at,"
+        f" finished_at FROM agent_runs {where}",
+        {"i": run_id, "u": user["id"]})
+    if not rows:
+        raise HTTPException(404, "run not found")
+    steps = await asyncio.to_thread(
+        db.execute_query,
+        "SELECT step_index, agent_name, status, input_text,"
+        " output_text, model, tool_calls, tokens_prompt,"
+        " tokens_completion, duration_s, error"
+        " FROM agent_run_steps WHERE run_id=:i"
+        " ORDER BY step_index", {"i": run_id})
+    d = _run_row(dict(rows[0]))
+    if isinstance(d.get("artifact"), str):
+        d["artifact"] = json.loads(d["artifact"])
+    out_steps = []
+    for s in steps:
+        sd = dict(s)
+        if isinstance(sd.get("tool_calls"), str):
+            sd["tool_calls"] = json.loads(sd["tool_calls"])
+        out_steps.append(sd)
+    d["steps"] = out_steps
+    return d
 
 
 @router.post("/symbol/{sym}/fundamentals-refresh")

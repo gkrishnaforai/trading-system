@@ -29,6 +29,8 @@ interface Crew {
   publish: boolean
   schedule_cron: string | null
   enabled: boolean
+  visibility: string
+  visible_user_ids: string[]
 }
 
 interface Eval {
@@ -76,8 +78,10 @@ interface Catalog {
   agents: Agent[]
   crews: Crew[]
   evals: Eval[]
+  users: { id: string; username: string; email: string; role: string }[]
   tools: { name: string; desc: string }[]
   artifact_types: string[]
+  visibilities: string[]
 }
 
 /* ── helpers ───────────────────────────────────────────────────── */
@@ -252,10 +256,12 @@ function AgentEditor({ agent, tools, onSaved, onCancel }: {
 
 /* ── crew editor ───────────────────────────────────────────────── */
 
-function CrewEditor({ crew, agents, types, onSaved, onCancel }: {
+function CrewEditor({ crew, agents, types, users, onSaved,
+                     onCancel }: {
   crew: Crew | null
   agents: Agent[]
   types: string[]
+  users: Catalog['users']
   onSaved: () => void
   onCancel: () => void
 }) {
@@ -263,6 +269,7 @@ function CrewEditor({ crew, agents, types, onSaved, onCancel }: {
     id: '', name: '', description: '', artifact_type: 'analysis',
     steps: [{ agent: agents[0]?.name ?? '', task: '' }],
     publish: false, schedule_cron: null, enabled: true,
+    visibility: 'admin', visible_user_ids: [],
   })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -347,6 +354,47 @@ function CrewEditor({ crew, agents, types, onSaved, onCancel }: {
             + step
           </button>
         </div>
+      </div>
+
+      {/* visibility — who can see + run this crew on /agents */}
+      <div>
+        <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-faint">
+          visible to
+        </span>
+        <div className="flex flex-wrap gap-1.5 pt-1.5">
+          {(['admin', 'all', 'users'] as const).map((v) => (
+            <button key={v} type="button"
+              onClick={() => set('visibility', v)}
+              className={`rounded-full border px-3 py-1 text-[11px] transition-colors ${
+                f.visibility === v
+                  ? 'border-accent bg-accent/10 text-ink'
+                  : 'border-edge text-muted hover:border-faint'}`}>
+              {v === 'admin' ? 'admin only'
+               : v === 'all' ? 'all signed-in users'
+               : 'selected users'}
+            </button>
+          ))}
+        </div>
+        {f.visibility === 'users' && (
+          <div className="flex flex-wrap gap-1.5 pt-2">
+            {users.filter((u) => u.role !== 'admin').map((u) => {
+              const on = (f.visible_user_ids ?? []).includes(u.id)
+              return (
+                <button key={u.id} type="button"
+                  onClick={() => set('visible_user_ids',
+                    on ? f.visible_user_ids.filter((x) => x !== u.id)
+                       : [...(f.visible_user_ids ?? []), u.id])}
+                  className={`rounded-full border px-2.5 py-1 text-[11px] transition-colors ${
+                    on ? 'border-accent bg-accent/10 text-ink'
+                       : 'border-edge text-muted hover:border-faint'}`}>
+                  {u.username || u.email}
+                </button>
+              )
+            })}
+            {users.filter((u) => u.role !== 'admin').length === 0 &&
+              <span className="text-[11.5px] text-faint">no non-admin users yet</span>}
+          </div>
+        )}
       </div>
 
       <div className="flex items-center gap-5 text-[12px] text-muted">
@@ -567,7 +615,7 @@ export function AgentBuilder() {
         <div className="space-y-3 pt-3">
           {editingCrew === 'new' && (
             <CrewEditor crew={null} agents={cat.agents}
-              types={cat.artifact_types}
+              types={cat.artifact_types} users={cat.users}
               onSaved={() => { setEditingCrew(null); loadCatalog() }}
               onCancel={() => setEditingCrew(null)} />)}
           {cat.crews.map((c) => (
@@ -577,7 +625,7 @@ export function AgentBuilder() {
               {editingCrew === c ? (
                 <div className="p-1">
                   <CrewEditor crew={c} agents={cat.agents}
-                    types={cat.artifact_types}
+                    types={cat.artifact_types} users={cat.users}
                     onSaved={() => { setEditingCrew(null); loadCatalog() }}
                     onCancel={() => setEditingCrew(null)} />
                 </div>
@@ -589,6 +637,12 @@ export function AgentBuilder() {
                       {c.artifact_type}</span>
                     {!c.enabled &&
                       <span className="font-mono text-[10px] text-faint">disabled</span>}
+                    {c.visibility && c.visibility !== 'admin' && (
+                      <span className="rounded-full bg-accent/10 px-2 py-0.5 font-mono text-[10px] text-accent">
+                        {c.visibility === 'all'
+                          ? 'all users'
+                          : `${(c.visible_user_ids ?? []).length} users`}
+                      </span>)}
                     {c.publish &&
                       <span className="font-mono text-[10px] text-accent">→ drafts</span>}
                     <span className="ml-auto font-mono text-[10.5px] text-faint">
