@@ -9,6 +9,7 @@ creds() is called from the LLM door when a user-triggered call
 carries user_id; None → platform resolution unchanged.
 """
 import logging
+import os
 import time
 from typing import Optional
 
@@ -22,24 +23,60 @@ _cache: dict[str, tuple[float, Optional[dict]]] = {}
 # platform to hold a key for that provider, exposed via
 # platform_providers() so the picker can mark choices.
 MODEL_CATALOG = [
-    {"id": "gpt-4o-mini",      "label": "GPT-4o mini",
+    # ── OpenAI ─────────────────────────────────────────────────
+    {"id": "gpt-5.2-pro",      "label": "GPT-5.2 Pro — deep reasoning",
      "provider": "openai",    "vision": True},
-    {"id": "gpt-4o",           "label": "GPT-4o",
+    {"id": "gpt-5.2",          "label": "GPT-5.2 — strong general",
      "provider": "openai",    "vision": True},
-    {"id": "o4-mini",          "label": "o4-mini",
+    {"id": "gpt-5-mini",       "label": "GPT-5 mini — cheap capable",
      "provider": "openai",    "vision": True},
+    {"id": "gpt-5-nano",       "label": "GPT-5 nano — cheapest",
+     "provider": "openai",    "vision": True},
+    {"id": "o3",               "label": "o3 — reasoning flagship",
+     "provider": "openai",    "vision": True},
+    {"id": "o4-mini",          "label": "o4-mini — fast reasoning",
+     "provider": "openai",    "vision": True},
+    {"id": "gpt-4.1",          "label": "GPT-4.1 — big-context value",
+     "provider": "openai",    "vision": True},
+    {"id": "gpt-4o",           "label": "GPT-4o — reliable vision",
+     "provider": "openai",    "vision": True},
+    {"id": "gpt-4o-mini",      "label": "GPT-4o mini — default cheap",
+     "provider": "openai",    "vision": True},
+    # ── Anthropic ──────────────────────────────────────────────
+    {"id": "claude-sonnet-5",  "label": "Claude Sonnet 5.5 — best writer",
+     "provider": "anthropic", "vision": True},
+    {"id": "claude-opus-5",    "label": "Claude Opus 5.5 — deep analysis",
+     "provider": "anthropic", "vision": True},
+    {"id": "claude-haiku-5-5", "label": "Claude Haiku 5.5 — cheap fast",
+     "provider": "anthropic", "vision": True},
+    {"id": "claude-opus-4-6",  "label": "Claude Opus 4.6",
+     "provider": "anthropic", "vision": True},
+    {"id": "claude-sonnet-4-6","label": "Claude Sonnet 4.6",
+     "provider": "anthropic", "vision": True},
+    {"id": "claude-opus-4-5-20251101", "label": "Claude Opus 4.5",
+     "provider": "anthropic", "vision": True},
     {"id": "claude-sonnet-4-5-20250929", "label": "Claude Sonnet 4.5",
      "provider": "anthropic", "vision": True},
     {"id": "claude-haiku-4-5-20251001",  "label": "Claude Haiku 4.5",
      "provider": "anthropic", "vision": True},
-    {"id": "gemini-2.5-flash", "label": "Gemini 2.5 Flash",
+    # ── Google ─────────────────────────────────────────────────
+    {"id": "gemini-3-pro-preview",  "label": "Gemini 3 Pro — 1M context",
+     "provider": "gemini",    "vision": True},
+    {"id": "gemini-3-flash-preview","label": "Gemini 3 Flash — fast 1M",
      "provider": "gemini",    "vision": True},
     {"id": "gemini-2.5-pro",   "label": "Gemini 2.5 Pro",
      "provider": "gemini",    "vision": True},
+    {"id": "gemini-2.5-flash", "label": "Gemini 2.5 Flash — cheap fast",
+     "provider": "gemini",    "vision": True},
+    # ── DeepSeek ───────────────────────────────────────────────
+    {"id": "deepseek-chat",    "label": "DeepSeek V3.2 — cheapest strong",
+     "provider": "deepseek",  "vision": False},
+    {"id": "deepseek-reasoner","label": "DeepSeek R — cheap reasoning",
+     "provider": "deepseek",  "vision": False},
 ]
 
-PROVIDERS = ["openai", "anthropic", "gemini", "openrouter",
-             "custom"]
+PROVIDERS = ["openai", "anthropic", "gemini", "deepseek",
+             "openrouter", "custom"]
 
 
 def _hint(key: str) -> str:
@@ -160,4 +197,10 @@ def platform_providers() -> list[str]:
         out.append("openai")
     if cfg.get("anthropic_api_key"):
         out.append("anthropic")
+    # gemini/deepseek have no llm_admin_config columns — env-only keys;
+    # litellm reads them straight from os.environ on the call
+    if os.environ.get("GEMINI_API_KEY"):
+        out.append("gemini")
+    if os.environ.get("DEEPSEEK_API_KEY"):
+        out.append("deepseek")
     return out
