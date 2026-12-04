@@ -4,7 +4,8 @@ import { jobCatalog, jobRuns, systemHealth, auditLog,
          openFindings, feedbackItems, quarterBriefs, serviceCatalog,
          perfSummary, outcomeTone, customizationRequests,
          type JobRow, type ServiceRow } from '@/lib/admin'
-import { JobActions, RunAll, RecoveryActions } from '@/components/admin-jobs'
+import { JobActions, RunAll, RecoveryActions }
+  from '@/components/admin-jobs'
 import { ValidationRuns, FindingRow }
   from '@/components/validation-console'
 import { FeedbackRow } from '@/components/feedback-inbox'
@@ -250,6 +251,10 @@ async function AdminContent() {
           <a href="/admin/access"
              className="text-[11px] font-semibold uppercase tracking-wider text-muted hover:text-accent transition-colors">
             Access →
+          </a>
+          <a href="/admin/queue"
+             className="text-[11px] font-semibold uppercase tracking-wider text-muted hover:text-accent transition-colors">
+            Queue →
           </a>
           <RunAll />
         </div>
@@ -498,6 +503,12 @@ async function AdminContent() {
             </div>
           )
         })()}
+        <div className="pt-3">
+          <a href="/admin/queue"
+             className="text-[11px] font-semibold uppercase tracking-wider text-muted hover:text-accent transition-colors">
+            Queue watch → live ◌●✓ →
+          </a>
+        </div>
       </section>
 
       {/* data validation — each validator audits one pipeline layer

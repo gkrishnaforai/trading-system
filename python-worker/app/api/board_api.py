@@ -4141,6 +4141,22 @@ async def jobs_catalog():
         if st.get("running"):
             j["running"] = True
             j["started_at"] = st.get("started_at")
+    # cluster-visible state — queued markers and stream-worker running
+    # state ride the ts:jobstate hash, not this process's _jobs dict;
+    # merge it so ◌ queued / ● running surface for worker-executed
+    # runs too (same truth source /refresh/status uses)
+    try:
+        from app.workers import job_producer as _jp
+        snap = await asyncio.to_thread(_jp.jobstate_snapshot)
+        for j in jobs:
+            st = snap.get(j.get("name")) or {}
+            if st.get("status") == "queued":
+                j["status"] = "queued"
+            if st.get("running") and not j.get("running"):
+                j["running"] = True
+                j["started_at"] = st.get("started_at")
+    except Exception:
+        pass
     return {"jobs": jobs}
 
 
