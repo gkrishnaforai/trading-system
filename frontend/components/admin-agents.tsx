@@ -153,6 +153,22 @@ function AgentEditor({ agent, tools, onSaved, onCancel }: {
   })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const [cat, setCat] = useState<{
+    id: string; label: string; provider: string; vision?: boolean
+  }[]>([])
+  const [platformProvs, setPlatformProvs] = useState<string[]>([])
+
+  useEffect(() => {
+    fetch('/api/llm-prefs')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d) return
+        setCat(d.catalog || [])
+        setPlatformProvs(d.platform_providers || [])
+      })
+      .catch(() => {})
+  }, [])
+  const custom = f.model && !cat.some((m) => m.id === f.model)
 
   async function save() {
     setBusy(true); setErr('')
@@ -205,9 +221,26 @@ function AgentEditor({ agent, tools, onSaved, onCancel }: {
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="block">
           <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-faint">model</span>
-          <input className={`mt-1 ${inp}`} value={f.model ?? ''}
-            onChange={(e) => set('model', e.target.value || null)}
-            placeholder="default (settings)" />
+          <select className={`mt-1 ${inp}`} value={f.model ?? ''}
+            onChange={(e) => set('model', e.target.value || null)}>
+            <option value="">default (platform)</option>
+            {cat.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label} · {m.provider}
+                {platformProvs.includes(m.provider)
+                  ? '' : ' — no platform key'}
+              </option>
+            ))}
+            {custom && f.model &&
+              <option value={f.model}>custom: {f.model}</option>}
+          </select>
+          {f.model && (
+            <span className="font-mono text-[9px] text-faint">
+              {custom
+                ? 'custom model string — verify it exists on the provider'
+                : `needs ${cat.find((m) => m.id === f.model)?.provider} key — platform or the runner's BYOK`}
+            </span>
+          )}
         </label>
         <label className="block">
           <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-faint">temperature</span>
