@@ -71,7 +71,15 @@ _CONSTITUTION = (
     "carry its transaction classification — never say 'insider "
     "trading'. Distinguish GAAP vs non-GAAP whenever profitability or "
     "margins are stated. Always name the reporting period for any "
-    "financial figure.")
+    "financial figure. "
+    "REASONING RULES (non-negotiable): Forecasts, guidance and "
+    "analyst estimates are expectations — never present them as "
+    "reported results. A product demo or announcement is not "
+    "commercial deployment. Correlation is not causation — write "
+    "'associated with', never 'caused', without causal evidence. A "
+    "company press release proves what management said, not that it "
+    "is true. No investment conclusion may rest on a single metric. "
+    "Label interpretations as interpretations, not facts.")
 
 # {inputs.<key>} -> form field type. Anything else renders as text.
 _INPUT_TYPES = {
@@ -222,7 +230,7 @@ def _system_for(agent: dict) -> str:
 # ------------------------------------------------------------------ nodes
 
 _TOOL_LINE = re.compile(r"^\s*TOOL:\s*([\w\-]+)\s*(\{.*)?\s*$",
-                        re.DOTALL)
+                        re.MULTILINE)
 
 
 def _usage(r: Any) -> tuple[int, int]:
@@ -276,7 +284,7 @@ def _make_node(idx: int, agent: dict, task: str, ctx: dict
                 ptok += p
                 ctok += c
                 out = (r.choices[0].message.content or "").strip()
-                m = _TOOL_LINE.match(out)
+                m = _TOOL_LINE.search(out)
                 if not m:
                     break
                 tname, targs_raw = m.group(1), m.group(2)
@@ -363,13 +371,19 @@ def _artifact(kind: str, final_text: str) -> dict:
     return {"kind": kind, "body_md": txt}
 
 
-_VERDICT = re.compile(r"VERDICT:\s*(publish|block)", re.IGNORECASE)
+_VERDICT = re.compile(
+    r"(?:VERDICT|DECISION):\s*"
+    r"(publish|block|approved|approved_with_caveats|"
+    r"requires_revision|rejected)", re.IGNORECASE)
+_PUBLISH_OK = {"publish", "approved", "approved_with_caveats"}
 
 
 def _gate_verdict(step_rows: list[dict]) -> Optional[str]:
-    """The publish gate — the LAST 'VERDICT: publish|block' line across
-    step outputs wins. A crew that emits no verdict cannot publish
-    (safe default: unvalidated content stays un-published)."""
+    """The publish gate — the LAST 'VERDICT|DECISION: <state>' line
+    across step outputs wins. Accepts the simple publish|block
+    contract and the 4-state publication decision (APPROVED /
+    APPROVED_WITH_CAVEATS / REQUIRES_REVISION / REJECTED). A crew
+    that emits none cannot publish (safe default)."""
     verdict = None
     for s in step_rows or []:
         for line in (s.get("output_text") or "").splitlines():
@@ -538,11 +552,11 @@ def run_crew(crew_id: str, inputs: Optional[dict] = None,
             artifact["gate_verdict"] = verdict or "none"
         slug = None
         if artifact and crew.get("publish"):
-            if verdict != "publish":
+            if verdict not in _PUBLISH_OK:
                 artifact["publish_blocked"] = (
-                    "no VERDICT: publish from the validation step"
+                    "no publishable verdict from the validation step"
                     if not verdict else
-                    f"validation returned VERDICT: {verdict}")
+                    f"validation returned {verdict}")
             else:
                 try:
                     slug = _publish_draft(run_id, crew["name"],
