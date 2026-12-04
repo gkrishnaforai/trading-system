@@ -31,20 +31,29 @@ litellm.request_timeout = 60
 
 
 def llm_completion(*, timeout: int = 45, num_retries: int = 2,
-                   user_id: Optional[str] = None, **kw):
+                   user_id: Optional[str] = None, byok_only: bool = False,
+                   **kw):
     """All LLM calls go through here. Never raw litellm.completion
     in new code (see AGENTS.md).
 
     user_id marks a user-triggered call — their user_llm_prefs row
     applies: mode 'platform' swaps in their model pick (platform key,
     their spend), mode 'byok' passes their own api_key/base_url
-    straight to the provider (their account, never the proxy)."""
+    straight to the provider (their account, never the proxy).
+
+    byok_only refuses the platform fallback entirely — agent research
+    runs on the user's own key or fails fast, never on platform
+    spend."""
     cfg = llm_config.effective()
     if not cfg["enabled"]:
         raise ProviderDown("llm disabled by admin — all calls gated")
     llm_config.apply_env(cfg)
     from app.llm import byok
     creds = byok.creds(user_id) if user_id else None
+    if byok_only and not (creds and creds.get("api_key")):
+        raise ProviderDown(
+            "agent runs require your own provider key — set one under "
+            "BYOK in /settings")
     if creds and creds.get("api_key"):
         # BYOK — the user's own credentials, bypass platform routing
         kw["model"] = creds.get("model") or \

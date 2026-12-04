@@ -274,7 +274,8 @@ def _make_node(idx: int, agent: dict, task: str, ctx: dict
                                          if agent.get("temperature")
                                          is not None else 0.3),
                     "timeout": 120,
-                    "user_id": ctx.get("user_id")}
+                    "user_id": ctx.get("user_id"),
+                    "byok_only": True}
                 if model_used:
                     kw["model"] = model_used
                 mt = agent.get("max_tokens")

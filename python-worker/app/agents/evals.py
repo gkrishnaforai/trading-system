@@ -53,7 +53,7 @@ def _judge(rubric: str, artifact: dict, user_id: Optional[str]
                 {"role": "user",
                  "content": f"RUBRIC:\n{rubric}\n\nARTIFACT:\n"
                             f"{_artifact_text(artifact)[:12000]}"}],
-            timeout=60, user_id=user_id)
+            timeout=60, user_id=user_id, byok_only=True)
         txt = (r.choices[0].message.content or "").strip()
         m = re.search(r"\{.*\}", txt, re.DOTALL)
         j = json.loads(m.group(0) if m else txt)
