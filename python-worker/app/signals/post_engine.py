@@ -314,13 +314,14 @@ def list_posts(kind: str | None = None, limit: int = 50) -> list[dict]:
     if kind:
         rows = _q(
             "SELECT slug, kind, title, dek, symbols, as_of, published_at"
-            " FROM blog_posts WHERE kind=:k"
+            " FROM blog_posts WHERE kind=:k AND tier='public'"
             " ORDER BY published_at DESC LIMIT :n",
             {"k": kind, "n": limit})
     else:
         rows = _q(
             "SELECT slug, kind, title, dek, symbols, as_of, published_at"
-            " FROM blog_posts ORDER BY published_at DESC LIMIT :n",
+            " FROM blog_posts WHERE tier='public'"
+            " ORDER BY published_at DESC LIMIT :n",
             {"n": limit})
     for r in rows:
         r["as_of"] = str(r.get("as_of") or "")[:10]
@@ -331,7 +332,8 @@ def list_posts(kind: str | None = None, limit: int = 50) -> list[dict]:
 def get_post(slug: str) -> Optional[dict]:
     rows = _q(
         "SELECT slug, kind, title, dek, body_md, symbols, tier, as_of,"
-        " published_at FROM blog_posts WHERE slug=:s", {"s": slug})
+        " published_at FROM blog_posts WHERE slug=:s"
+        " AND tier='public'", {"s": slug})
     if not rows:
         return None
     r = rows[0]

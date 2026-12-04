@@ -3855,6 +3855,354 @@ async def llm_prefs_delete(user: dict = Depends(get_current_user)):
     return {"ok": True}
 
 
+# -- agent engine (admin) ----------------------------------------------
+# All /agents/* routes ride the frontend /api/admin proxy, which
+# role-gates admin before forwarding (same as /access/*). Run kicks
+# take Depends(get_current_user) anyway — the bearer token is
+# forwarded and the kicker's user_id carries BYOK into the run.
+
+
+@router.get("/agents/catalog")
+async def agents_catalog():
+    """Everything the builder page needs in one fetch: agents, crews,
+    the tool registry, artifact types, evals with latest scores."""
+    from app.agents import engine, tools
+    from app.database import db
+    agents = await asyncio.to_thread(
+        db.execute_query,
+        "SELECT id, name, role, goal, backstory, system_prompt,"
+        " model, tools, max_tool_calls, temperature, enabled,"
+        " updated_at FROM agents ORDER BY name", {})
+    crews = await asyncio.to_thread(
+        db.execute_query,
+        "SELECT id, name, description, artifact_type, steps,"
+        " publish, schedule_cron, enabled, updated_at"
+        " FROM agent_crews ORDER BY name", {})
+    evals = await asyncio.to_thread(
+        db.execute_query,
+        "SELECT e.id, e.crew_id, e.name, e.inputs, e.checks,"
+        " e.enabled,"
+        " (SELECT er.score FROM agent_eval_runs er"
+        "  WHERE er.eval_id = e.id ORDER BY er.created_at DESC"
+        "  LIMIT 1) AS latest_score,"
+        " (SELECT er.created_at FROM agent_eval_runs er"
+        "  WHERE er.eval_id = e.id ORDER BY er.created_at DESC"
+        "  LIMIT 1) AS latest_at"
+        " FROM agent_evals e ORDER BY e.name", {})
+    def _fix(r):
+        d = dict(r)
+        d["id"] = str(d["id"])
+        for k in ("tools", "steps", "inputs", "checks"):
+            if isinstance(d.get(k), str):
+                d[k] = json.loads(d[k])
+        if d.get("crew_id"):
+            d["crew_id"] = str(d["crew_id"])
+        if d.get("updated_at"):
+            d["updated_at"] = str(d["updated_at"])
+        if d.get("latest_at"):
+            d["latest_at"] = str(d["latest_at"])
+        return d
+    return {"agents": [_fix(a) for a in agents],
+            "crews": [_fix(c) for c in crews],
+            "evals": [_fix(e) for e in evals],
+            "tools": [{"name": n, "desc": t["desc"]}
+                      for n, t in tools.TOOLS.items()],
+            "artifact_types": ["analysis", "blog_post",
+                               "video_script", "brief"]}
+
+
+@router.put("/agents/agent")
+async def agent_upsert(body: dict):
+    """Create/update an agent row. name is the identity; supplying an
+    id updates that row (rename allowed)."""
+    from app.database import db
+    aid = body.get("id")
+    name = (body.get("name") or "").strip()
+    if not name:
+        raise HTTPException(400, "name required")
+    fields = {
+        "n": name,
+        "r": (body.get("role") or "").strip(),
+        "g": (body.get("goal") or "").strip(),
+        "b": (body.get("backstory") or "").strip(),
+        "s": (body.get("system_prompt") or "").strip(),
+        "m": (body.get("model") or "").strip() or None,
+        "t": json.dumps(body.get("tools") or []),
+        "tc": int(body.get("max_tool_calls") or 6),
+        "tp": float(body.get("temperature")
+                    if body.get("temperature") is not None else 0.3),
+        "e": bool(body.get("enabled", True))}
+    if aid:
+        fields["i"] = aid
+        await asyncio.to_thread(db.execute_update,
+            "UPDATE agents SET name=:n, role=:r, goal=:g,"
+            " backstory=:b, system_prompt=:s, model=:m, tools=:t,"
+            " max_tool_calls=:tc, temperature=:tp, enabled=:e,"
+            " updated_at=now() WHERE id=:i", fields)
+    else:
+        await asyncio.to_thread(db.execute_update,
+            "INSERT INTO agents (name, role, goal, backstory,"
+            " system_prompt, model, tools, max_tool_calls,"
+            " temperature, enabled) VALUES"
+            " (:n,:r,:g,:b,:s,:m,:t,:tc,:tp,:e)"
+            " ON CONFLICT (name) DO UPDATE SET role=:r, goal=:g,"
+            " backstory=:b, system_prompt=:s, model=:m, tools=:t,"
+            " max_tool_calls=:tc, temperature=:tp, enabled=:e,"
+            " updated_at=now()", fields)
+    return {"ok": True}
+
+
+@router.delete("/agents/agent/{agent_id}")
+async def agent_delete(agent_id: str):
+    from app.database import db
+    await asyncio.to_thread(
+        db.execute_update,
+        "DELETE FROM agents WHERE id=:i", {"i": agent_id})
+    return {"ok": True}
+
+
+@router.put("/agents/crew")
+async def crew_upsert(body: dict):
+    """Create/update a crew + (re)register its crew-<id> job so the
+    schedule field goes live immediately."""
+    from app.agents import engine
+    from app.database import db
+    cid = body.get("id")
+    name = (body.get("name") or "").strip()
+    steps = body.get("steps") or []
+    if not name or not isinstance(steps, list):
+        raise HTTPException(400, "name + steps list required")
+    cron = (body.get("schedule_cron") or "").strip() or None
+    fields = {
+        "n": name,
+        "d": (body.get("description") or "").strip(),
+        "a": body.get("artifact_type") or "analysis",
+        "s": json.dumps(steps),
+        "p": bool(body.get("publish")),
+        "c": cron,
+        "e": bool(body.get("enabled", True))}
+    if cid:
+        fields["i"] = cid
+        await asyncio.to_thread(db.execute_update,
+            "UPDATE agent_crews SET name=:n, description=:d,"
+            " artifact_type=:a, steps=:s, publish=:p,"
+            " schedule_cron=:c, enabled=:e, updated_at=now()"
+            " WHERE id=:i", fields)
+    else:
+        await asyncio.to_thread(db.execute_update,
+            "INSERT INTO agent_crews (name, description,"
+            " artifact_type, steps, publish, schedule_cron, enabled)"
+            " VALUES (:n,:d,:a,:s,:p,:c,:e)"
+            " ON CONFLICT (name) DO UPDATE SET description=:d,"
+            " artifact_type=:a, steps=:s, publish=:p,"
+            " schedule_cron=:c, enabled=:e, updated_at=now()",
+            fields)
+    await asyncio.to_thread(engine.sync_crew_jobs)
+    return {"ok": True}
+
+
+@router.delete("/agents/crew/{crew_id}")
+async def crew_delete(crew_id: str):
+    from app.agents import engine
+    from app.database import db
+    await asyncio.to_thread(
+        db.execute_update,
+        "DELETE FROM agent_crews WHERE id=:i", {"i": crew_id})
+    await asyncio.to_thread(engine.sync_crew_jobs)
+    return {"ok": True}
+
+
+@router.post("/agents/crews/{crew_id}/run")
+async def crew_run(crew_id: str, body: dict = None,
+                   user: dict = Depends(get_current_user)):
+    """Kick a crew run — pre-inserts a 'queued' run row (the board
+    shows it instantly), then fires crew-<id> through the job seam.
+    The kicker's user_id rides in: their BYOK pays when set."""
+    from app.agents import engine
+    from app.database import db
+    crew = await asyncio.to_thread(engine.load_crew, crew_id)
+    if not crew:
+        raise HTTPException(404, "crew not found")
+    if not crew.get("enabled"):
+        raise HTTPException(400, "crew disabled")
+    run_id = str(uuid.uuid4())
+    inputs = (body or {}).get("inputs") or {}
+    await asyncio.to_thread(db.execute_update,
+        "INSERT INTO agent_runs"
+        " (id, crew_id, crew_name, status, trigger, user_id, inputs)"
+        " VALUES (:i,:c,:n,'queued','manual',:u,:inp)",
+        {"i": run_id, "c": crew_id, "n": crew["name"],
+         "u": user["id"],
+         "inp": json.dumps(inputs, default=str)})
+    status = await dispatch_named_job(
+        f"crew-{crew_id}",
+        {"run_id": run_id, "inputs": inputs,
+         "_user_id": user["id"]})
+    return {"run_id": run_id, "status": status}
+
+
+@router.get("/agents/runs")
+async def agent_runs(crew_id: str | None = None, limit: int = 20):
+    """Live board rows — the run ledger the UI polls."""
+    from app.database import db
+    where = "WHERE crew_id=:c" if crew_id else ""
+    params = {"n": min(int(limit), 100)}
+    if crew_id:
+        params["c"] = crew_id
+    rows = await asyncio.to_thread(
+        db.execute_query,
+        f"SELECT id, crew_id, crew_name, status, trigger, inputs,"
+        f" artifact_kind, tokens_prompt + tokens_completion AS tokens,"
+        f" error, trace_id, created_at, started_at, finished_at"
+        f" FROM agent_runs {where}"
+        f" ORDER BY created_at DESC LIMIT :n", params)
+    out = []
+    for r in rows:
+        d = dict(r)
+        for k in ("id", "crew_id"):
+            if d.get(k):
+                d[k] = str(d[k])
+        for k in ("created_at", "started_at", "finished_at"):
+            if d.get(k):
+                d[k] = str(d[k])
+        if isinstance(d.get("inputs"), str):
+            d["inputs"] = json.loads(d["inputs"])
+        out.append(d)
+    return {"runs": out}
+
+
+@router.get("/agents/runs/{run_id}")
+async def agent_run_detail(run_id: str):
+    """One run + its step timeline (the trace view)."""
+    from app.database import db
+    runs = await asyncio.to_thread(
+        db.execute_query,
+        "SELECT id, crew_id, crew_name, status, trigger, inputs,"
+        " artifact, artifact_kind, tokens_prompt,"
+        " tokens_completion, error, trace_id, created_at,"
+        " started_at, finished_at FROM agent_runs WHERE id=:i",
+        {"i": run_id})
+    if not runs:
+        raise HTTPException(404, "run not found")
+    steps = await asyncio.to_thread(
+        db.execute_query,
+        "SELECT step_index, agent_name, status, input_text,"
+        " output_text, model, tool_calls, tokens_prompt,"
+        " tokens_completion, duration_s, error, created_at"
+        " FROM agent_run_steps WHERE run_id=:i"
+        " ORDER BY step_index", {"i": run_id})
+    d = dict(runs[0])
+    for k in ("id", "crew_id"):
+        if d.get(k):
+            d[k] = str(d[k])
+    for k in ("created_at", "started_at", "finished_at"):
+        if d.get(k):
+            d[k] = str(d[k])
+    for k in ("inputs", "artifact"):
+        if isinstance(d.get(k), str):
+            d[k] = json.loads(d[k])
+    out_steps = []
+    for s in steps:
+        sd = dict(s)
+        if isinstance(sd.get("tool_calls"), str):
+            sd["tool_calls"] = json.loads(sd["tool_calls"])
+        if sd.get("created_at"):
+            sd["created_at"] = str(sd["created_at"])
+        out_steps.append(sd)
+    d["steps"] = out_steps
+    # draft publish state for blog artifacts
+    slug = (d.get("artifact") or {}).get("draft_slug")
+    if slug:
+        rows = await asyncio.to_thread(
+            db.execute_query,
+            "SELECT tier FROM blog_posts WHERE slug=:s",
+            {"s": slug})
+        d["draft_tier"] = rows[0]["tier"] if rows else None
+    return d
+
+
+@router.post("/agents/runs/{run_id}/publish")
+async def agent_run_publish(run_id: str):
+    """Flip a draft artifact live — tier draft -> public."""
+    from app.database import db
+    runs = await asyncio.to_thread(
+        db.execute_query,
+        "SELECT artifact FROM agent_runs WHERE id=:i",
+        {"i": run_id})
+    if not runs:
+        raise HTTPException(404, "run not found")
+    art = runs[0]["artifact"]
+    art = json.loads(art) if isinstance(art, str) else art
+    slug = (art or {}).get("draft_slug")
+    if not slug:
+        raise HTTPException(400, "run has no draft artifact")
+    await asyncio.to_thread(
+        db.execute_update,
+        "UPDATE blog_posts SET tier='public' WHERE slug=:s",
+        {"s": slug})
+    return {"ok": True, "slug": slug}
+
+
+@router.put("/agents/eval")
+async def eval_upsert(body: dict):
+    from app.database import db
+    cid = body.get("crew_id")
+    name = (body.get("name") or "").strip()
+    if not cid or not name:
+        raise HTTPException(400, "crew_id + name required")
+    fields = {"c": cid, "n": name,
+              "i": json.dumps(body.get("inputs") or {}),
+              "ch": json.dumps(body.get("checks") or []),
+              "e": bool(body.get("enabled", True))}
+    if body.get("id"):
+        fields["id"] = body["id"]
+        await asyncio.to_thread(db.execute_update,
+            "UPDATE agent_evals SET crew_id=:c, name=:n, inputs=:i,"
+            " checks=:ch, enabled=:e WHERE id=:id", fields)
+    else:
+        await asyncio.to_thread(db.execute_update,
+            "INSERT INTO agent_evals (crew_id, name, inputs, checks,"
+            " enabled) VALUES (:c,:n,:i,:ch,:e)", fields)
+    return {"ok": True}
+
+
+@router.delete("/agents/eval/{eval_id}")
+async def eval_delete(eval_id: str):
+    from app.database import db
+    await asyncio.to_thread(
+        db.execute_update,
+        "DELETE FROM agent_evals WHERE id=:i", {"i": eval_id})
+    return {"ok": True}
+
+
+@router.post("/agents/evals/{eval_id}/run")
+async def eval_run(eval_id: str,
+                   user: dict = Depends(get_current_user)):
+    """Kick the eval's fixture through its crew — the run scores
+    itself at completion via eval_id carried in params."""
+    from app.agents import evals
+    from app.database import db
+    ev = await asyncio.to_thread(evals.load, eval_id)
+    if not ev:
+        raise HTTPException(404, "eval not found")
+    if f"crew-{ev['crew_id']}" not in JOBS:
+        raise HTTPException(400, "crew disabled or missing")
+    run_id = str(uuid.uuid4())
+    await asyncio.to_thread(db.execute_update,
+        "INSERT INTO agent_runs (id, crew_id, crew_name, status,"
+        " trigger, user_id, inputs)"
+        " SELECT :i, id, name, 'queued', 'eval', :u, :inp"
+        " FROM agent_crews WHERE id=:c",
+        {"i": run_id, "u": user["id"],
+         "inp": json.dumps(ev["inputs"], default=str),
+         "c": ev["crew_id"]})
+    status = await dispatch_named_job(
+        f"crew-{ev['crew_id']}",
+        {"run_id": run_id, "inputs": ev["inputs"],
+         "_user_id": user["id"], "_eval_id": eval_id})
+    return {"run_id": run_id, "status": status}
+
+
 @router.post("/symbol/{sym}/fundamentals-refresh")
 async def symbol_fundamentals_refresh(sym: SymPath):
     """On-demand: rebuild this symbol's flywheel from the provider

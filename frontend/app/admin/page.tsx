@@ -256,6 +256,10 @@ async function AdminContent() {
              className="text-[11px] font-semibold uppercase tracking-wider text-muted hover:text-accent transition-colors">
             Queue →
           </a>
+          <a href="/admin/agents"
+             className="text-[11px] font-semibold uppercase tracking-wider text-muted hover:text-accent transition-colors">
+            Agents →
+          </a>
           <RunAll />
         </div>
       </header>

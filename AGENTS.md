@@ -775,3 +775,37 @@ user experiences.
 
 A disclaimer must never be treated as a substitute for required
 registration, licensing, disclosure, or regulatory compliance.
+
+## Agent engine (app/agents/engine.py)
+
+One brain for all agentic work — three nouns only:
+
+- **agent** = DB row (`agents`): name + role/goal/backstory/
+  system_prompt + model + tool names. Editing = row write.
+- **crew** = DB row (`agent_crews`): ordered steps [{agent, task}]
+  + artifact_type + optional schedule_cron. The engine compiles a
+  crew into a LangGraph StateGraph (START→step1→…→END) per run.
+  Orchestration between steps is the fixed pipeline; inside a step
+  the agent choreographs its own tool calls (ReAct-lite `TOOL:`
+  protocol, capped by max_tool_calls).
+- **run** = agent_runs + agent_run_steps rows — that table IS the
+  trace timeline (input, tool calls, model, tokens per step).
+
+Task templates render `{inputs.x}` / `{prev}` / `{outputs.<agent>}`
+only — literal JSON braces in prompts pass through.
+
+Job seam: each enabled crew registers `JOBS['crew-<id>']` via
+`engine.sync_crew_jobs()` (called from scheduler.sync_registry +
+crew writes) → scheduling, queue-watch, dedupe, ledger all reuse
+the existing job machinery. Manual kick = `dispatch_named_job(
+'crew-<id>', {run_id, inputs, _user_id})`; scheduled fire creates
+its own run row. user_id rides to llm_completion → BYOK applies.
+
+LLM calls still go through `llm_completion` (AGENTS.md rule).
+Tools live in `app/agents/tools.py` (read-only, ~3KB clamped
+results). Langfuse mirrors run events via `app/agents/trace.py` —
+no-op until LANGFUSE_PUBLIC_KEY/SECRET_KEY env + `pip install
+langfuse` land. Evals: `agent_evals` checks score finished runs
+(deterministic + llm_judge seam). blog_post artifacts with
+crew.publish write blog_posts tier='draft' — invisible until an
+admin flips tier='public' (post_engine filters tier='public').

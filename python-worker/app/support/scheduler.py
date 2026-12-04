@@ -229,6 +229,11 @@ def sync_registry() -> int:
         " VALUES ('all','REFRESH EVERYTHING','box')"
         " ON CONFLICT (name) DO UPDATE SET label='REFRESH EVERYTHING',"
         " kind='box'")
+    try:
+        from app.agents import engine as _agent_engine
+        n += _agent_engine.sync_crew_jobs()
+    except Exception as exc:
+        logger.warning("crew job sync skipped: %s", exc)
     return n
 
 
