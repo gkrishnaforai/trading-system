@@ -5,22 +5,10 @@ import { pickError } from '@/lib/errors'
 
 export const TEMPLATES = [
   {
-    id: 'future-leaders',
-    name: 'Future Leaders',
-    desc: 'Identify emerging companies and accelerating industries before consensus catches up.',
-    seed: 'Find the next generation of leaders in ',
-  },
-  {
     id: 'portfolio-guardian',
     name: 'Portfolio Guardian',
     desc: 'Monitor your holdings for fundamental deterioration, valuation risk and changing conditions.',
     seed: 'Watch my holdings for ',
-  },
-  {
-    id: 'opportunity-radar',
-    name: 'Opportunity Radar',
-    desc: 'Find attractive entry points using business quality, valuation and technical confirmation.',
-    seed: 'Alert me when quality companies in ',
   },
   {
     id: 'custom',
@@ -59,7 +47,7 @@ export function CustomizeForm(
   const valid = TEMPLATES.some((t) => t.id === initialTemplate)
   const validRole = ROLES.some((r) => r[0] === initialRole)
   const [template, setTemplate] =
-    useState<string>(valid ? initialTemplate! : 'future-leaders')
+    useState<string>(valid ? initialTemplate! : 'portfolio-guardian')
   const [prompt, setPrompt] = useState(initialPrompt ?? '')
   const [focus, setFocus] = useState(initialFocus ?? '')
   const [cadence, setCadence] = useState('event-driven')
