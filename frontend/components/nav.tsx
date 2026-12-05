@@ -11,6 +11,7 @@ export function Nav() {
   const router = useRouter()
   const [role, setRole] = useState<string | null>(null)
   const [surfaces, setSurfaces] = useState<string[] | null>(null)
+  const [identity, setIdentity] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [verified, setVerified] = useState<boolean | null>(null)
   const [resent, setResent] = useState(false)
@@ -24,6 +25,7 @@ export function Nav() {
         setRole(u?.role ?? null)
         setSurfaces(Array.isArray(u?.surfaces) ? u.surfaces : null)
         setVerified(u?.emailVerified ?? null)
+        setIdentity(u?.username ?? u?.email ?? null)
       })
       .catch(() => { })
       .finally(() => setLoaded(true))
@@ -134,12 +136,20 @@ export function Nav() {
             </Link>
           )}
           {role && role !== 'anonymous' && (
-            <button
-              onClick={signOut}
-              className="ml-1 px-2 py-1.5 text-[12.5px] font-medium text-faint transition-colors hover:text-ink"
-            >
-              Sign out
-            </button>
+            <>
+              <span
+                className="ml-1 hidden max-w-[10rem] truncate px-1 py-1.5 text-[12.5px] font-medium text-ink sm:inline"
+                title={identity ?? ''}
+              >
+                {identity}
+              </span>
+              <button
+                onClick={signOut}
+                className="px-2 py-1.5 text-[12.5px] font-medium text-faint transition-colors hover:text-ink"
+              >
+                Sign out
+              </button>
+            </>
           )}
           {loaded && !role && (
             <>

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { pickError } from '@/lib/errors'
 
 const KINDS = [
   ['bug', 'Report a bug', 'something looks wrong or broken'],
@@ -38,8 +39,7 @@ export function FeedbackForm() {
       })
       const j = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setErr(j?.error ?? j?.detail ??
-          `couldn't submit (${res.status}) — please try again`)
+        setErr(pickError(j, res.status))
         setState('err')
         return
       }

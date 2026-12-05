@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { Nav } from '@/components/nav'
 import { Logo } from '@/components/logo'
+import { ErrorReporter } from '@/components/error-reporter'
 import './globals.css'
 
 export const metadata: Metadata = {
@@ -30,6 +31,7 @@ export default function RootLayout({
         />
       </head>
       <body className="bg-canvas text-ink font-sans antialiased">
+        <ErrorReporter />
         <Nav />
         {children}
         {/* persistent legal disclosure — "not investment advice" must

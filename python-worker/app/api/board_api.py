@@ -16,7 +16,7 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import (HTTPAuthorizationCredentials,
                               HTTPBearer)
 from pydantic import BaseModel, Field
@@ -7475,3 +7475,101 @@ async def validation_findings_resolve(
         detail={"mode": mode, "fingerprints": fps,
                 "note": (body.get("note") or "")[:200]})
     return {"ok": True, "mode": mode, "count": n}
+
+
+# ── app_errors — the error ledger behind the admin runbook ───────────
+# Three surfaces share one table (286_app_errors.sql):
+#   POST /errors           — ingest; the frontend reports every error
+#                            it SHOWS (plus unhandled ones) so the UI's
+#                            failure surface is visible to ops
+#   GET  /errors           — admin list via the /api/admin proxy gate
+#   POST /errors/{id}/...  — resolve + runbook note, admin-gated
+
+@router.post("/errors")
+async def errors_ingest(request: Request, body: dict):
+    """Client-reported error — the UI journals every failure it shows.
+    Identity comes from the bearer token when present (verified
+    server-side); client-sent identity fields are ignored — a report
+    can't impersonate anyone."""
+    from app.database import db
+    from app.utils import errlog
+    b = body or {}
+    uid = email = role = None
+    auth = request.headers.get("authorization", "") if request else ""
+    if auth.startswith("Bearer "):
+        try:
+            from app.utils.auth import verify_token
+            p = verify_token(auth[7:])
+            uid, email, role = (p.get("sub"), p.get("email"),
+                                p.get("role"))
+        except HTTPException:
+            pass                      # report still lands, unattributed
+    errlog.journal_error(
+        db, kind=str(b.get("kind") or "client")[:20],
+        message=str(b.get("message") or "")[:300],
+        api_path=str(b.get("api_path") or "")[:300] or None,
+        page_path=str(b.get("page_path") or "")[:200] or None,
+        http_status=int(b["http_status"])
+            if b.get("http_status") else None,
+        ref=str(b.get("ref") or "")[:20] or None,
+        user_id=uid, email=email, role=role,
+        user_agent=request.headers.get("user-agent") if request else None,
+        detail=b.get("detail")
+            if isinstance(b.get("detail"), dict) else
+            {"raw": str(b.get("detail"))[:2000]})
+    return {"ok": True}
+
+
+@router.get("/errors")
+async def errors_list(open_only: int = 1, limit: int = 50):
+    """Error ledger for the admin runbook — grouped by signature with
+    occurrence counts so a flood reads as one row, not a hundred."""
+    from app.database import db
+    lim = max(1, min(int(limit or 50), 200))
+    where = "resolved_at IS NULL" if open_only else "1=1"
+    rows = await asyncio.to_thread(
+        db.execute_query,
+        f"""SELECT id, signature, kind, ref, page_path, api_path,
+                   http_status, message, detail, user_id, email, role,
+                   occurrences, first_seen, last_seen, resolved_at,
+                   resolved_by, resolution_note, admin_note
+              FROM app_errors WHERE {where}
+             ORDER BY last_seen DESC LIMIT :lim""",
+        {"lim": lim})
+    return {"errors": rows}
+
+
+@router.post("/errors/{error_id}/resolve")
+async def errors_resolve(error_id: int, body: dict | None = None,
+                         current_user: dict = Depends(get_current_user)):
+    """Close an error — resolution_note says what fixed it. A
+    recurrence of the same signature reopens the row automatically."""
+    from app.database import db
+    b = body or {}
+    n = await asyncio.to_thread(
+        db.execute_update,
+        """UPDATE app_errors SET resolved_at = now(),
+             resolved_by = :by, resolution_note = :rn
+           WHERE id = :i""",
+        {"by": str(current_user.get("id")),
+         "rn": (b.get("note") or "")[:500], "i": int(error_id)})
+    if not n:
+        raise HTTPException(404, "error row not found")
+    return {"ok": True}
+
+
+@router.post("/errors/{error_id}/note")
+async def errors_note(error_id: int, body: dict | None = None,
+                      current_user: dict = Depends(get_current_user)):
+    """admin_note — the runbook steps. Independent of resolve: the note
+    stays attached to the signature so the NEXT occurrence shows the
+    fix that worked before."""
+    from app.database import db
+    b = body or {}
+    n = await asyncio.to_thread(
+        db.execute_update,
+        "UPDATE app_errors SET admin_note = :n WHERE id = :i",
+        {"n": (b.get("note") or "")[:2000], "i": int(error_id)})
+    if not n:
+        raise HTTPException(404, "error row not found")
+    return {"ok": True}

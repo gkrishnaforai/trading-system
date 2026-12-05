@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { sessionUserFromToken } from '@/lib/auth/provider'
+import { decodeClaims } from '@/lib/auth/claims'
 
 /** Route gate — reads the mp_token session cookie; the active
     provider's claim mapping turns it into a SessionUser (signature
@@ -16,7 +17,9 @@ import { sessionUserFromToken } from '@/lib/auth/provider'
 const PUBLIC_PATHS = ['/login', '/signup', '/terms', '/verify',
   '/forgot-password', '/forgot-username', '/reset-password',
   '/customize', '/pro', '/explore']
-const PUBLIC_API = ['/api/auth/', '/api/health', '/api/customize']
+const PUBLIC_API = ['/api/auth/', '/api/health', '/api/customize',
+  // anonymous-safe ingest — logged-out users' errors count too
+  '/api/errors']
 /** Auth-only pages a live session should bounce out of — distinct
     from PUBLIC_PATHS, which includes the open intake/marketing
     surfaces (/customize, /pro) that signed-in users may also use. */
@@ -60,6 +63,9 @@ const ALWAYS_ALLOWED = [
   '/api/me', '/api/auth/', '/api/health', '/api/data-mode',
   '/api/feedback', '/feedback', '/terms', '/api/portfolio/',
   '/customize', '/api/customize', '/pro', '/api/llm-prefs',
+  // every session must be able to journal the errors it sees —
+  // a surface-restricted user still hits failures
+  '/api/errors',
   // the 'chart' surface grants /chart the page; this proxy route
   // enforces the same claim server-side (its own 403, not
   // middleware's) since '/api/chart/' wouldn't match 'chart-read'
@@ -82,7 +88,43 @@ function allowedPaths(u: { role?: string; surfaces?: string[] } | null) {
   return ROLE_ALLOWED[role] ?? BASIC_ALLOWED
 }
 
-export function middleware(req: NextRequest) {
+/** Sliding-session policy — a token older than this many seconds
+    gets swapped for a fresh mint on the next request. Active users
+    never hit the hard expiry (email-style); idle past the token
+    lifetime still lands on /login. The worker's refresh endpoint
+    re-stamps role/surfaces, so permission changes propagate on the
+    next refresh instead of waiting for a full re-login. */
+const REFRESH_AFTER_S = 24 * 3600
+const WORKER =
+  process.env.WORKER_URL || process.env.NEXT_PUBLIC_WORKER_URL ||
+  'http://localhost:8001'
+
+async function maybeRefresh(
+  token: string, res: NextResponse,
+): Promise<void> {
+  const iat = decodeClaims(token)?.iat
+  if (typeof iat !== 'number' ||
+      Date.now() / 1000 - iat < REFRESH_AFTER_S) return
+  try {
+    const r = await fetch(
+      `${WORKER}/api/v2/portfolio/users/session/refresh`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(5_000),
+      })
+    if (!r.ok) return                    // old token still works —
+                                         // refresh is opportunistic
+    const j = (await r.json()) as { access_token?: string }
+    if (j.access_token) {
+      res.cookies.set('mp_token', j.access_token, {
+        httpOnly: true, sameSite: 'lax', path: '/',
+        maxAge: 60 * 60 * 24 * 7,
+      })
+    }
+  } catch { /* worker unreachable — the session rolls on anyway */ }
+}
+
+export async function middleware(req: NextRequest) {
   const path = req.nextUrl.pathname
   const token = req.cookies.get('mp_token')?.value ?? ''
   const session = token ? sessionUserFromToken(token) : null
@@ -143,7 +185,9 @@ export function middleware(req: NextRequest) {
     return NextResponse.redirect(url)
   }
 
-  return NextResponse.next()
+  const res = NextResponse.next()
+  await maybeRefresh(token, res)
+  return res
 }
 
 export const config = {

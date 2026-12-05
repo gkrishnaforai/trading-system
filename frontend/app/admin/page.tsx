@@ -2,7 +2,7 @@ import { requireAdmin } from '@/lib/auth'
 import { jobCatalog, jobRuns, systemHealth, auditLog,
          jobQueueStatus, validationValidators, validationRuns,
          openFindings, feedbackItems, quarterBriefs, serviceCatalog,
-         perfSummary, outcomeTone, customizationRequests,
+         perfSummary, outcomeTone, customizationRequests, appErrors,
          type JobRow, type ServiceRow } from '@/lib/admin'
 import { JobActions, RunAll, RecoveryActions }
   from '@/components/admin-jobs'
@@ -14,6 +14,7 @@ import { GuidanceBackfill } from '@/components/guidance-backfill'
 import AdminFv from '@/components/admin-fv'
 import { AdminLlm } from '@/components/admin-llm'
 import { AdminPlatform } from '@/components/admin-platform'
+import { AppErrors } from '@/components/app-errors'
 
 export const dynamic = 'force-dynamic'
 
@@ -207,7 +208,7 @@ function safe<T>(p: Promise<T>, fb: T): Promise<T> {
 
 async function AdminContent() {
   const [jobs, runs, health, audit, queue, validators, vruns,
-         findings, feedback, czreqs, briefs, services, perf] =
+         findings, feedback, czreqs, briefs, services, perf, errs] =
     await Promise.all([
     safe(jobCatalog(), []), safe(jobRuns(20), []),
     safe(systemHealth(), null), safe(auditLog(40), []),
@@ -217,6 +218,7 @@ async function AdminContent() {
     safe(customizationRequests('new'), []),
     safe(quarterBriefs(), []),
     safe(serviceCatalog(), []), safe(perfSummary(24), null),
+    safe(appErrors(true, 50), []),
   ])
 
   const criticalOpen =
@@ -308,6 +310,22 @@ async function AdminContent() {
             <RecoveryActions pending={queued} />
           </span>
         </div>
+      </section>
+
+      {/* error ledger — every failure the UI shows (client + api 5xx)
+          journaled into app_errors, grouped by signature. admin_note
+          is the runbook: the fix that worked persists and shows the
+          next time the signature fires. */}
+      <section className="mb-6 rounded-xl border border-hairline bg-card px-5 py-4">
+        <div className="flex items-baseline justify-between">
+          <span className="text-[11px] uppercase tracking-[0.2em] text-faint">
+            Error runbook
+          </span>
+          <span className="font-mono text-[11px] text-faint">
+            {errs.length} open · grouped by signature
+          </span>
+        </div>
+        <AppErrors errors={errs} />
       </section>
 
       {/* slow requests — the request_perf_log ledger the timing

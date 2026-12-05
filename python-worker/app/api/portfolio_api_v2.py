@@ -454,6 +454,33 @@ async def login_user(login_data: LoginRequest, request: Request,
         )
     )
 
+@router.post("/users/session/refresh")
+async def session_refresh(current_user: dict = Depends(get_current_user),
+                          db=Depends(get_db)):
+    """Sliding session — swap a live token for a fresh mint. Called by
+    the frontend middleware once a token ages past ~24h: active users
+    stay signed in indefinitely (the cookie rolls), idle >session-days
+    still lands on login — the email-style model.
+
+    get_current_user already enforces expiry + the revocation checks
+    (is_active / watermark / jti), so a revoked session can't renew
+    itself. The fresh token re-stamps role + surfaces from the roles
+    row — permission changes propagate on the next refresh instead of
+    waiting for a full re-login. Same jti → the session's journal row
+    (device/ip + per-session revoke) stays continuous."""
+    rows = db.execute_query_positional(
+        """SELECT id, username, email, full_name, role, is_active,
+                  email_verified, created_at
+             FROM users WHERE id = $1""",
+        [current_user["id"]])
+    if not rows:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED,
+                            "session expired — sign in again")
+    return {"access_token": _session_token(
+                rows[0], jti=current_user.get("jti")),
+            "token_type": "bearer"}
+
+
 class VerifyRequest(BaseModel):
     token: str
 

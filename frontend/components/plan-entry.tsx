@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { pickError } from '@/lib/errors'
 
 type Draft = {
   symbol: string
@@ -46,7 +47,7 @@ export function OpenPlanButton({
         setMsg(`plan #${j.id} open`)
       } else {
         setState('err')
-        setMsg(String(j?.error ?? 'failed'))
+        setMsg(pickError(j, res.status))
       }
     } catch {
       setState('err')

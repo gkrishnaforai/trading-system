@@ -833,3 +833,10 @@ langfuse` land. Evals: `agent_evals` checks score finished runs
 (deterministic + llm_judge seam). blog_post artifacts with
 crew.publish write blog_posts tier='draft' — invisible until an
 admin flips tier='public' (post_engine filters tier='public').
+
+## Error handling contract
+- Low-level code raises native exceptions — never returns error strings inside data, never catches-and-swallows.
+- Routers translate domain errors into `HTTPException(4xx, detail=...)` — `detail` on <500 IS the user-facing message, write it for a person.
+- Never `HTTPException(5xx, detail=str(e))` — the global handler in api_server.py sanitizes any ≥500 detail to generic copy + a `ref`, and journals the raw text into `app_errors` (kind='api').
+- Frontend: `pickError(j, res.status)` for parsed bodies, `resError(res)`/`friendlyError(res)` for Responses — never render raw `j?.error`/`j?.detail` on a 5xx. 401s redirect to /login automatically inside friendlyError.
+- Every error the UI shows is journaled to `app_errors` (signature-deduped); the admin "Error runbook" card on /admin is the triage surface — resolve with `resolution_note`, persist fix steps in `admin_note`.

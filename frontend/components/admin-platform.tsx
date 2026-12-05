@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { pickError } from '@/lib/errors'
 
 type PlatformConfig = {
   app_url?: string
@@ -49,7 +50,7 @@ export function AdminPlatform() {
       })
       const j = await r.json().catch(() => ({}))
       if (!r.ok) {
-        setMsg(j?.detail ?? j?.error ?? `request failed (${r.status})`)
+        setMsg(pickError(j, r.status))
       } else {
         setEdit(false)
       }

@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { Suspense, useEffect, useState } from 'react'
+import { pickError } from '@/lib/errors'
 
 function VerifyCore() {
   const params = useSearchParams()
@@ -27,7 +28,7 @@ function VerifyCore() {
           setState('ok')
         } else {
           setState('err')
-          setMsg(j.error ?? 'verification failed')
+          setMsg(pickError(j, r.status))
         }
       })
       .catch(() => {

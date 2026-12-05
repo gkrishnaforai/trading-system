@@ -50,6 +50,12 @@ function LoginForm() {
       <p className="pt-2 text-[13px] text-muted">
         Your desk, your book — one account.
       </p>
+      {params.get('reason') === 'expired' && (
+        <p className="mt-3 rounded-lg border border-caution/30 bg-caution/[0.07] px-3 py-2 text-[12px] text-caution">
+          Your session expired — sign in again to pick up where you
+          left off.
+        </p>
+      )}
 
       <form onSubmit={submit} className="mt-8 space-y-3">
         <input

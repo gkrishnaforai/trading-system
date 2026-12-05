@@ -51,6 +51,71 @@ app = FastAPI(
     version="1.0.0"
 )
 
+# ── global error contract ────────────────────────────────────────────
+# Who-throws / who-catches: low-level code raises native exceptions,
+# routers translate domain errors into HTTPException(4xx) whose
+# `detail` IS the user-facing message, and these handlers are the
+# safety net. Three rules they enforce:
+#   1. detail on 5xx is internal by definition (often str(e) — table
+#      names, stack fragments) — never leak it; journal it and hand
+#      the client a ref that joins to the app_errors row.
+#   2. validation errors get one friendly shape.
+#   3. anything unhandled becomes the same generic 500 + ref.
+# Registering the STARLETTE base class also shapes the framework's
+# own 404/405s, so 'Method Not Allowed' never reaches a UI raw.
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as _StarletteHTTP
+from app.utils import errlog as _errlog
+
+_GENERIC_5XX = ("Something went wrong on our side — "
+                "we've logged it and will look into it.")
+
+
+def _journal_5xx(request, status_code: int, raw: str) -> str:
+    """Write the real error text to the runbook, return the user-facing
+    ref. Never raises — the handler must not fail while handling."""
+    try:
+        from app.database import db as _db
+        return _errlog.journal_error(
+            _db, kind="api", message=_GENERIC_5XX,
+            api_path=request.url.path, http_status=status_code,
+            user_agent=request.headers.get("user-agent"),
+            detail={"raw": str(raw)[:2000]}) or ""
+    except Exception:
+        return ""
+
+
+@app.exception_handler(_StarletteHTTP)
+async def _http_exc_handler(request, exc):
+    if exc.status_code >= 500:
+        ref = _journal_5xx(request, exc.status_code, str(exc.detail))
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": _GENERIC_5XX, "ref": ref})
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": exc.detail},
+        headers=getattr(exc, "headers", None))
+
+
+@app.exception_handler(RequestValidationError)
+async def _validation_exc_handler(request, exc):
+    return JSONResponse(
+        status_code=422,
+        content={"detail": "That request didn't look right — "
+                           "please refresh and try again."})
+
+
+@app.exception_handler(Exception)
+async def _unhandled_exc_handler(request, exc):
+    logger.exception("unhandled %s %s", request.method,
+                     request.url.path)
+    ref = _journal_5xx(request, 500, repr(exc))
+    return JSONResponse(
+        status_code=500,
+        content={"detail": _GENERIC_5XX, "ref": ref})
+
 # Import API routers
 # ========================
 # IMPORTANT: Router Prefix Management Guide

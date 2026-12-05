@@ -1,18 +1,32 @@
 'use client'
 import Link from 'next/link'
+import { useEffect } from 'react'
 import { LogoMark } from '@/components/logo'
+import { reportError } from '@/lib/errors'
 
 /** Root error boundary — replaces Next's opaque "Application error"
     fallback with a readable panel. Server-side exceptions surface
     here with a digest that matches the frontend container's stderr
     log; client/hydration errors carry the real message. reset()
-    re-renders the segment in place. */
+    re-renders the segment in place. The report joins it to the
+    app_errors runbook — this page IS the failure worth triaging. */
 export default function Error({
   error, reset,
 }: {
   error: Error & { digest?: string }
   reset: () => void
 }) {
+  useEffect(() => {
+    reportError({
+      kind: 'boundary',
+      message: error.message ?? 'render failure',
+      detail: {
+        raw: (error.stack ?? '').slice(0, 1500),
+        digest: error.digest ?? '',
+      },
+    })
+  }, [error])
+
   return (
     <main className="mx-auto flex max-w-3xl flex-col items-center px-5 pb-20 pt-24 text-center">
       <LogoMark className="h-10 w-10 text-ink" />

@@ -1,4 +1,5 @@
 import { getRaw } from './api'
+import { friendlyError } from './errors'
 
 export type JobRow = {
   name: string
@@ -203,19 +204,12 @@ export async function quarterBriefs(symbols?: string,
   return j?.briefs ?? []
 }
 
-/** Error body for a failed kick — the worker/proxy may return JSON
-    ({error}/{detail}) or a bare body (a proxy HTML page, 'Internal
-    Server Error' text). Show the best available: parsed field,
-    else the raw snippet — 'error 500' alone tells the admin
-    nothing actionable. */
+/** Error body for a failed kick — delegates to the shared contract:
+    status-mapped friendly copy, 4xx detail passthrough, 401 → login
+    redirect, and every shown error journaled to the runbook ledger.
+    Named resError for the dozens of existing call sites. */
 export async function resError(res: Response): Promise<string> {
-  const text = await res.text().catch(() => '')
-  try {
-    const j = JSON.parse(text)
-    return String(j?.error ?? j?.detail ?? `error ${res.status}`)
-  } catch {
-    return `error ${res.status}: ${text.slice(0, 160) || 'empty response'}`
-  }
+  return friendlyError(res)
 }
 
 export async function jobCatalog(): Promise<JobRow[]> {
@@ -228,6 +222,58 @@ export async function jobRuns(limit = 25): Promise<JobRun[]> {
   const j = await getRaw<{ runs?: JobRun[] }>(
     `/api/v1/board/jobs/runs?limit=${limit}`, { fresh: true })
   return j?.runs ?? []
+}
+
+// -- app_errors — the UI/API error ledger (admin runbook) -------------
+
+export type AppError = {
+  id?: number
+  signature?: string
+  kind?: string               // client | boundary | api | contract
+  ref?: string | null
+  page_path?: string | null
+  api_path?: string | null
+  http_status?: number | null
+  message?: string | null
+  detail?: Record<string, unknown>
+  user_id?: string | null
+  email?: string | null
+  role?: string | null
+  occurrences?: number
+  first_seen?: string
+  last_seen?: string
+  resolved_at?: string | null
+  resolved_by?: string | null
+  resolution_note?: string | null
+  admin_note?: string | null
+}
+
+export async function appErrors(openOnly = true,
+                                limit = 50): Promise<AppError[]> {
+  const j = await getRaw<{ errors?: AppError[] }>(
+    `/api/v1/board/errors?open_only=${openOnly ? 1 : 0}` +
+    `&limit=${limit}`, { fresh: true })
+  return j?.errors ?? []
+}
+
+export async function resolveAppError(
+  id: number, note?: string): Promise<boolean> {
+  const res = await fetch(`/api/admin/errors/${id}/resolve`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ note: note ?? '' }),
+  })
+  return res.ok
+}
+
+export async function noteAppError(
+  id: number, note: string): Promise<boolean> {
+  const res = await fetch(`/api/admin/errors/${id}/note`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ note }),
+  })
+  return res.ok
 }
 
 export type AuditEvent = {

@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { pickError } from '@/lib/errors'
 
 /** LLM control surface — reads /api/admin/llm/status (journaled
     state), mutates via /api/admin/llm/{config,probe,breaker/reset}.
@@ -82,7 +83,7 @@ export function AdminLlm() {
       })
       const j = await r.json().catch(() => ({}))
       if (!r.ok || j?.ok === false) {
-        setMsg(j?.error ?? j?.detail ?? `request failed (${r.status})`)
+        setMsg(pickError(j, r.status))
       } else if (path === 'probe') {
         setMsg(j.status === 'up'
           ? `probe ok — ${j.model} · ${j.latency_ms}ms`

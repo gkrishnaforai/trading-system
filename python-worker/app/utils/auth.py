@@ -284,7 +284,10 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
         "id": user_id,  # Keep as string (UUID)
         "username": payload.get("username"),
         "email": payload.get("email"),
-        "role": payload.get("role", "basic")
+        "role": payload.get("role", "basic"),
+        # jti lets session/refresh mint a new token bound to the SAME
+        # session row — continuity for the journal + per-session revoke
+        "jti": payload.get("jti"),
     }
 
 async def get_admin_user(current_user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:

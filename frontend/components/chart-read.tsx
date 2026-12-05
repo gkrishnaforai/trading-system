@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { pickError } from '@/lib/errors'
 
 type Verdict = {
   symbol?: string
@@ -82,7 +83,7 @@ export function ChartRead() {
       })
       const j = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setErr(j?.detail ?? j?.error ?? `error ${res.status}`)
+        setErr(pickError(j, res.status))
       } else {
         setOut(j as Analysis)
       }

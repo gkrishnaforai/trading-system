@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { pickError } from '@/lib/errors'
 
 interface CatalogModel {
   id: string
@@ -79,7 +80,7 @@ export function LlmSettings({ isAdmin }: { isAdmin: boolean }) {
       })
       const j = await r.json().catch(() => ({}))
       if (!r.ok) {
-        setMsg({ ok: false, text: j.error ?? `save failed (${r.status})` })
+        setMsg({ ok: false, text: pickError(j, r.status) })
       } else {
         setMsg({ ok: true, text: 'saved — your next read uses this' })
         setData((d) => (d ? { ...d, prefs: j.prefs } : d))

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { pickError } from '@/lib/errors'
 
 export const TEMPLATES = [
   {
@@ -109,8 +110,7 @@ export function CustomizeForm(
       })
       const j = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setErr(j?.error ?? j?.detail ??
-          `couldn't submit (${res.status}) — please try again`)
+        setErr(pickError(j, res.status))
         setState('err')
         return
       }

@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { pickError } from '@/lib/errors'
 
 /** Admin-only FV recompute — refetches the fundamentals bundle then
     forces a fresh engine run (stale inputs are why recomputing alone
@@ -38,7 +39,7 @@ export default function FvRecompute({ sym }: { sym: string }) {
         setState('done')
         setTimeout(() => window.location.reload(), 1200)
       } else {
-        setMsg(String(j?.error ?? j?.detail ?? 'run failed'))
+        setMsg(pickError(j, res.status))
         setState('error')
       }
     } catch {
