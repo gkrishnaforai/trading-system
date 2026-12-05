@@ -6,6 +6,7 @@ import {
 import { Deck, DeckSection, DeckStat, scoreHealthTone } from '@/components/deck'
 import { getUser, getToken } from '@/lib/auth'
 import { listPortfoliosRes, listHoldingsRes } from '@/lib/portfolio'
+import { EquityQuickAdd } from '@/components/equity-quickadd'
 
 /** Equity — the per-symbol fundamentals page. Company health from
     SEC EDGAR quarterly/annual filings only: coverage-gated scores,
@@ -585,10 +586,13 @@ export default async function EquityPage({
   // renders the locked state instead of a bare "no data".
   let inBook = true
   let scopeError: string | null = null
+  let defaultBook: { id: string; name: string } | null = null
   if (!openRole && sym) {
     const booksRes = await listPortfoliosRes()
     const holdsRes = await Promise.all(
       booksRes.items.map((b) => listHoldingsRes(b.id)))
+    defaultBook = booksRes.items.find((b) => b.is_default)
+      ?? booksRes.items[0] ?? null
     scopeError = booksRes.error
       ?? holdsRes.find((r) => r.error)?.error ?? null
     // a failed read must not masquerade as 'not in your book' —
@@ -665,20 +669,7 @@ export default async function EquityPage({
       )}
 
       {sym && !inBook && (
-        <div className="mx-auto mt-10 max-w-md rounded-xl border border-hairline bg-card px-6 py-6 text-center">
-          <div className="text-[11px] uppercase tracking-[0.2em] text-faint">
-            not in your book
-          </div>
-          <div className="pt-2 text-sm text-muted">
-            <span className="font-mono text-ink">{sym}</span> isn't in
-            any of your portfolios — health readouts only cover names
-            you track.
-          </div>
-          <Link href="/portfolio-equity"
-            className="mt-4 inline-block rounded-lg border border-accent/40 px-4 py-2 text-xs font-medium text-accent hover:bg-accent/10">
-            Add it to a book →
-          </Link>
-        </div>
+        <EquityQuickAdd sym={sym} book={defaultBook} />
       )}
 
       {sym && inBook && !detail?.health?.length && (
