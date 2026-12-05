@@ -18,6 +18,7 @@ type AccessUser = {
   first_name?: string; last_name?: string; role?: string
   is_active?: boolean; email_verified?: boolean
   last_login?: string | null
+  verify_deadline?: string | null
   active_sessions?: number
   last_session?: {
     ip?: string | null; device?: string | null
@@ -53,6 +54,7 @@ export function AccessAdmin() {
   } | null>(null)
   const [featured, setFeatured] = useState<FeaturedRow[]>([])
   const [newSym, setNewSym] = useState('')
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
 
   async function load() {
     try {
@@ -121,6 +123,32 @@ export function AccessAdmin() {
     setTimeout(() => setSaved(''), 2500)
   }
 
+  async function resendVerification(u: AccessUser) {
+    const res = await fetch(
+      `/api/admin/access/users/${u.id}/resend-verification`,
+      { method: 'POST' })
+    if (!res.ok) return setErr(await resError(res))
+    const j = await res.json().catch(() => ({}))
+    note(j?.sent === false
+      ? `link for ${u.email} landed in the worker log — smtp not configured`
+      : `verification resent to ${u.email}`)
+  }
+
+  async function deleteUser(u: AccessUser) {
+    if (confirmDelete !== u.id) {
+      setConfirmDelete(u.id)
+      setTimeout(() => setConfirmDelete(null), 4000)
+      return
+    }
+    setConfirmDelete(null)
+    const res = await fetch(`/api/admin/access/users/${u.id}`,
+      { method: 'DELETE' })
+    if (!res.ok) return setErr(await resError(res))
+    note(`deleted ${u.email}`)
+    setOpenUser(null)
+    load().catch(() => {})
+  }
+
   async function patchUser(u: AccessUser, patch: Record<string, unknown>) {
     const res = await fetch(`/api/admin/access/users/${u.id}`, {
       method: 'PATCH',
@@ -174,7 +202,10 @@ export function AccessAdmin() {
                 <div className="truncate text-[11px] text-faint">
                   {[u.first_name, u.last_name].filter(Boolean).join(' ')
                     || u.username}
-                  {u.email_verified ? ' · verified' : ' · unverified'}
+                  {u.email_verified ? ' · verified' : (
+                    u.verify_deadline
+                      ? ` · unverified — pauses ${new Date(u.verify_deadline).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
+                      : ' · unverified')}
                   {u.last_login
                     ? ` · last login ${new Date(u.last_login).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
                     : ' · never logged in'}
@@ -217,6 +248,13 @@ export function AccessAdmin() {
                   className="rounded border border-line/60 px-1.5 py-px font-mono text-[10px] text-muted hover:text-ink">
                   {openUser === u.id ? 'hide' : 'activity'}
                 </button>
+                {!u.email_verified && (
+                  <button onClick={() => resendVerification(u)}
+                    title="send the confirm-email link again"
+                    className="rounded border border-line/60 px-1.5 py-px font-mono text-[10px] text-muted hover:text-ink">
+                    resend
+                  </button>
+                )}
                 {(u.active_sessions ?? 0) > 0 && (
                   <button onClick={() => revokeAll(u)}
                     title="force-logout on every device — all live tokens die on their next request"
@@ -224,6 +262,13 @@ export function AccessAdmin() {
                     revoke all
                   </button>
                 )}
+                <button onClick={() => deleteUser(u)}
+                  title={confirmDelete === u.id
+                    ? 'click again to permanently delete'
+                    : 'delete account — sessions + row removed'}
+                  className="rounded border border-defensive/40 px-1.5 py-px font-mono text-[10px] text-defensive">
+                  {confirmDelete === u.id ? 'confirm?' : 'delete'}
+                </button>
               </div>
               {openUser === u.id && (
                 <div className="col-span-12 rounded-lg border border-line/40 bg-canvas px-3 py-2.5">

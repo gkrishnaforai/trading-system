@@ -348,6 +348,13 @@ async def _j_queue_groom():
     return await asyncio.to_thread(run)
 
 
+async def _j_verify_deadline():
+    """Reminder at T-48h, deactivate unverified accounts past their
+    5-day verify_deadline (285). System hygiene, not supervision."""
+    from app.support.verify_deadline import run
+    return await asyncio.to_thread(run)
+
+
 async def _j_daily_calls():
     """Top-3 swing calls — distills the scored board into journaled
     picks with entry/stop/target plans (advisory; nothing executes)."""
@@ -1627,6 +1634,7 @@ JOBS: dict[str, tuple[str, Callable]] = {
     "spec-incubator": ("Spec candidate incubator", _j_spec_incubator),
     "meta":          ("Signal self-training", _j_meta),
     "queue-groom":   ("Event-queue TTL + prune", _j_queue_groom),
+    "verify-deadline": ("Unverified-account deadline", _j_verify_deadline),
     "event-day":     ("Macro event judge", _j_event_day),
     "morning-regime": ("Morning regime engine", _j_morning_regime),
     "fred-macro":   ("FRED structural layer", _j_fred_macro),
@@ -7140,7 +7148,7 @@ async def access_users():
     rows = await asyncio.to_thread(db.execute_query,
         "SELECT u.id, u.username, u.email, u.first_name, u.last_name,"
         " u.role, u.is_active, u.email_verified, u.last_login,"
-        " u.created_at,"
+        " u.created_at, u.verify_deadline,"
         " (SELECT count(*) FROM user_sessions s"
         "   WHERE s.user_id = u.id AND s.revoked_at IS NULL)"
         "   AS active_sessions,"
@@ -7246,6 +7254,76 @@ async def access_user_patch(user_id: str, body: dict,
                 " WHERE user_id = CAST(:u AS uuid)"
                 " AND revoked_at IS NULL", {"u": uid})
     return {"ok": True}
+
+
+@router.post("/access/users/{user_id}/resend-verification")
+async def access_user_resend_verification(
+        user_id: str, current_user: dict = Depends(get_current_user)):
+    """Re-fire the confirm-email link — only while the account is
+    still unverified (a verified account has nothing to confirm)."""
+    from app.database import db
+    row = await asyncio.to_thread(db.execute_query,
+        "SELECT id::text AS id, email, first_name, email_verified"
+        " FROM users WHERE id = CAST(:u AS uuid)", {"u": user_id})
+    if not row:
+        raise HTTPException(404, "user not found")
+    u = row[0]
+    if u["email_verified"]:
+        raise HTTPException(400, "already verified — nothing to resend")
+    from app.utils import mailer
+    from app.utils.auth import create_verify_token
+    link = f"{mailer.app_url()}/verify?token=" + \
+        create_verify_token(u["id"], u["email"])
+    sent = await asyncio.to_thread(
+        mailer.send_verification, u["email"], link, u.get("first_name"))
+    return {"ok": True, "sent": sent}   # sent=False = smtp no-op, link
+                                        # landed in the worker log
+
+
+@router.delete("/access/users/{user_id}")
+async def access_user_delete(user_id: str,
+                             current_user: dict = Depends(
+                                 get_current_user)):
+    """Hard-delete an account. Guards (the self-lockout family):
+    cannot delete yourself, and cannot delete the LAST active admin —
+    someone has to hold the keys. Auth artifacts die with the row;
+    FK-owned data blocks with 409 → deactivate instead."""
+    from app.database import db
+    uid = str(user_id)
+    if uid == str(current_user.get("id")):
+        raise HTTPException(400, "cannot delete your own account — "
+                                 "another admin must")
+    target = await asyncio.to_thread(db.execute_query,
+        "SELECT id::text AS id, email, role, is_active FROM users"
+        " WHERE id = CAST(:u AS uuid)", {"u": uid})
+    if not target:
+        raise HTTPException(404, "user not found")
+    if target[0]["role"] == "admin":
+        others = await asyncio.to_thread(db.execute_query,
+            "SELECT count(*) AS n FROM users WHERE role = 'admin'"
+            " AND is_active = true AND id <> CAST(:u AS uuid)",
+            {"u": uid})
+        if not others or int(others[0]["n"]) == 0:
+            raise HTTPException(400, "cannot delete the last active "
+                                     "admin — grant another user "
+                                     "admin first")
+    await asyncio.to_thread(db.execute_update,
+        "DELETE FROM user_sessions"
+        " WHERE user_id = CAST(:u AS uuid)", {"u": uid})
+    try:
+        await asyncio.to_thread(db.execute_update,
+            "DELETE FROM users WHERE id = CAST(:u AS uuid)", {"u": uid})
+    except Exception as e:
+        raise HTTPException(
+            409, "user owns data that blocks deletion — deactivate "
+                 f"instead ({str(e).splitlines()[0][:120]})")
+    from app.utils.auth import audit_event
+    await asyncio.to_thread(
+        audit_event, db, "user_deleted", user_id=None,
+        detail={"by": str(current_user.get("id")),
+                "deleted_email": target[0]["email"],
+                "deleted_role": target[0]["role"]})
+    return {"deleted": target[0]["email"]}
 
 
 @router.get("/access/featured-symbols")
