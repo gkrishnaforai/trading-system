@@ -840,3 +840,67 @@ admin flips tier='public' (post_engine filters tier='public').
 - Never `HTTPException(5xx, detail=str(e))` — the global handler in api_server.py sanitizes any ≥500 detail to generic copy + a `ref`, and journals the raw text into `app_errors` (kind='api').
 - Frontend: `pickError(j, res.status)` for parsed bodies, `resError(res)`/`friendlyError(res)` for Responses — never render raw `j?.error`/`j?.detail` on a 5xx. 401s redirect to /login automatically inside friendlyError.
 - Every error the UI shows is journaled to `app_errors` (signature-deduped); the admin "Error runbook" card on /admin is the triage surface — resolve with `resolution_note`, persist fix steps in `admin_note`.
+
+## Source rights — content ingestion & public output (planned news/earnings_call tools)
+
+Hard rule: **derived output inherits the restrictions of its sources.** Owning our
+code/methodology/analysis does NOT grant redistribution rights over inputs or
+derived output. Field-level lineage is required — a report mixing SEC-derived
+facts with licensed estimates must block or strip the restricted fields.
+
+Never write "public-safe" or "fully ours" — say "EquityZoom-generated analysis
+based on approved public sources" when that is the actual provenance.
+
+### Source rights registry (mandatory component, not a flag)
+
+Every external source gets a registry row evaluated per-field:
+
+    source_id, provider, source_type
+    commercial_use / redistribution / attribution_required
+    raw_storage_allowed / derived_analysis_allowed
+    public_display_allowed / quotation_allowed
+    restrictions[], review_status (approved|restricted|pending)
+
+Gate: an output is public-eligible ONLY if EVERY source in its lineage is
+review_status=approved AND commercial_use AND derived_analysis_allowed — and
+if it includes source content, public_display_allowed too. Partial reports:
+block/strip restricted fields, not the whole output. `data_mode.public_only`
+is the coarse switch; this registry is the fine-grained one that builds on it.
+
+### Known source positions (verify before use — terms change)
+
+- SEC EDGAR filings: approved baseline. Government-created + public filing
+  content free to access/reuse. CAUTION: an attached third-party exhibit does
+  not become unrestricted just because it was filed — evaluate per-item.
+- GDELT Project (NOT GDELT Cloud — separate subscription/display limits):
+  datasets may be used commercially/redistributed with citation + link to
+  gdeltproject.org. BUT GDELT rights ≠ publisher rights — the underlying
+  article stays under publisher rights. Headline+publisher+link display is
+  lower-risk; republishing article text is not. Do NOT declare all headlines
+  cleared for commercial redistribution.
+- HF transcript datasets (e.g. kurry/sp500_earnings_transcripts): a CC-BY/MIT
+  dataset license does NOT prove the original copyright owner licensed the
+  underlying transcripts. Internal processing only until upstream rights
+  verified. redistribution/public_quotes: blocked pending review.
+- Alpha Vantage / Finnhub / FMP self-serve plans: personal, non-commercial
+  use only — even for internal business use in Finnhub's case. Transcript /
+  display endpoints need enterprise display+redistribution agreements. Do not
+  wire them into public output.
+- Company IR materials / webcasts: case-by-case — check each source's reuse
+  terms; facts+commentary may be extracted, recording/republication rights
+  assessed separately.
+
+### Earnings-call output contract
+
+- Primary sources, in order: SEC 8-K earnings release → SEC-filed prepared
+  remarks → company IR (check reuse terms) → company webcast (facts only,
+  assess recording rights) → transcript datasets (internal-only until
+  verified) → licensed transcript APIs (need commercial display agreement).
+- NO "short quotes are safe" rule. Fair use is a four-factor test — 1-2
+  sentence quotes are NOT automatically defensible (commercial purpose
+  counts). Avoid transcript quotations in public output absent permission or
+  documented legal basis.
+- Public output = filing-backed facts + original EquityZoom summaries +
+  attributed statements only where authorized. Management-commentary claims
+  are extracted internally; what ships publicly is the SEC/filing-backed
+  analysis.
