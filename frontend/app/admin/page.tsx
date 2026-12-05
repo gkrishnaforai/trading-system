@@ -13,6 +13,7 @@ import { AiBrief } from '@/components/ai-brief'
 import { GuidanceBackfill } from '@/components/guidance-backfill'
 import AdminFv from '@/components/admin-fv'
 import { AdminLlm } from '@/components/admin-llm'
+import { AdminPlatform } from '@/components/admin-platform'
 
 export const dynamic = 'force-dynamic'
 
@@ -423,6 +424,21 @@ async function AdminContent() {
           </span>
         </div>
         <AdminLlm />
+      </section>
+
+      {/* platform — deployment-level knobs that resolve db → env →
+          default. app_url feeds every link the mailer builds, so the
+          domain is editable here instead of requiring a redeploy. */}
+      <section className="mb-6 rounded-xl border border-hairline bg-card px-5 py-4">
+        <div className="flex items-baseline justify-between">
+          <span className="text-[11px] uppercase tracking-[0.2em] text-faint">
+            Platform
+          </span>
+          <span className="font-mono text-[11px] text-faint">
+            db override → env → default
+          </span>
+        </div>
+        <AdminPlatform />
       </section>
 
       {/* stream workers — the ts:jobs consumer group: how many

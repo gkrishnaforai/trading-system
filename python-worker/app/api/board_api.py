@@ -5042,6 +5042,33 @@ async def llm_config_set(body: dict):
     return {"ok": True, "config": await asyncio.to_thread(_lc.masked_view)}
 
 
+@router.get("/platform/config")
+async def platform_config_get():
+    """Effective platform config — app_url + its source
+    (db | env | default). The mailer resolves links through this."""
+    from app.utils import mailer
+    return await asyncio.to_thread(mailer.platform_view)
+
+
+@router.post("/platform/config")
+async def platform_config_set(body: dict):
+    """Admin write path. Tri-state: absent = keep, '' = clear back to
+    env/default, value = set. app_url must be http(s)://."""
+    from app.utils import mailer
+    allowed = {"app_url", "notes", "updated_by"}
+    fields = {k: v for k, v in (body or {}).items() if k in allowed}
+    if not fields:
+        raise HTTPException(400, "no recognised platform config fields")
+    updated_by = fields.pop("updated_by", None) or "admin"
+    try:
+        await asyncio.to_thread(mailer.platform_update,
+                                fields, updated_by)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True,
+            "config": await asyncio.to_thread(mailer.platform_view)}
+
+
 @router.post("/llm/probe")
 async def llm_probe(body: Optional[dict] = None):
     """Force a live probe — optionally against a candidate `model`

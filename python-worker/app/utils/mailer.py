@@ -155,9 +155,83 @@ def _cfg() -> dict:
     }
 
 
+_PC_TTL = 60.0
+_pc_cache: dict = {"checked_at": 0.0, "row": None, "err": None}
+
+
+def _platform_row() -> dict:
+    """The single platform_config row, cached. A missing table (older
+    schema) or a DB hiccup degrades to {} — env keeps working."""
+    import time
+    now = time.monotonic()
+    if now - _pc_cache["checked_at"] < _PC_TTL:
+        return _pc_cache["row"] or {}
+    try:
+        from app.database import db
+        rows = db.execute_query(
+            "SELECT app_url, updated_by, updated_at, notes"
+            " FROM platform_config WHERE id = 1")
+        _pc_cache["row"] = dict(rows[0]) if rows else {}
+        _pc_cache["err"] = None
+    except Exception as exc:                       # table missing etc.
+        _pc_cache["row"] = _pc_cache.get("row") or {}
+        _pc_cache["err"] = str(exc)[:200]
+    _pc_cache["checked_at"] = now
+    return _pc_cache["row"] or {}
+
+
+def platform_view() -> dict:
+    """Effective platform config with per-field source for the admin
+    card — db | env | default."""
+    row = _platform_row()
+    env_url = (os.getenv("MP_APP_URL") or os.getenv("APP_URL") or ""
+               ).strip()
+    db_url = (row.get("app_url") or "").strip()
+    effective = (db_url or env_url or "http://localhost:3000"
+                 ).rstrip("/")
+    return {
+        "app_url": effective,
+        "source": ("db" if db_url else "env" if env_url else "default"),
+        "db_value": db_url or None,
+        "env_value": env_url or None,
+        "updated_by": row.get("updated_by"),
+        "updated_at": (row["updated_at"].isoformat()
+                       if row.get("updated_at") else None),
+        "notes": row.get("notes"),
+        "config_read_error": _pc_cache.get("err"),
+    }
+
+
+def platform_update(fields: dict, updated_by: str) -> None:
+    """Admin write path — '' clears a field so env/default takes over."""
+    from app.database import db
+    allowed = {"app_url", "notes"}
+    sets, params = [], {}
+    for k, v in fields.items():
+        if k not in allowed:
+            continue
+        v = (str(v).strip() if v is not None else "")
+        if k == "app_url" and v:
+            if not v.startswith(("http://", "https://")):
+                raise ValueError("app_url must start with http(s)://")
+            v = v.rstrip("/")
+        sets.append(f"{k} = :{k}")
+        params[k] = v or None
+    if not sets:
+        return
+    db.execute_update(
+        "INSERT INTO platform_config (id) VALUES (1)"
+        " ON CONFLICT (id) DO NOTHING")
+    sets += ["updated_by = :ub", "updated_at = now()"]
+    params["ub"] = updated_by
+    db.execute_update(
+        f"UPDATE platform_config SET {', '.join(sets)} WHERE id = 1",
+        params)
+    _pc_cache["checked_at"] = 0.0    # next app_url() reads fresh
+
+
 def app_url() -> str:
-    return (os.getenv("MP_APP_URL") or os.getenv("APP_URL")
-            or "http://localhost:3000").rstrip("/")
+    return platform_view()["app_url"]
 
 
 def _hi(name: Optional[str]) -> str:
