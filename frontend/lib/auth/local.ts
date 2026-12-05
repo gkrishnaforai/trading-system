@@ -86,11 +86,22 @@ export const localProvider: AuthProvider = {
     } catch { return null }
   },
 
-  verifyEmail: async (token) => {
+  verifyEmail: async (token): Promise<ResetResult> => {
     try {
-      return (await postJson(
-        '/api/v2/portfolio/users/verify', { token })).ok
-    } catch { return false }
+      const res = await postJson(
+        '/api/v2/portfolio/users/verify', { token })
+      const j = (await res.json().catch(() => ({}))) as {
+        detail?: string; verified?: boolean }
+      if (!res.ok) {
+        // worker 4xx details are user-safe by contract — pass through
+        console.warn('verify-email rejected:', res.status, j)
+        return { error: j.detail ?? 'verification failed' }
+      }
+      return { ok: true }
+    } catch (e) {
+      console.warn('verify-email unreachable:', e)
+      return null
+    }
   },
 
   resendVerification: async (token) => {

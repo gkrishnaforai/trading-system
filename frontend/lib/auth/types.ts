@@ -32,8 +32,10 @@ export interface AuthProvider {
   requestUsernameRecovery(email: string): Promise<boolean>
   resetPassword(token: string, password: string): Promise<ResetResult>
 
-  /** Email-ownership proof; token semantics are the provider's. */
-  verifyEmail(token: string): Promise<boolean>
+  /** Email-ownership proof; token semantics are the provider's.
+      ResetResult so the upstream's user-safe reason reaches the
+      page — a collapsed boolean made every failure identical. */
+  verifyEmail(token: string): Promise<ResetResult>
   resendVerification(token: string): Promise<boolean>
 
   /** Server-side session for internal callers with no user cookie —

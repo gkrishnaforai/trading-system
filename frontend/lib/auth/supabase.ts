@@ -111,7 +111,7 @@ export const supabaseProvider: AuthProvider = {
 
   /** Email-link verification is handled by the Supabase-hosted
       redirect — the app only consumes the session it lands with. */
-  verifyEmail: async (_token) => true,
+  verifyEmail: async (_token) => ({ ok: true }),
 
   resendVerification: async (_token) => {
     // GoTrue /resend wants { type, email } — our signature carries the

@@ -15,10 +15,16 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'missing token' }, { status: 400 })
   }
   try {
-    const ok = await verifyEmail(token)
-    if (!ok) {
+    const res = await verifyEmail(token)
+    if (res === null) {
       return NextResponse.json(
-        { error: 'verification failed' }, { status: 400 })
+        { error: 'could not reach the auth service — try again' },
+        { status: 502 })
+    }
+    if ('error' in res) {
+      // the worker's 4xx detail is user-safe by contract — it says
+      // exactly what went wrong (expired link, wrong account, …)
+      return NextResponse.json({ error: res.error }, { status: 400 })
     }
     return NextResponse.json({ verified: true })
   } catch {
