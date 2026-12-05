@@ -61,6 +61,9 @@ class FakeDB:
             return [{"?column?": 1}] if self.owns else []
         if "SELECT id, name FROM portfolios WHERE id" in sql:
             return [self.book_row] if self.book_row else []
+        if "SELECT id, name, is_default, user_id" in sql:
+            return [{**self.book_row, "is_default": False,
+                     "user_id": "u-1"}] if self.book_row else []
         if "SELECT id FROM portfolio_holdings WHERE portfolio_id" in sql:
             return [{"id": "h-1"}] if self.existing else []
         if "COUNT(*) AS n FROM portfolios" in sql:

@@ -1981,30 +1981,42 @@ async def get_earnings_calendar(start_date: str = None, end_date: str = None):
     try:
         from datetime import datetime
         from app.repositories.earnings_calendar_repository import EarningsCalendarRepository
-        
+        from app.market_events.cal_cache import WARM_TTL_S
+        from app.utils import rcache
+
         # Parse dates or use defaults
         if start_date:
             start_dt = datetime.strptime(start_date, "%Y-%m-%d").date()
         else:
             start_dt = datetime.now().date()
-        
+
         if end_date:
             end_dt = datetime.strptime(end_date, "%Y-%m-%d").date()
         else:
             from datetime import timedelta
             end_dt = start_dt + timedelta(days=30)
-        
+
+        # cache keys on the resolved window, not the raw params, so a
+        # warm's key and a miss's key land on the same entry
+        key = rcache.cal_key(
+            "ecal", start_dt.isoformat(), end_dt.isoformat())
+        hit = rcache.get_json(key)
+        if hit is not None:
+            return hit
+
         # Get earnings data
         earnings_data = EarningsCalendarRepository.fetch_earnings_by_date_range(start_dt, end_dt)
-        
-        return {
+
+        payload = {
             "success": True,
-            "start_date": start_date,
-            "end_date": end_date,
+            "start_date": start_dt.isoformat(),
+            "end_date": end_dt.isoformat(),
             "count": len(earnings_data),
             "data": earnings_data
         }
-        
+        rcache.set_json(key, payload, WARM_TTL_S)
+        return payload
+
     except Exception as e:
         logger.error(f"Failed to get earnings calendar: {e}")
         raise HTTPException(status_code=500, detail=str(e))

@@ -481,6 +481,15 @@ async def _j_calendar_audit():
     return await asyncio.to_thread(run)
 
 
+async def _j_calendar_warm():
+    """Daily calendar cache warm — fills the Redis keys the /calendar
+    page blocks on so morning reads are a GET, not joins. Scheduled
+    02:00 ET: after the overnight UTC batch (~00:45 ET tail), before
+    pre-market traffic."""
+    from app.market_events import cal_cache
+    return await asyncio.to_thread(cal_cache.warm)
+
+
 async def _j_etf_flows():
     """Daily AUM snapshot per sector/theme ETF — real fund flows
     accrue as ΔAUM − market-explained drift."""
@@ -1642,6 +1651,7 @@ JOBS: dict[str, tuple[str, Callable]] = {
     "econ-cal-verify": ("Macro calendar verification",
                         _j_econ_cal_verify),
     "calendar-audit": ("Weekly calendar audit", _j_calendar_audit),
+    "calendar-warm":  ("Daily calendar cache warm", _j_calendar_warm),
     "agentic-infra":  ("Agentic infrastructure engine",
                        _j_agentic_infra),
     "econ-cal-poll":  ("Due-print watcher (hourly)",
@@ -3441,11 +3451,19 @@ async def guidance_all():
     """Latest outlook/quality per book symbol — calendar badges."""
     import asyncio
     from app.database import db
+    from app.market_events.cal_cache import WARM_TTL_S
+    from app.utils import rcache
+    key = rcache.cal_key("guidance")
+    hit = rcache.get_json(key)
+    if hit is not None:
+        return hit
     rows = await asyncio.to_thread(
         db.execute_query,
         "SELECT DISTINCT ON (symbol) symbol, outlook, quality"
         " FROM symbol_guidance ORDER BY symbol, as_of DESC")
-    return {"items": rows}
+    payload = {"items": rows}
+    rcache.set_json(key, payload, WARM_TTL_S)
+    return payload
 
 
 @router.get("/resilience")
@@ -4502,8 +4520,16 @@ async def macro_events(days: int = 45):
     """Forward macro calendar — FOMC, jobs report, CPI/PPI/PCE — the
     scheduled dates that move regime. Rule-derived entries flagged est."""
     from app.market_events.calendar import upcoming_macro_events
-    return {"events": await asyncio.to_thread(
+    from app.market_events.cal_cache import WARM_TTL_S
+    from app.utils import rcache
+    key = rcache.cal_key("macro", min(days, 120))
+    hit = rcache.get_json(key)
+    if hit is not None:
+        return hit
+    payload = {"events": await asyncio.to_thread(
         upcoming_macro_events, min(days, 120))}
+    rcache.set_json(key, payload, WARM_TTL_S)
+    return payload
 
 
 @router.get("/calendar-audit")
@@ -5968,10 +5994,20 @@ async def earnings_watch_latest(days: int = 7):
     """Earnings-day captures — prints + improving/deteriorating
     verdicts from the 30-min after-hours watcher."""
     from app.signals import earnings_watch
-    return {"reporters": await asyncio.to_thread(
+    from app.market_events.cal_cache import EWATCH_TTL_S
+    from app.utils import rcache
+    key = rcache.cal_key("ewatch", days)
+    hit = rcache.get_json(key)
+    if hit is not None:
+        return hit
+    payload = {"reporters": await asyncio.to_thread(
         earnings_watch.todays_reporters),
         "captures": await asyncio.to_thread(earnings_watch.latest,
                                             days)}
+    # captures land intraday (watchers run 7-8am + 3-6pm ET) — the
+    # short TTL keeps a page-view cache from hiding today's prints
+    rcache.set_json(key, payload, EWATCH_TTL_S)
+    return payload
 
 
 @router.get("/forward-outlook")
