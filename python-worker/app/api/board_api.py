@@ -7228,8 +7228,18 @@ async def access_user_patch(user_id: str, body: dict,
         if not ok:
             raise HTTPException(400, f"unknown role '{role}'")
         db.execute_update(
-            "UPDATE users SET role = :r, updated_at = NOW()"
+            "UPDATE users SET role = :r, updated_at = NOW(),"
+            " sessions_invalidated_at = now()"
             " WHERE id = :u", {"r": role, "u": uid})
+        # permission changes can't wait for token expiry — the live
+        # JWT carries the OLD role/surfaces claim for up to ~7d.
+        # Watermark + session revoke force a re-login on fresh claims
+        # (standard practice: privilege changes kill sessions).
+        await asyncio.to_thread(
+            db.execute_update,
+            "UPDATE user_sessions SET revoked_at = now()"
+            " WHERE user_id = CAST(:u AS uuid)"
+            " AND revoked_at IS NULL", {"u": uid})
         from app.utils.auth import audit_event
         await asyncio.to_thread(
             audit_event, db, "role_changed", user_id=uid,
@@ -7383,8 +7393,9 @@ async def access_roles():
 async def access_role_put(name: str, body: dict):
     """Rewrite a role's permission blob — surfaces validated against
     the catalog ('*' allowed), notifications against known classes.
-    Applies to JWTs issued from now on; live sessions keep their
-    stamped claims until re-login."""
+    Surface changes invalidate sessions for every holder of the role:
+    live JWTs carry the OLD surfaces claim, so the watermark forces a
+    re-login on fresh claims rather than waiting out token expiry."""
     from app.access import NOTIFICATION_CLASSES, SURFACES
     from app.database import db
     import json
@@ -7423,6 +7434,14 @@ async def access_role_put(name: str, body: dict):
     db.execute_update(
         "UPDATE roles SET permissions = CAST(:p AS jsonb)"
         " WHERE name = :r", {"p": json.dumps(cur), "r": name})
+    if "surfaces" in body:
+        db.execute_update(
+            "UPDATE users SET sessions_invalidated_at = now()"
+            " WHERE role = :r", {"r": name})
+        db.execute_update(
+            "UPDATE user_sessions SET revoked_at = now()"
+            " WHERE revoked_at IS NULL AND user_id IN"
+            " (SELECT id FROM users WHERE role = :r)", {"r": name})
     return {"ok": True, "permissions": cur}
 
 

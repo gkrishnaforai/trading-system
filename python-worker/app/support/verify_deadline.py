@@ -77,9 +77,9 @@ def run() -> dict:
             "email address was never confirmed, so we've paused it —\n"
             "standard practice for accounts that can't prove they own\n"
             "their inbox.\n\n"
-            "Nothing is deleted. Sign in and we'll send a fresh\n"
-            "verification link, or reply to this email and an admin\n"
-            "can reactivate you.\n\n"
+            "Nothing is deleted. To get back in, reply to this email\n"
+            "or contact your admin — they can reactivate the account\n"
+            "and send a fresh verification link.\n\n"
             "Didn't sign up? You can ignore this — the account stays\n"
             "inactive and you won't hear from us again.\n\n"
             f"{mailer._TEAM}\n")

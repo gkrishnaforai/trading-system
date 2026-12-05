@@ -88,7 +88,7 @@ export function AccessAdmin() {
       `/api/admin/access/users/${u.id}/sessions/revoke-all`,
       { method: 'POST' })
     if (!res.ok) return setErr(await resError(res))
-    note(`revoked all sessions for ${u.email ?? u.username}`)
+    note(`signed out all sessions for ${u.email ?? u.username} — they can sign back in; use 'active' off to block`)
     setOpenUser(null)
     load().catch(() => {})
   }
@@ -224,6 +224,7 @@ export function AccessAdmin() {
               <div className="col-span-6 md:col-span-3">
                 <select
                   value={u.role ?? 'basic'}
+                  title="role changes sign the user out — new permissions take effect on their next login"
                   onChange={(e) => patchUser(u, { role: e.target.value })}
                   className="w-full rounded-md border border-hairline bg-canvas px-2 py-1 text-xs text-ink"
                 >
@@ -257,9 +258,9 @@ export function AccessAdmin() {
                 )}
                 {(u.active_sessions ?? 0) > 0 && (
                   <button onClick={() => revokeAll(u)}
-                    title="force-logout on every device — all live tokens die on their next request"
+                    title="sign out everywhere — every live token dies on its next request. They CAN sign back in: use 'active' off to block the account."
                     className="rounded border border-defensive/40 px-1.5 py-px font-mono text-[10px] text-defensive">
-                    revoke all
+                    sign out all
                   </button>
                 )}
                 <button onClick={() => deleteUser(u)}
