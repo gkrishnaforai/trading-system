@@ -66,6 +66,12 @@ const ALWAYS_ALLOWED = [
   // every session must be able to journal the errors it sees —
   // a surface-restricted user still hits failures
   '/api/errors',
+  // the emailed verify link must run while logged in too — the
+  // signed token IS the credential (it proves inbox ownership and
+  // names which account to confirm), so every role passes. Without
+  // this a restricted user clicking the email gets bounced to home
+  // before the page can POST — "the link did nothing".
+  '/verify',
   // the 'chart' surface grants /chart the page; this proxy route
   // enforces the same claim server-side (its own 403, not
   // middleware's) since '/api/chart/' wouldn't match 'chart-read'
