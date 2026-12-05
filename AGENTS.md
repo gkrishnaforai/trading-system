@@ -869,9 +869,24 @@ is the coarse switch; this registry is the fine-grained one that builds on it.
 
 ### Known source positions (verify before use — terms change)
 
-- SEC EDGAR filings: approved baseline. Government-created + public filing
-  content free to access/reuse. CAUTION: an attached third-party exhibit does
-  not become unrestricted just because it was filed — evaluate per-item.
+- SEC EDGAR filings: APPROVED FOUNDATION (reviewed position). Download, store,
+  extract facts/metrics, AI-summarize, publish analysis, redistribute filings,
+  charge for the platform — all permitted; SEC says EDGAR content is free to
+  access/reuse (cite SEC as source). Registry seed:
+
+      source_id: SEC_EDGAR / source_type: government_filing
+      commercial_use: true / redistribution: true
+      raw_storage_allowed: true / derived_analysis_allowed: true
+      public_display_allowed: true / attribution_required: true
+      review_status: approved
+
+  Caveats: (a) third-party material EMBEDDED in a filing (photos, charts,
+  research excerpts) does not inherit the filing's reuse permission — evaluate
+  per-item at document/field level; (b) company IR material (presentations,
+  webcasts, transcripts on ir.company.com) is NOT an SEC filing — separate
+  rights check; (c) cite SEC as source but never use SEC logos/seals in a way
+  suggesting SEC affiliation/endorsement; (d) scripted access requires an
+  identifying User-Agent and ≤10 requests/sec (SEC EDGAR developer guidance).
 - GDELT Project (NOT GDELT Cloud — separate subscription/display limits):
   datasets may be used commercially/redistributed with citation + link to
   gdeltproject.org. BUT GDELT rights ≠ publisher rights — the underlying
