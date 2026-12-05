@@ -9,6 +9,7 @@ export type Portfolio = {
   currency?: string
   holdings_count?: number
   total_invested?: number
+  is_default?: boolean
   created_at?: string
 }
 

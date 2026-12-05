@@ -71,6 +71,7 @@ class PortfolioResponse(BaseModel):
     updated_at: datetime
     holdings_count: int = 0
     total_invested: Decimal = Decimal("0")
+    is_default: bool = False
 
 class HoldingCreate(BaseModel):
     symbol: SymBody  # Stock symbol from stocks table
@@ -723,10 +724,12 @@ async def get_user_portfolios(current_user: dict = Depends(get_current_user), db
     portfolios = db.execute_query(
         """
         SELECT id, name, description, portfolio_type, initial_capital, currency,
-               is_active, created_at, updated_at, holdings_count, total_invested
+               is_active, created_at, updated_at, holdings_count, total_invested,
+               is_default
         FROM portfolio_summary
         WHERE (:adm OR user_id::text = :uid)
-        ORDER BY created_at DESC
+        ORDER BY (is_default AND user_id::text = :uid) DESC,
+                 created_at DESC
         """,
         {"adm": current_user.get("role") == "admin",
          "uid": current_user["id"]}
@@ -752,7 +755,8 @@ async def get_user_portfolios(current_user: dict = Depends(get_current_user), db
                 updated_at=portfolio['updated_at']
                            or portfolio['created_at'] or datetime.now(),
                 holdings_count=portfolio['holdings_count'] or 0,
-                total_invested=float(portfolio['total_invested'] or 0)
+                total_invested=float(portfolio['total_invested'] or 0),
+                is_default=bool(portfolio.get('is_default'))
             ))
         except Exception:
             # one malformed book row used to 500 the entire list —
@@ -768,30 +772,32 @@ async def create_portfolio(
     current_user: dict = Depends(get_current_user),
     db=Depends(get_db)
 ):
-    """Create a new portfolio"""
+    """Create a new portfolio — the user's first book becomes their
+    default automatically (industry convention: the primary account is
+    implicit, never something the user must designate)."""
     role = _admin_override(current_user)
+    used = db.execute_query_positional(
+        "SELECT COUNT(*) AS n FROM portfolios"
+        " WHERE user_id = $1 AND is_active",
+        [current_user["id"]])[0]["n"]
     max_books = _limits(db, role)["max_portfolios"]
-    if max_books is not None:
-        used = db.execute_query_positional(
-            "SELECT COUNT(*) AS n FROM portfolios"
-            " WHERE user_id = $1 AND is_active",
-            [current_user["id"]])[0]["n"]
-        if used >= max_books:
-            _limit_403("portfolio", used, max_books, role)
+    if max_books is not None and used >= max_books:
+        _limit_403("portfolio", used, max_books, role)
 
     audit_event(db, "portfolio.create", user_id=current_user["id"],
                 detail={"name": portfolio_data.name,
                         "type": portfolio_data.portfolio_type},
                 request=request)
 
-    # Insert portfolio
+    is_default = used == 0
     db.execute_update_positional(
         """
-        INSERT INTO portfolios (user_id, name, description, portfolio_type, initial_capital, currency)
-        VALUES ($1, $2, $3, $4, $5, $6)
+        INSERT INTO portfolios (user_id, name, description, portfolio_type, initial_capital, currency, is_default)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
         """,
-        [current_user["id"], portfolio_data.name, portfolio_data.description, 
-         portfolio_data.portfolio_type, portfolio_data.initial_capital, portfolio_data.currency]
+        [current_user["id"], portfolio_data.name, portfolio_data.description,
+         portfolio_data.portfolio_type, portfolio_data.initial_capital,
+         portfolio_data.currency, is_default]
     )
     
     # Get the created portfolio (most recent one for this user)
@@ -837,12 +843,26 @@ async def delete_portfolio(
             detail="Portfolio not found"
         )
     portfolio = db.execute_query_positional(
-        "SELECT id, name FROM portfolios WHERE id = $1",
+        "SELECT id, name, is_default, user_id"
+        " FROM portfolios WHERE id = $1",
         [portfolio_id]
     )
     db.execute_update_positional(
         "DELETE FROM portfolios WHERE id = $1", [portfolio_id]
     )
+    # the default book is gone — the oldest surviving book takes over
+    # so add-stock actions still have an implicit target
+    if portfolio and portfolio[0].get("is_default"):
+        db.execute_update_positional(
+            """
+            UPDATE portfolios SET is_default = TRUE
+            WHERE id = (
+                SELECT id FROM portfolios
+                WHERE user_id = $1 AND is_active
+                ORDER BY created_at ASC LIMIT 1)
+            """,
+            [portfolio[0]["user_id"]]
+        )
     audit_event(db, "portfolio.delete", user_id=current_user["id"],
                 detail={"portfolio_id": portfolio_id,
                         "name": portfolio[0]['name']},

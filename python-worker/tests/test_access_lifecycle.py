@@ -41,6 +41,9 @@ class FakeDb:
         self.updates.append((q, p))
         return 1
 
+    def execute_update_positional(self, q, p=None):
+        return self.execute_update(q, p)
+
     def updated_matching(self, needle):
         return [u for u in self.updates if needle in u[0]]
 

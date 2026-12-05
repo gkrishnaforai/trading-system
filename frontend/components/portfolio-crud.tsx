@@ -11,7 +11,7 @@ const input =
 const btn =
   'rounded-full bg-ink px-3.5 py-1.5 text-xs font-medium text-canvas hover:bg-accent transition-colors disabled:opacity-40'
 
-type CallResult = { ok: boolean; error?: string }
+type CallResult = { ok: boolean; error?: string; data?: any }
 
 /** a 401 means the session died under the cookie — send the user to
     login rather than leaving a cryptic error in place */
@@ -30,8 +30,8 @@ async function call(
       body: body !== undefined ? JSON.stringify(body) : undefined,
     })
     if (res.status === 401) { toLogin(); return { ok: false } }
-    if (res.ok) return { ok: true }
     const j = await res.json().catch(() => ({}))
+    if (res.ok) return { ok: true, data: j }
     return { ok: false, error: pickError(j, res.status) }
   } catch {
     return { ok: false, error: 'network error — is the cockpit up?' }
@@ -44,7 +44,7 @@ async function call(
 export function BookSelect({ options, selected, base = '/portfolio' }: {
   options: {
     id: string; name: string; portfolio_type?: string
-    holdings_count?: number
+    holdings_count?: number; is_default?: boolean
   }[]
   selected?: string | null
   base?: string
@@ -66,7 +66,7 @@ export function BookSelect({ options, selected, base = '/portfolio' }: {
         {options.map((p) => (
           <option key={p.id} value={p.id}>
             {p.name} · {p.portfolio_type ?? 'book'} ·{' '}
-            {p.holdings_count ?? 0} pos
+            {p.holdings_count ?? 0} pos{p.is_default ? ' · default' : ''}
           </option>
         ))}
       </select>
@@ -133,23 +133,16 @@ export function NewPortfolioForm({ used, limit, upgrade }: {
         disabled={full}
         title={full
           ? `${limit} portfolios on this plan${upgrade ? ` — ${upgrade} unlocks more` : ''}`
-          : 'create a portfolio'}
-        className={`group relative flex min-w-[10rem] flex-col items-center justify-center gap-0.5 rounded-xl px-4 py-2.5 text-xs font-semibold transition-all ${full
+          : 'create a book'}
+        className={`group flex items-center gap-2 self-stretch rounded-xl px-3.5 text-[12.5px] font-medium transition-all ${full
           ? 'border border-hairline text-faint'
-          : 'bg-gradient-to-br from-accent to-[#c2410c] text-white shadow-[0_2px_14px_-2px_rgba(234,88,12,0.55)] hover:shadow-[0_4px_20px_-2px_rgba(234,88,12,0.7)] hover:brightness-110 active:scale-[0.98]'
+          : 'border border-dashed border-accent/35 bg-card text-muted hover:border-accent hover:bg-accent/[0.04] hover:text-accent'
           }`}
       >
-        <span className="text-base leading-none">＋</span>
-        <span>New book</span>
-        {full ? (
-          <span className="text-[9px] font-normal tracking-wide text-faint">
-            {used}/{limit} used{upgrade ? ` · ${upgrade} for more` : ''}
-          </span>
-        ) : (
-          <span className="text-[9px] font-normal tracking-wide text-white/75">
-            create a portfolio
-          </span>
-        )}
+        <span className={`text-sm leading-none ${full ? '' : 'text-accent'}`}>
+          ＋
+        </span>
+        <span>{full ? `${used}/${limit} books` : 'New book'}</span>
       </button>
     )
   }
@@ -170,6 +163,10 @@ export function NewPortfolioForm({ used, limit, upgrade }: {
         setBusy(false)
         if (res.ok) {
           setOpen(false); setName('')
+          // land inside the new book ready to add positions — the
+          // way every brokerage does it
+          const id = res.data?.id
+          if (id) router.push(`${window.location.pathname}?p=${id}`)
           router.refresh()
         } else {
           setErr(res.error ?? 'create failed')
@@ -313,20 +310,22 @@ export function AddPositionDock({ books }: {
   }
   return (
     <div className="space-y-2">
-      <div className="flex items-center gap-2 px-1">
-        <span className="text-[11px] uppercase tracking-[0.2em] text-faint">
-          Add to
-        </span>
-        <select
-          value={target}
-          onChange={(e) => setTarget(e.target.value)}
-          className="rounded-md border border-hairline bg-canvas px-2 py-1 text-xs text-ink focus:border-accent focus:outline-none"
-        >
-          {books.map((b) => (
-            <option key={b.id} value={b.id}>{b.name}</option>
-          ))}
-        </select>
-      </div>
+      {books.length > 1 && (
+        <div className="flex items-center gap-2 px-1">
+          <span className="text-[11px] uppercase tracking-[0.2em] text-faint">
+            Add to
+          </span>
+          <select
+            value={target}
+            onChange={(e) => setTarget(e.target.value)}
+            className="rounded-md border border-hairline bg-canvas px-2 py-1 text-xs text-ink focus:border-accent focus:outline-none"
+          >
+            {books.map((b) => (
+              <option key={b.id} value={b.id}>{b.name}</option>
+            ))}
+          </select>
+        </div>
+      )}
       <AddHoldingForm key={target} portfolioId={target} />
     </div>
   )
