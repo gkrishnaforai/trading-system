@@ -156,3 +156,6 @@ supabase-setup:
 	@$(MAKE) supabase-seed
 	@$(MAKE) supabase-verify
 	@echo "🎉 Supabase setup complete!"
+
+check-migrations:
+	@./scripts/check_migrations_sync.sh

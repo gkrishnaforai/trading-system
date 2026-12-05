@@ -86,6 +86,9 @@ rules → engineering charter → compliance rules.
   `db/migrations_postgres` has ~15 files absent from `supabase/`
   (incl. 015/019/020: symbol_reviews, symbol_thesis, thesis delta) and
   vice versa. 261 backfills the worst of it in the supabase track.
+- GUARD: `make check-migrations` (scripts/check_migrations_sync.sh)
+  fails unless every NNN_*.sql ≥264 exists byte-identical in all
+  three dirs — run it before committing a migration.
 - Job rows are seeded by the scheduler AFTER migrations run — a
   migration that UPDATEs schedule/enabled on a job row that doesn't
   exist yet silently no-ops (192 → sec-filings never scheduled; fixed
