@@ -684,14 +684,25 @@ def _limits(db, role: str) -> dict:
 def _limit_403(kind: str, used: int, limit: int, role: str):
     """Soft wall — the denial carries the next tier's gain so the UI
     can render the upgrade moment, not a bare 'no'."""
+    next_tier = _NEXT_TIER.get(role)
+    thing = "book" if kind == "portfolio" else "position"
+    base = (f"You've used all {limit} {thing}s on the {role} plan"
+            if limit != 1 else
+            f"The {role} plan allows {limit} {thing} — you've used it")
+    if next_tier == "admin":
+        how = "Contact your admin for more room."
+    elif next_tier:
+        how = (f"Upgrade to {next_tier} for more {thing}s, or contact "
+               f"your admin.")
+    else:
+        how = "Contact your admin for more room."
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
         detail={
             "error": f"{kind}_limit",
-            "message": f"{kind} limit reached — {used}/{limit} on the "
-                       f"{role} plan",
+            "message": f"{base}. {how}",
             "used": used, "limit": limit, "role": role,
-            "upgrade_to": _NEXT_TIER.get(role),
+            "upgrade_to": next_tier,
         })
 
 

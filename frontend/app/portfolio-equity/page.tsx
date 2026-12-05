@@ -151,8 +151,9 @@ export default async function PortfolioEquityPage({
     <div className="flex items-stretch gap-2">
       <BookSelect options={portfolios} selected={selected?.id ?? null}
         base="/portfolio-equity" />
-      <NewPortfolioForm used={portfolios.length} limit={limit}
-        upgrade={limits?.upgrade_to} />
+      <NewPortfolioForm
+        used={limits?.used_portfolios ?? portfolios.length}
+        limit={limit} upgrade={limits?.upgrade_to} />
     </div>
   )
 

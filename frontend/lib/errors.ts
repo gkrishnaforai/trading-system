@@ -27,6 +27,18 @@ const STATUS_COPY: Record<number, string> = {
 const GENERIC =
   'Something went wrong on our side — we\u2019ve logged it and will look into it.'
 
+/** Some endpoints write structured detail — {message, used, limit,
+    upgrade_to} for plan limits. The user's copy lives in .message;
+    the rest of the dict is machine context. */
+function detailMessage(detail: unknown): string | null {
+  if (typeof detail === 'string') return detail
+  if (detail && typeof detail === 'object') {
+    const m = (detail as { message?: unknown }).message
+    if (typeof m === 'string') return m
+  }
+  return null
+}
+
 /** The text a user sees for a failed Response. For 4xx the worker's
     `detail` is author-written for users and passes through; for 5xx
     the server already sanitized and may attach a `ref` we surface so
@@ -36,8 +48,8 @@ export async function friendlyError(res: Response): Promise<string> {
   const text = await res.text().catch(() => '')
   try { body = text ? JSON.parse(text) : {} } catch { /* non-JSON */ }
 
-  const detail = typeof body.detail === 'string' ? body.detail
-    : typeof body.error === 'string' ? body.error : null
+  const detail = detailMessage(body.detail)
+    ?? (typeof body.error === 'string' ? body.error : null)
 
   // a dead session is a redirect, not a message — bounce to login and
   // give the caller the copy in case the navigation is delayed
@@ -72,8 +84,8 @@ export async function friendlyError(res: Response): Promise<string> {
 export function pickError(j: unknown, status?: number): string {
   const b = (j ?? {}) as {
     detail?: unknown; error?: unknown; ref?: string }
-  const detail = typeof b.detail === 'string' ? b.detail
-    : typeof b.error === 'string' ? b.error : null
+  const detail = detailMessage(b.detail)
+    ?? (typeof b.error === 'string' ? b.error : null)
   const s = status ?? 0
   let msg: string
   if (s >= 500 || !detail || detail.length >= 200)

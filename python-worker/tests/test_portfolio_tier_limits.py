@@ -124,7 +124,28 @@ def test_limit_403_carries_upgrade_shape():
     assert d["error"] == "portfolio_limit"
     assert d["used"] == 2 and d["limit"] == 2 and d["role"] == "basic"
     assert d["upgrade_to"] == "advanced"
-    assert "2/2" in d["message"] and "basic" in d["message"]
+    # the why + the way out — both must survive into the copy
+    assert "2" in d["message"] and "basic" in d["message"]
+    assert "advanced" in d["message"] and "admin" in d["message"]
+
+
+def test_limit_403_top_tier_says_contact_admin():
+    """super-user's next tier IS admin — no self-serve upgrade exists,
+    so the copy must point at the admin directly."""
+    with pytest.raises(HTTPException) as ei:
+        P._limit_403("portfolio", 10, 10, "super-user")
+    d = ei.value.detail
+    assert d["upgrade_to"] == "admin"
+    assert "Contact your admin" in d["message"]
+    assert "Upgrade" not in d["message"]
+
+
+def test_limit_403_holdings_speaks_positions():
+    with pytest.raises(HTTPException) as ei:
+        P._limit_403("holdings", 15, 15, "basic")
+    d = ei.value.detail
+    assert d["error"] == "holdings_limit"
+    assert "position" in d["message"] and "advanced" in d["message"]
 
 
 def test_limit_403_upgrade_chain():

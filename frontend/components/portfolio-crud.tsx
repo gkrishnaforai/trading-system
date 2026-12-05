@@ -132,7 +132,9 @@ export function NewPortfolioForm({ used, limit, upgrade }: {
         onClick={() => !full && setOpen(true)}
         disabled={full}
         title={full
-          ? `${limit} portfolios on this plan${upgrade ? ` — ${upgrade} unlocks more` : ''}`
+          ? `${limit} books on this plan — ${upgrade === 'admin'
+              ? 'contact your admin for more'
+              : upgrade ? `${upgrade} unlocks more` : 'contact your admin'}`
           : 'create a book'}
         className={`group flex items-center gap-2 self-stretch rounded-xl px-3.5 text-[12.5px] font-medium transition-all ${full
           ? 'border border-hairline text-faint'
@@ -236,12 +238,8 @@ export function AddHoldingForm({ portfolioId, used, limit, upgrade }: {
       setSym(''); setShares(''); setCost('')
       router.refresh()
     } else {
-      // 403 detail carries {message, upgrade_to} — show the plan
-      // language; everything else rides the shared error contract
       const j = await res.json().catch(() => ({}))
-      const d = j?.detail
-      setErr((typeof d === 'object' && d?.message) ||
-             pickError(j, res.status))
+      setErr(pickError(j, res.status))
     }
   }
 
@@ -258,7 +256,9 @@ export function AddHoldingForm({ portfolioId, used, limit, upgrade }: {
             <span className={`font-mono text-[10px] ${
               atCap ? 'text-caution' : 'text-faint'}`}>
               {used}/{limit} stocks{atCap && upgrade
-                ? ` · ${upgrade} for more` : ''}
+                ? ` · ${upgrade === 'admin'
+                    ? 'contact admin for more'
+                    : `${upgrade} for more`}` : ''}
             </span>
           )}
           {sym && (
