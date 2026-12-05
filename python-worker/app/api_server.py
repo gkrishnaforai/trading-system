@@ -86,6 +86,18 @@ def _journal_5xx(request, status_code: int, raw: str) -> str:
         return ""
 
 
+# Starlette's own 404/405s carry boilerplate detail ("Not Found",
+# "Method Not Allowed") — framework text, not author-written user
+# copy. Routers raising HTTPException write real messages; only the
+# boilerplate gets replaced.
+_FRAMEWORK_4XX = {
+    (401, "Not authenticated"): "Sign in to continue.",
+    (404, "Not Found"): "That page or data wasn't found.",
+    (405, "Method Not Allowed"):
+        "That action isn't available right now.",
+}
+
+
 @app.exception_handler(_StarletteHTTP)
 async def _http_exc_handler(request, exc):
     if exc.status_code >= 500:
@@ -93,9 +105,11 @@ async def _http_exc_handler(request, exc):
         return JSONResponse(
             status_code=exc.status_code,
             content={"detail": _GENERIC_5XX, "ref": ref})
+    detail = _FRAMEWORK_4XX.get(
+        (exc.status_code, exc.detail), exc.detail)
     return JSONResponse(
         status_code=exc.status_code,
-        content={"detail": exc.detail},
+        content={"detail": detail},
         headers=getattr(exc, "headers", None))
 
 

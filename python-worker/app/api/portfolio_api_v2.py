@@ -916,7 +916,8 @@ async def add_holding(
     if not _owns_book(db, portfolio_id, current_user):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Portfolio not found"
+            detail="That book doesn't exist — create a book first, "
+                   "then add stocks to it"
         )
     audit_event(db, "holding.add", user_id=current_user["id"],
                 detail={"portfolio_id": portfolio_id,

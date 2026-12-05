@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
+import { pickError } from '@/lib/errors'
 import { SymbolSearch } from '@/components/symbol-search'
 
 const input =
@@ -30,14 +31,8 @@ async function call(
     })
     if (res.status === 401) { toLogin(); return { ok: false } }
     if (res.ok) return { ok: true }
-    let detail = ''
-    try {
-      const j = await res.json()
-      const d = j?.detail ?? j?.error ?? ''
-      detail = typeof d === 'object' && d !== null
-        ? (d.message ?? JSON.stringify(d)) : String(d)
-    } catch { /* non-json body */ }
-    return { ok: false, error: detail || `request failed (${res.status})` }
+    const j = await res.json().catch(() => ({}))
+    return { ok: false, error: pickError(j, res.status) }
   } catch {
     return { ok: false, error: 'network error — is the cockpit up?' }
   }
@@ -221,6 +216,10 @@ export function AddHoldingForm({ portfolioId, used, limit, upgrade }: {
 
   const submit = async () => {
     if (!sym.trim() || busy) return
+    if (!portfolioId) {
+      setErr('Create a book first — positions live inside one.')
+      return
+    }
     setBusy(true)
     setErr(null)
     const res = await fetch(
@@ -241,12 +240,11 @@ export function AddHoldingForm({ portfolioId, used, limit, upgrade }: {
       router.refresh()
     } else {
       // 403 detail carries {message, upgrade_to} — show the plan
-      // language, not the status code
+      // language; everything else rides the shared error contract
       const j = await res.json().catch(() => ({}))
       const d = j?.detail
       setErr((typeof d === 'object' && d?.message) ||
-             (typeof d === 'string' && d) ||
-             `add failed (${res.status})`)
+             pickError(j, res.status))
     }
   }
 
