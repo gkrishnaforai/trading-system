@@ -5065,6 +5065,10 @@ async def platform_config_set(body: dict):
                                 fields, updated_by)
     except ValueError as e:
         raise HTTPException(400, str(e))
+    except Exception as e:
+        raise HTTPException(
+            503, f"platform_config write failed — is migration 284 "
+                 f"applied? ({e})")
     return {"ok": True,
             "config": await asyncio.to_thread(mailer.platform_view)}
 
