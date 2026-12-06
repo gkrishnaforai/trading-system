@@ -272,8 +272,7 @@ export default async function PortfolioPage({
       <BookSelect options={portfolios} selected={selected?.id ?? null} />
       <NewPortfolioForm
         used={limits?.used_portfolios ?? portfolios.length}
-        limit={limit} upgrade={limits?.upgrade_to}
-        capital={limits?.default_initial_capital} />
+        limit={limit} upgrade={limits?.upgrade_to} />
     </div>
   )
 

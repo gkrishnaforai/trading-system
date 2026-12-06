@@ -153,8 +153,7 @@ export default async function PortfolioEquityPage({
         base="/portfolio-equity" />
       <NewPortfolioForm
         used={limits?.used_portfolios ?? portfolios.length}
-        limit={limit} upgrade={limits?.upgrade_to}
-        capital={limits?.default_initial_capital} />
+        limit={limit} upgrade={limits?.upgrade_to} />
     </div>
   )
 

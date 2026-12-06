@@ -27,6 +27,7 @@ def _patch(monkeypatch):
     monkeypatch.setattr(api, "_owns_book", lambda *a, **k: True)
     monkeypatch.setattr(api, "_limits",
                         lambda *a, **k: {"max_portfolios": None,
+                                         "default_initial_capital": 10000,
                                          "max_holdings_per_portfolio": None})
     monkeypatch.setattr(api, "_admin_override", lambda u: u.get("role"))
 

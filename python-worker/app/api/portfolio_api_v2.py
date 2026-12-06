@@ -56,7 +56,10 @@ class PortfolioCreate(BaseModel):
     name: str
     description: Optional[str] = None
     portfolio_type: str = "custom"
-    initial_capital: Decimal = Decimal("10000.00")
+    # None → the role's preset (role_limits.default_initial_capital).
+    # The field is bookkeeping metadata, never a gate — no calculator
+    # reads it, holdings carry their own cost basis.
+    initial_capital: Optional[Decimal] = None
     currency: str = "USD"
 
 class PortfolioResponse(BaseModel):
@@ -797,7 +800,8 @@ async def create_portfolio(
         "SELECT COUNT(*) AS n FROM portfolios"
         " WHERE user_id = $1 AND is_active",
         [current_user["id"]])[0]["n"]
-    max_books = _limits(db, role)["max_portfolios"]
+    lim = _limits(db, role)
+    max_books = lim["max_portfolios"]
     if max_books is not None and used >= max_books:
         _limit_403("portfolio", used, max_books, role)
 
@@ -807,13 +811,17 @@ async def create_portfolio(
                 request=request)
 
     is_default = used == 0
+    # explicit client value wins; omitted → the role's preset
+    capital = (portfolio_data.initial_capital
+               if portfolio_data.initial_capital is not None
+               else lim["default_initial_capital"])
     db.execute_update_positional(
         """
         INSERT INTO portfolios (user_id, name, description, portfolio_type, initial_capital, currency, is_default)
         VALUES ($1, $2, $3, $4, $5, $6, $7)
         """,
         [current_user["id"], portfolio_data.name, portfolio_data.description,
-         portfolio_data.portfolio_type, portfolio_data.initial_capital,
+         portfolio_data.portfolio_type, capital,
          portfolio_data.currency, is_default]
     )
     

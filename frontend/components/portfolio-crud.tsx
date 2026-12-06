@@ -115,14 +115,11 @@ export function BookRail({ options, selected }: {
   )
 }
 
-export function NewPortfolioForm({ used, limit, upgrade, capital }: {
+export function NewPortfolioForm({ used, limit, upgrade }: {
   used: number; limit: number; upgrade?: string | null
-  capital?: number | null
 }) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
-  const [capitalIn, setCapitalIn] = useState(
-    String(capital ?? 100000))
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const router = useRouter()
@@ -161,7 +158,6 @@ export function NewPortfolioForm({ used, limit, upgrade, capital }: {
         const res = await call('portfolios', 'POST', {
           name: name.trim(),
           portfolio_type: 'custom',
-          initial_capital: Number(capitalIn) || 10000,
           currency: 'USD',
         })
         setBusy(false)
@@ -180,10 +176,6 @@ export function NewPortfolioForm({ used, limit, upgrade, capital }: {
       <input
         className={`${input} w-36`} placeholder="book name"
         value={name} onChange={(e) => setName(e.target.value)} autoFocus
-      />
-      <input
-        className={`${input} w-24`} placeholder="capital"
-        value={capitalIn} onChange={(e) => setCapitalIn(e.target.value)}
       />
       <button className={btn} disabled={busy || !name.trim()}>
         {busy ? '…' : 'create'}
