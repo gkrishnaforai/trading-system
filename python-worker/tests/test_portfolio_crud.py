@@ -161,6 +161,41 @@ async def test_delete_book_owner_deletes():
 
 
 @pytest.mark.asyncio
+async def test_rename_returns_str_id():
+    """portfolio_summary hands back a UUID object — the response
+    model types id as str, and pydantic won't coerce for you.
+    Regression: PATCH used to 500 on ResponseValidationError."""
+    import uuid as _uuid
+    class DB(FakeDB):
+        def execute_query_positional(self, sql, params=None):
+            if "FROM portfolio_summary" in sql:
+                return [{
+                    "id": _uuid.uuid4(), "name": "renamed",
+                    "description": None, "portfolio_type": "custom",
+                    "initial_capital": 0, "currency": "USD",
+                    "is_active": True,
+                    "created_at": datetime(2025, 1, 1),
+                    "updated_at": datetime(2025, 1, 1),
+                    "holdings_count": 0, "total_invested": 0,
+                    "is_default": False,
+                }]
+            return super().execute_query_positional(sql, params)
+    db = DB(owns=True)
+    out = await P.patch_portfolio(
+        "p-1", P.PortfolioPatch(name="renamed"), None, _user(), db)
+    assert isinstance(out["id"], str) and out["name"] == "renamed"
+
+
+@pytest.mark.asyncio
+async def test_rename_empty_name_400s():
+    db = FakeDB(owns=True)
+    with pytest.raises(HTTPException) as ei:
+        await P.patch_portfolio(
+            "p-1", P.PortfolioPatch(name="  "), None, _user(), db)
+    assert ei.value.status_code == 400
+
+
+@pytest.mark.asyncio
 async def test_delete_book_admin_deletes_any():
     db = FakeDB(owns=False)   # not the admin's book — bypass wins
     out = await P.delete_portfolio("p-1", None,

@@ -941,7 +941,8 @@ async def patch_portfolio(
         [portfolio_id])
     if not row:
         raise HTTPException(status_code=404, detail="Portfolio not found")
-    return row[0]
+    row[0]["id"] = str(row[0]["id"])   # UUID → str: response model
+    return row[0]                      # types id as str, no coercion
 
 @router.get("/portfolios/{portfolio_id}/holdings", response_model=List[HoldingResponse])
 async def get_portfolio_holdings(
