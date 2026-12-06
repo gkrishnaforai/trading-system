@@ -115,12 +115,14 @@ export function BookRail({ options, selected }: {
   )
 }
 
-export function NewPortfolioForm({ used, limit, upgrade }: {
+export function NewPortfolioForm({ used, limit, upgrade, capital }: {
   used: number; limit: number; upgrade?: string | null
+  capital?: number | null
 }) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
-  const [capital, setCapital] = useState('100000')
+  const [capitalIn, setCapitalIn] = useState(
+    String(capital ?? 100000))
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const router = useRouter()
@@ -136,9 +138,9 @@ export function NewPortfolioForm({ used, limit, upgrade }: {
               ? 'contact your admin for more'
               : upgrade ? `${upgrade} unlocks more` : 'contact your admin'}`
           : 'create a book'}
-        className={`group flex items-center gap-2 self-stretch rounded-xl px-3.5 text-[12.5px] font-medium transition-all ${full
+        className={`group flex items-center gap-2 self-stretch rounded-xl px-3.5 text-[12.5px] font-semibold transition-all ${full
           ? 'border border-hairline text-faint'
-          : 'border border-dashed border-accent/35 bg-card text-muted hover:border-accent hover:bg-accent/[0.04] hover:text-accent'
+          : 'border-2 border-accent bg-accent/10 text-accent hover:bg-accent/20 hover:shadow-[0_0_14px_rgba(234,88,12,0.45)]'
           }`}
       >
         <span className={`text-sm leading-none ${full ? '' : 'text-accent'}`}>
@@ -159,7 +161,7 @@ export function NewPortfolioForm({ used, limit, upgrade }: {
         const res = await call('portfolios', 'POST', {
           name: name.trim(),
           portfolio_type: 'custom',
-          initial_capital: Number(capital) || 100000,
+          initial_capital: Number(capitalIn) || 10000,
           currency: 'USD',
         })
         setBusy(false)
@@ -181,7 +183,7 @@ export function NewPortfolioForm({ used, limit, upgrade }: {
       />
       <input
         className={`${input} w-24`} placeholder="capital"
-        value={capital} onChange={(e) => setCapital(e.target.value)}
+        value={capitalIn} onChange={(e) => setCapitalIn(e.target.value)}
       />
       <button className={btn} disabled={busy || !name.trim()}>
         {busy ? '…' : 'create'}
@@ -213,10 +215,23 @@ export function AddHoldingForm({ portfolioId, used, limit, upgrade }: {
   const [err, setErr] = useState<string | null>(null)
   const router = useRouter()
 
+  const atCap = limit != null && used != null && used >= limit
+
   const submit = async () => {
     if (!sym.trim() || busy) return
     if (!portfolioId) {
       setErr('Create a book first — positions live inside one.')
+      return
+    }
+    // client-side wall — same number the worker would 403 on, minus
+    // the round trip
+    if (atCap) {
+      setErr(`This book is full — ${used}/${limit} positions. ` +
+             (upgrade === 'admin'
+               ? 'Contact your admin for more room.'
+               : upgrade
+                 ? `Upgrade to ${upgrade} for more room, or contact your admin.`
+                 : 'Contact your admin for more room.'))
       return
     }
     setBusy(true)
@@ -242,8 +257,6 @@ export function AddHoldingForm({ portfolioId, used, limit, upgrade }: {
       setErr(pickError(j, res.status))
     }
   }
-
-  const atCap = limit != null && used != null && used >= limit
 
   return (
     <div className="rounded-xl border border-hairline bg-card px-4 py-3.5">
@@ -284,7 +297,8 @@ export function AddHoldingForm({ portfolioId, used, limit, upgrade }: {
           className={`${input} w-28`} placeholder="avg cost $"
           value={cost} onChange={(e) => setCost(e.target.value)}
         />
-        <button className={btn} disabled={busy || !sym.trim()}>
+        <button className={btn} disabled={busy || !sym.trim() || atCap}
+          title={atCap ? 'book is full — see the counter above' : undefined}>
           {busy ? '…' : `＋ add ${sym || ''}`}
         </button>
         {err && <span className="text-xs text-defensive">{err}</span>}
@@ -296,8 +310,10 @@ export function AddHoldingForm({ portfolioId, used, limit, upgrade }: {
 /** System-book entry point to holdings CRUD — pick a target book,
     then the same add-position form. The union "book" view stays
     read-only; positions live inside a book. */
-export function AddPositionDock({ books }: {
-  books: { id: string; name: string }[]
+export function AddPositionDock({ books, limit, upgrade }: {
+  books: { id: string; name: string; holdings_count?: number }[]
+  limit?: number | null
+  upgrade?: string | null
 }) {
   const [target, setTarget] = useState(books[0]?.id ?? '')
   if (books.length === 0) {
@@ -308,6 +324,7 @@ export function AddPositionDock({ books }: {
       </div>
     )
   }
+  const targetBook = books.find((b) => b.id === target)
   return (
     <div className="space-y-2">
       {books.length > 1 && (
@@ -326,7 +343,9 @@ export function AddPositionDock({ books }: {
           </select>
         </div>
       )}
-      <AddHoldingForm key={target} portfolioId={target} />
+      <AddHoldingForm key={target} portfolioId={target}
+        used={targetBook?.holdings_count} limit={limit}
+        upgrade={upgrade} />
     </div>
   )
 }

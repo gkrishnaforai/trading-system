@@ -153,7 +153,8 @@ export default async function PortfolioEquityPage({
         base="/portfolio-equity" />
       <NewPortfolioForm
         used={limits?.used_portfolios ?? portfolios.length}
-        limit={limit} upgrade={limits?.upgrade_to} />
+        limit={limit} upgrade={limits?.upgrade_to}
+        capital={limits?.default_initial_capital} />
     </div>
   )
 
@@ -221,7 +222,9 @@ export default async function PortfolioEquityPage({
           </section>
         </div>
         <div className="space-y-4">
-          {!selected && <AddPositionDock books={portfolios} />}
+          {!selected && <AddPositionDock books={portfolios}
+            limit={limits?.max_holdings_per_portfolio}
+            upgrade={limits?.upgrade_to} />}
           <WatchlistCard />
           {selected && (
             <section className="rounded-xl border border-hairline bg-card px-5 py-4">

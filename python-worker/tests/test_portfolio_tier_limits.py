@@ -273,3 +273,26 @@ async def test_limits_endpoint_reports_usage():
     assert out["max_portfolios"] == 2
     assert out["max_holdings_per_portfolio"] == 15
     assert out["upgrade_to"] == "advanced"
+
+
+def test_limits_carries_capital_preset():
+    """289 — the create form's prefilled capital is data, not a
+    hardcoded 100000 for every tier."""
+    lim = P._limits(FakeDB(limits={
+        "basic": {"role": "basic", "max_portfolios": 2,
+                  "max_holdings_per_portfolio": 15,
+                  "default_initial_capital": 10000},
+        "advanced": {"role": "advanced", "max_portfolios": 5,
+                     "max_holdings_per_portfolio": 50,
+                     "default_initial_capital": 100000},
+    }), "advanced")
+    assert lim["default_initial_capital"] == 100000
+
+
+def test_limits_missing_preset_falls_back():
+    lim = P._limits(FakeDB(limits={
+        "basic": {"role": "basic", "max_portfolios": 2,
+                  "max_holdings_per_portfolio": 15,
+                  "default_initial_capital": None},
+    }), "basic")
+    assert lim["default_initial_capital"] == 10000

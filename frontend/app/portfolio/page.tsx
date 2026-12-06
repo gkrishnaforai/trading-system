@@ -272,7 +272,8 @@ export default async function PortfolioPage({
       <BookSelect options={portfolios} selected={selected?.id ?? null} />
       <NewPortfolioForm
         used={limits?.used_portfolios ?? portfolios.length}
-        limit={limit} upgrade={limits?.upgrade_to} />
+        limit={limit} upgrade={limits?.upgrade_to}
+        capital={limits?.default_initial_capital} />
     </div>
   )
 
@@ -417,7 +418,9 @@ export default async function PortfolioPage({
               )}
             </section>
             <div className="space-y-4">
-              <AddPositionDock books={portfolios} />
+              <AddPositionDock books={portfolios}
+                limit={limits?.max_holdings_per_portfolio}
+                upgrade={limits?.upgrade_to} />
               <WatchlistCard detailBase="/stock" />
               <div className="rounded-xl border border-hairline bg-elevated/50 px-5 py-4 text-[11px] leading-relaxed text-faint">
                 Advisory — the action hints are deterministic evals;

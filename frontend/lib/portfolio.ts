@@ -47,6 +47,7 @@ export type PortfolioLimits = {
   used_portfolios?: number
   max_portfolios?: number | null
   max_holdings_per_portfolio?: number | null
+  default_initial_capital?: number
   upgrade_to?: string | null
 }
 

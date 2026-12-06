@@ -659,7 +659,8 @@ def _owns_book(db, portfolio_id: str, user: dict) -> bool:
 
 # -- tier limits (migration 256: caps are data, not code) -----------------------
 
-_LIMITS_FALLBACK = {"max_portfolios": 2, "max_holdings_per_portfolio": 15}
+_LIMITS_FALLBACK = {"max_portfolios": 2, "max_holdings_per_portfolio": 15,
+                    "default_initial_capital": 10000}
 _NEXT_TIER = {"basic": "advanced", "advanced": "super-user",
               "super-user": "admin"}
 
@@ -670,7 +671,8 @@ def _limits(db, role: str) -> dict:
     role_limits row gets the hardcoded basic fallback so a skipped
     migration can't quietly open the floodgates."""
     rows = db.execute_query_positional(
-        "SELECT role, max_portfolios, max_holdings_per_portfolio"
+        "SELECT role, max_portfolios, max_holdings_per_portfolio,"
+        " default_initial_capital"
         " FROM role_limits WHERE role IN ($1, 'basic')"
         " ORDER BY CASE WHEN role = $1 THEN 0 ELSE 1 END LIMIT 1",
         [role])
@@ -678,7 +680,9 @@ def _limits(db, role: str) -> dict:
         return dict(_LIMITS_FALLBACK)
     return {"max_portfolios": rows[0]["max_portfolios"],
             "max_holdings_per_portfolio":
-                rows[0]["max_holdings_per_portfolio"]}
+                rows[0]["max_holdings_per_portfolio"],
+            "default_initial_capital":
+                float(rows[0].get("default_initial_capital") or 10000)}
 
 
 def _limit_403(kind: str, used: int, limit: int, role: str):
@@ -723,6 +727,8 @@ async def portfolio_limits(current_user: dict = Depends(get_current_user),
             "max_portfolios": lim["max_portfolios"],
             "max_holdings_per_portfolio":
                 lim["max_holdings_per_portfolio"],
+            "default_initial_capital":
+                lim["default_initial_capital"],
             "upgrade_to": _NEXT_TIER.get(role)}
 
 
