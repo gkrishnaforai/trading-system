@@ -14,6 +14,7 @@ import { GuidanceBackfill } from '@/components/guidance-backfill'
 import AdminFv from '@/components/admin-fv'
 import { AdminLlm } from '@/components/admin-llm'
 import { AdminPlatform } from '@/components/admin-platform'
+import { AdminAdmit } from '@/components/admin-admit'
 import { AppErrors } from '@/components/app-errors'
 
 export const dynamic = 'force-dynamic'
@@ -663,6 +664,23 @@ async function AdminContent() {
           {services.map((s) => (
             <ServiceRowView key={s.name} s={s} />
           ))}
+        </div>
+      </section>
+
+      {/* admit a symbol — the enriched admission path: the worker
+          pulls company info, the ticker joins coverage (EDGAR facts,
+          pipelines, scores) and every user's symbol search. */}
+      <section className="mt-6 rounded-xl border border-hairline bg-card px-5 py-4">
+        <div className="flex items-baseline justify-between">
+          <span className="text-[11px] uppercase tracking-[0.2em] text-faint">
+            Admit a symbol
+          </span>
+          <span className="font-mono text-[11px] text-faint">
+            universe admission · joins coverage on next pass
+          </span>
+        </div>
+        <div className="pt-3">
+          <AdminAdmit />
         </div>
       </section>
 
