@@ -675,6 +675,12 @@ async def add_holding(
     if stock_rows:
         stock_id = stock_rows[0].get("id")
     else:
+        # same gate as the v2 route — new symbols are admitted by admins
+        if current_user.get("role") != "admin":
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"message": f"{symbol} isn't in the system yet — "
+                        "your admin can add it to start coverage."})
         created_stock = db.execute_query(
             """
             INSERT INTO stocks (symbol, is_active, created_at, updated_at)

@@ -19,17 +19,21 @@ function mc(n: number | null) {
 }
 
 /** Debounced ticker search against the v2 /stocks/search endpoint
-    (via the /api/portfolio proxy — auth is handled there). Free-text
-    tickers also work: Enter or losing focus emits the raw symbol, so
-    names not yet ingested can still be added. */
+    (via the /api/portfolio proxy — auth is handled there). When
+    allowRaw, free-text tickers also work: Enter or the empty-state
+    button emits the raw symbol — that's the admin admission path for
+    names not yet in the system. Without it, only known/searchable
+    symbols can be picked. */
 export function SymbolSearch({
   onPick,
   placeholder = 'Search any ticker or company…',
   accent = false,
+  allowRaw = true,
 }: {
   onPick: (symbol: string, hit?: StockHit) => void
   placeholder?: string
   accent?: boolean
+  allowRaw?: boolean
 }) {
   const [q, setQ] = useState('')
   const [hits, setHits] = useState<StockHit[]>([])
@@ -94,7 +98,7 @@ export function SymbolSearch({
           onChange={(e) => setQ(e.target.value)}
           onFocus={() => hits.length > 0 && setOpen(true)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && q.trim()) pick(q.trim())
+            if (e.key === 'Enter' && q.trim() && allowRaw) pick(q.trim())
             if (e.key === 'Escape') setOpen(false)
           }}
           placeholder={placeholder}
@@ -137,12 +141,19 @@ export function SymbolSearch({
       )}
       {open && !busy && hits.length === 0 && q.trim() && (
         <div className="absolute z-30 mt-1 w-full rounded-lg border border-hairline bg-canvas px-3 py-2 shadow-xl">
-          <button
-            onClick={() => pick(q.trim())}
-            className="w-full text-left text-xs text-faint hover:text-ink"
-          >
-            Use <span className="font-mono text-ink">{q.trim().toUpperCase()}</span> — not in the universe yet
-          </button>
+          {allowRaw ? (
+            <button
+              onClick={() => pick(q.trim())}
+              className="w-full text-left text-xs text-faint hover:text-ink"
+            >
+              Use <span className="font-mono text-ink">{q.trim().toUpperCase()}</span> — not in the universe yet
+            </button>
+          ) : (
+            <p className="text-xs text-faint">
+              <span className="font-mono text-ink">{q.trim().toUpperCase()}</span>{' '}
+              isn't in the system yet — your admin can add it.
+            </p>
+          )}
         </div>
       )}
     </div>

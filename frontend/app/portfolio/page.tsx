@@ -326,7 +326,8 @@ export default async function PortfolioPage({
               <AddHoldingForm portfolioId={selected.id}
                 used={holdings?.length}
                 limit={limits?.max_holdings_per_portfolio}
-                upgrade={limits?.upgrade_to} />
+                upgrade={limits?.upgrade_to}
+                canAdmit={user?.role === 'admin'} />
               <section className="rounded-xl border border-hairline bg-card px-5 py-4">
                 <div className="flex items-baseline justify-between">
                   <span className="text-[11px] uppercase tracking-[0.2em] text-faint">
@@ -425,7 +426,8 @@ export default async function PortfolioPage({
             <div className="space-y-4">
               <AddPositionDock books={portfolios}
                 limit={limits?.max_holdings_per_portfolio}
-                upgrade={limits?.upgrade_to} />
+                upgrade={limits?.upgrade_to}
+                canAdmit={user?.role === 'admin'} />
               <WatchlistCard detailBase="/stock" />
               <div className="rounded-xl border border-hairline bg-elevated/50 px-5 py-4 text-[11px] leading-relaxed text-faint">
                 Advisory — the action hints are deterministic evals;

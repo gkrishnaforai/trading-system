@@ -3,8 +3,9 @@ Stocks Management API
 Central stock symbols management with auto-population of company information
 """
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends, status
 from app.api.params import SymPath, SymBody
+from app.utils.auth import get_current_user
 from pydantic import BaseModel
 from typing import List, Optional
 import requests
@@ -81,8 +82,16 @@ async def get_available_stocks():
         }
 
 @router.post("/add")
-async def add_stock(request: AddStockRequest):
-    """Add a new stock symbol with auto-populated or manual company information"""
+async def add_stock(request: AddStockRequest,
+                    current_user: dict = Depends(get_current_user)):
+    """Add a new stock symbol with auto-populated or manual company
+    information. Universe admission is admin-only — user-facing paths
+    (book adds, focus/track) only accept symbols already admitted."""
+    if current_user.get("role") != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"message": "Only admins can add new stock symbols "
+                    "to the system."})
     try:
         symbol = request.symbol.upper().strip()
         

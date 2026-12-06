@@ -202,7 +202,8 @@ export default async function PortfolioEquityPage({
             <AddHoldingForm portfolioId={selected.id}
               used={selectedHoldings?.length}
               limit={limits?.max_holdings_per_portfolio}
-              upgrade={limits?.upgrade_to} />
+              upgrade={limits?.upgrade_to}
+              canAdmit={user?.role === 'admin'} />
           )}
           <section className="rounded-xl border border-hairline bg-card px-5 py-4">
             <div className="flex items-baseline justify-between">
@@ -229,7 +230,8 @@ export default async function PortfolioEquityPage({
         <div className="space-y-4">
           {!selected && <AddPositionDock books={portfolios}
             limit={limits?.max_holdings_per_portfolio}
-            upgrade={limits?.upgrade_to} />}
+            upgrade={limits?.upgrade_to}
+            canAdmit={user?.role === 'admin'} />}
           <WatchlistCard />
           {selected && (
             <section className="rounded-xl border border-hairline bg-card px-5 py-4">

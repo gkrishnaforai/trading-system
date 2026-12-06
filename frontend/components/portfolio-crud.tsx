@@ -217,12 +217,14 @@ export function RenameBook({ id, name }: { id: string; name: string }) {
   )
 }
 
-/** Add any stock to this book — search the universe or type a raw ticker. */
-export function AddHoldingForm({ portfolioId, used, limit, upgrade }: {
+/** Add a stock to this book — pick from the admitted universe. Admins
+    (canAdmit) may also type a raw ticker, which vivifies it system-wide. */
+export function AddHoldingForm({ portfolioId, used, limit, upgrade, canAdmit }: {
   portfolioId: string
   used?: number | null
   limit?: number | null
   upgrade?: string | null
+  canAdmit?: boolean
 }) {
   const [sym, setSym] = useState('')
   const [shares, setShares] = useState('')
@@ -299,6 +301,7 @@ export function AddHoldingForm({ portfolioId, used, limit, upgrade }: {
         <SymbolSearch
           onPick={(s) => setSym(s)}
           placeholder={sym || 'search ticker or company…'}
+          allowRaw={canAdmit}
         />
       </div>
       <form
@@ -326,10 +329,11 @@ export function AddHoldingForm({ portfolioId, used, limit, upgrade }: {
 /** System-book entry point to holdings CRUD — pick a target book,
     then the same add-position form. The union "book" view stays
     read-only; positions live inside a book. */
-export function AddPositionDock({ books, limit, upgrade }: {
+export function AddPositionDock({ books, limit, upgrade, canAdmit }: {
   books: { id: string; name: string; holdings_count?: number }[]
   limit?: number | null
   upgrade?: string | null
+  canAdmit?: boolean
 }) {
   const [target, setTarget] = useState(books[0]?.id ?? '')
   if (books.length === 0) {
@@ -361,7 +365,7 @@ export function AddPositionDock({ books, limit, upgrade }: {
       )}
       <AddHoldingForm key={target} portfolioId={target}
         used={targetBook?.holdings_count} limit={limit}
-        upgrade={upgrade} />
+        upgrade={upgrade} canAdmit={canAdmit} />
     </div>
   )
 }

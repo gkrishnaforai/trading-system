@@ -1045,17 +1045,28 @@ async def add_holding(
         if used >= max_holdings:
             _limit_403("holdings", used, max_holdings, role)
 
-    # Vivify the stocks row for any ticker — 'add any stock' shouldn't
-    # 400 just because the universe hasn't ingested it yet. The FK +
-    # enriched view pick it up once the pipelines see the symbol.
-    db.execute_update_positional(
-        """
-        INSERT INTO stocks (symbol, is_active, created_at, updated_at)
-        VALUES ($1, TRUE, NOW(), NOW())
-        ON CONFLICT (symbol) DO UPDATE SET is_active = TRUE
-        """,
-        [holding_data.symbol.upper()]
-    )
+    # Symbol must already live in stocks — users add positions against
+    # the admitted universe, admins admit new symbols (typing a fresh
+    # ticker in an admin's book is the vivify path; POST /stocks/add
+    # is the enriched one). Keeps typo rows out of the pipelines.
+    sym = holding_data.symbol.upper()
+    known = db.execute_query_positional(
+        "SELECT id FROM stocks WHERE symbol = $1 AND is_active = TRUE",
+        [sym])
+    if not known:
+        if role != "admin":
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"message": f"{sym} isn't in the system yet — "
+                        "your admin can add it to start coverage."})
+        db.execute_update_positional(
+            """
+            INSERT INTO stocks (symbol, is_active, created_at, updated_at)
+            VALUES ($1, TRUE, NOW(), NOW())
+            ON CONFLICT (symbol) DO UPDATE SET is_active = TRUE
+            """,
+            [sym]
+        )
     
     # Add holding
     db.execute_update_positional(

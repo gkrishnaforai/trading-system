@@ -34,9 +34,10 @@ class FakeDB:
     the pre-write reads."""
     def __init__(self, owns=True, existing=False, book_row=None,
                  holding_row=None, limits=None,
-                 portfolios_n=0, holdings_n=0):
+                 portfolios_n=0, holdings_n=0, known_symbol=True):
         self.owns = owns
         self.existing = existing
+        self.known_symbol = known_symbol
         self.book_row = book_row or {
             "id": "p-1", "name": "book"}
         self.holding_row = holding_row
@@ -76,7 +77,7 @@ class FakeDB:
         if "FROM portfolio_summary" in sql:
             return []
         if "FROM stocks WHERE symbol" in sql:
-            return [{"id": "stk-1"}]
+            return [{"id": "stk-1"}] if self.known_symbol else []
         return []
 
     def execute_update_positional(self, sql, params=None):
@@ -104,6 +105,7 @@ def _holding(sym="NVDA", shares=1, cost=100):
 _HOLDING_ROW = {
     "id": "h-1", "portfolio_id": "p-1", "symbol": "NVDA",
     "asset_type": "stock", "shares_held": 5, "average_cost": 120,
+    "total_cost": 600,
     "status": "active", "created_at": datetime(2025, 1, 1),
     "updated_at": datetime(2025, 1, 2), "notes": "n",
     "company_name": "NVIDIA", "exchange": "NASDAQ",
@@ -274,6 +276,30 @@ async def test_add_existing_symbol_400s():
     assert ei.value.status_code == 400
     assert "already exists" in ei.value.detail
     assert _writes(db, "INSERT INTO portfolio_holdings") == []
+
+
+@pytest.mark.asyncio
+async def test_add_unknown_symbol_non_admin_404s():
+    """Universe admission is admin-only — a user typing a ticker that
+    isn't in stocks gets the 'ask your admin' denial, no vivify."""
+    db = FakeDB(known_symbol=False)
+    with pytest.raises(HTTPException) as ei:
+        await P.add_holding("p-1", _holding("ANT"), None, _user(), db)
+    assert ei.value.status_code == 404
+    assert "isn't in the system" in ei.value.detail["message"]
+    assert _writes(db, "INSERT INTO stocks") == []
+    assert _writes(db, "INSERT INTO portfolio_holdings") == []
+
+
+@pytest.mark.asyncio
+async def test_add_unknown_symbol_admin_vivifies():
+    """The admin admission path — typing a fresh ticker in an admin's
+    book admits it to the universe (stocks insert runs)."""
+    db = FakeDB(known_symbol=False, holding_row=_HOLDING_ROW)
+    await P.add_holding("p-1", _holding("ANT"), None,
+                        _user("admin"), db)
+    assert _writes(db, "INSERT INTO stocks")
+    assert _writes(db, "INSERT INTO portfolio_holdings")
 
 
 # -- F. role edges ----------------------------------------------------------------------

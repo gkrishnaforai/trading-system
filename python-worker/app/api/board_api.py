@@ -5375,8 +5375,13 @@ async def focus_members():
     return await asyncio.to_thread(db.execute_query, q)
 
 
+_focus_bearer = HTTPBearer(auto_error=False)
+
+
 @router.post("/focus/{symbol}")
-async def focus_add(symbol: SymPath, thesis: str = ""):
+async def focus_add(symbol: SymPath, thesis: str = "",
+                    creds: Optional[HTTPAuthorizationCredentials] =
+                    Depends(_focus_bearer)):
     """Track a name you don't hold — writes a tracking unit into the
     `futureStocks` book, which makes the symbol canonical coverage
     (book_symbols → every job, incl. the deep watcher)."""
@@ -5385,9 +5390,27 @@ async def focus_add(symbol: SymPath, thesis: str = ""):
         raise HTTPException(400, f"bad symbol '{symbol}'")
     from app.database import db
     from app.signals import symbol_tiers
-    db.execute_query(
-        "INSERT INTO stocks (symbol) VALUES (:s) "
-        "ON CONFLICT (symbol) DO NOTHING", {"s": sym})
+    # universe admission is admin-only — tracking a symbol already in
+    # the system stays open (legacy callers, logged-out board), but a
+    # ticker stocks doesn't know yet needs a verified admin JWT.
+    known = db.execute_query(
+        "SELECT id FROM stocks WHERE symbol = :s AND is_active = TRUE",
+        {"s": sym})
+    if not known:
+        role = None
+        if creds:
+            try:
+                from app.utils.auth import verify_token
+                role = verify_token(creds.credentials).get("role")
+            except Exception:
+                role = None
+        if role != "admin":
+            raise HTTPException(
+                404, {"message": f"{sym} isn't in the system yet — "
+                      "your admin can add it to start coverage."})
+        db.execute_query(
+            "INSERT INTO stocks (symbol) VALUES (:s) "
+            "ON CONFLICT (symbol) DO NOTHING", {"s": sym})
     ok = await asyncio.to_thread(
         symbol_tiers.promote, sym, f"focus:{thesis.strip() or 'manual'}")
     return {"tracked": sym, "promoted": ok}
