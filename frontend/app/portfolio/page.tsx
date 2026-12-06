@@ -125,7 +125,7 @@ function TodayStrip({ rows }: { rows: PulseRow[] }) {
     day movers and sector mix. */
 function BookHero({ kicker, title, sub, right, book, rows }: {
   kicker: string
-  title: string
+  title: React.ReactNode
   sub?: React.ReactNode
   right?: string
   book?: PulseBook
@@ -271,7 +271,6 @@ export default async function PortfolioPage({
   const rail = (
     <div className="flex items-stretch gap-2">
       <BookSelect options={portfolios} selected={selected?.id ?? null} />
-      {selected && <RenameBook id={selected.id} name={selected.name} />}
       <NewPortfolioForm
         used={limits?.used_portfolios ?? portfolios.length}
         limit={limit} upgrade={limits?.upgrade_to} />
@@ -299,7 +298,12 @@ export default async function PortfolioPage({
         <>
           <BookHero
             kicker={`Portfolio · ${selected.portfolio_type ?? 'book'}`}
-            title={selected.name}
+            title={
+              <span className="inline-flex items-baseline gap-2">
+                {selected.name}
+                <RenameBook id={selected.id} name={selected.name} />
+              </span>
+            }
             sub={
               <span className="font-mono text-xs text-muted">
                 {book?.positions ?? holdings?.length ?? 0} positions

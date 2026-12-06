@@ -27,7 +27,7 @@ function num(v?: number | null, dec = 0) {
     of value / today / unrealized. */
 function HealthHero({ kicker, title, sub, right, rows, total }: {
   kicker: string
-  title: string
+  title: React.ReactNode
   sub?: React.ReactNode
   right?: string
   rows: HealthRow[]
@@ -152,7 +152,6 @@ export default async function PortfolioEquityPage({
     <div className="flex items-stretch gap-2">
       <BookSelect options={portfolios} selected={selected?.id ?? null}
         base="/portfolio-equity" />
-      {selected && <RenameBook id={selected.id} name={selected.name} />}
       <NewPortfolioForm
         used={limits?.used_portfolios ?? portfolios.length}
         limit={limit} upgrade={limits?.upgrade_to} />
@@ -178,7 +177,12 @@ export default async function PortfolioEquityPage({
         kicker={selected
           ? `Equity health · ${selected.portfolio_type ?? 'book'}`
           : 'Equity health · the book'}
-        title={selected ? selected.name : 'The book — fundamentals'}
+        title={selected
+          ? <span className="inline-flex items-baseline gap-2">
+              {selected.name}
+              <RenameBook id={selected.id} name={selected.name} />
+            </span>
+          : 'The book — fundamentals'}
         sub={
           <span className="font-mono text-xs text-muted">
             {symbols.size} positions · SEC EDGAR filings only

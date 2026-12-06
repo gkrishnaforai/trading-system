@@ -184,7 +184,7 @@ export function RenameBook({ id, name }: { id: string; name: string }) {
       <button
         onClick={() => { setVal(name); setEditing(true) }}
         title="rename this book"
-        className="rounded-md px-1.5 py-0.5 text-[11px] text-faint hover:text-accent transition-colors"
+        className="rounded-md px-1.5 py-0.5 text-sm text-muted hover:text-accent transition-colors"
       >✎</button>
     )
   }
