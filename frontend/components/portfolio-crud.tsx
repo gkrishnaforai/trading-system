@@ -118,18 +118,38 @@ export function BookRail({ options, selected }: {
 export function NewPortfolioForm({ used, limit, upgrade }: {
   used: number; limit: number; upgrade?: string | null
 }) {
-  const [open, setOpen] = useState(false)
-  const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const router = useRouter()
   const full = used >= limit
 
-  if (!open) {
-    return (
+  // one tap — no name question. The book lands as "Book N" and is
+  // renamed in place later; asking "what do I call it?" up front is
+  // the classic empty-form stall (brokerages auto-name, you rename).
+  const create = async () => {
+    if (full || busy) return
+    setBusy(true)
+    setErr(null)
+    const res = await call('portfolios', 'POST', {
+      name: `Book ${used + 1}`,
+      portfolio_type: 'custom',
+      currency: 'USD',
+    })
+    setBusy(false)
+    if (res.ok) {
+      const id = res.data?.id
+      if (id) router.push(`${window.location.pathname}?p=${id}`)
+      router.refresh()
+    } else {
+      setErr(res.error ?? 'create failed')
+    }
+  }
+
+  return (
+    <span className="flex items-center gap-2">
       <button
-        onClick={() => !full && setOpen(true)}
-        disabled={full}
+        onClick={create}
+        disabled={full || busy}
         title={full
           ? `${limit} books on this plan — ${upgrade === 'admin'
               ? 'contact your admin for more'
@@ -143,52 +163,56 @@ export function NewPortfolioForm({ used, limit, upgrade }: {
         <span className={`text-sm leading-none ${full ? '' : 'text-accent'}`}>
           ＋
         </span>
-        <span>{full ? `${used}/${limit} books` : 'New book'}</span>
+        <span>{busy ? 'creating…' : full ? `${used}/${limit} books` : 'New book'}</span>
       </button>
+      {err && <span className="max-w-[14rem] truncate text-xs text-defensive" title={err}>{err}</span>}
+    </span>
+  )
+}
+
+/** Pencil → inline rename — auto-named books ("Book 2") get real
+    names where they live. PATCH /portfolios/{id}. */
+export function RenameBook({ id, name }: { id: string; name: string }) {
+  const [editing, setEditing] = useState(false)
+  const [val, setVal] = useState(name)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const router = useRouter()
+
+  if (!editing) {
+    return (
+      <button
+        onClick={() => { setVal(name); setEditing(true) }}
+        title="rename this book"
+        className="rounded-md px-1.5 py-0.5 text-[11px] text-faint hover:text-accent transition-colors"
+      >✎</button>
     )
   }
   return (
     <form
-      className="flex items-center gap-2 rounded-xl border border-accent/40 bg-accent/[0.04] px-3.5 py-2.5"
+      className="flex items-center gap-1.5"
       onSubmit={async (e) => {
         e.preventDefault()
-        if (!name.trim() || busy) return
-        setBusy(true)
-        setErr(null)
-        const res = await call('portfolios', 'POST', {
-          name: name.trim(),
-          portfolio_type: 'custom',
-          currency: 'USD',
-        })
+        if (!val.trim() || busy) return
+        setBusy(true); setErr(null)
+        const res = await call(`portfolios/${id}`, 'PATCH', { name: val.trim() })
         setBusy(false)
-        if (res.ok) {
-          setOpen(false); setName('')
-          // land inside the new book ready to add positions — the
-          // way every brokerage does it
-          const id = res.data?.id
-          if (id) router.push(`${window.location.pathname}?p=${id}`)
-          router.refresh()
-        } else {
-          setErr(res.error ?? 'create failed')
-        }
+        if (res.ok) { setEditing(false); router.refresh() }
+        else setErr(res.error ?? 'rename failed')
       }}
     >
       <input
-        className={`${input} w-36`} placeholder="book name"
-        value={name} onChange={(e) => setName(e.target.value)} autoFocus
+        className={`${input} w-32 py-0.5 text-xs`}
+        value={val} onChange={(e) => setVal(e.target.value)}
+        autoFocus
+        onKeyDown={(e) => e.key === 'Escape' && setEditing(false)}
       />
-      <button className={btn} disabled={busy || !name.trim()}>
-        {busy ? '…' : 'create'}
+      <button className="text-[11px] text-accent hover:underline" disabled={busy || !val.trim()}>
+        {busy ? '…' : 'save'}
       </button>
-      <button
-        type="button" onClick={() => setOpen(false)}
-        className="text-faint hover:text-ink text-sm"
-      >✕</button>
-      {err && (
-        <span className="max-w-[16rem] truncate text-xs text-defensive" title={err}>
-          {err}
-        </span>
-      )}
+      <button type="button" onClick={() => setEditing(false)}
+        className="text-[11px] text-faint hover:text-ink">✕</button>
+      {err && <span className="text-[11px] text-defensive">{err}</span>}
     </form>
   )
 }

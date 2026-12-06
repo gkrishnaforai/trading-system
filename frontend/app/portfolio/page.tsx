@@ -6,6 +6,7 @@ import { listPortfoliosRes, listHoldingsRes, portfolioLimits }
 import { getUser, requireAdmin } from '@/lib/auth'
 import {
   AddHoldingForm, AddPositionDock, BookSelect, DeleteBookButton,
+  RenameBook,
   HoldingRow as UserHoldingRow, NewPortfolioForm,
 } from '@/components/portfolio-crud'
 import { PortfolioTable } from '@/components/portfolio-table'
@@ -270,6 +271,7 @@ export default async function PortfolioPage({
   const rail = (
     <div className="flex items-stretch gap-2">
       <BookSelect options={portfolios} selected={selected?.id ?? null} />
+      {selected && <RenameBook id={selected.id} name={selected.name} />}
       <NewPortfolioForm
         used={limits?.used_portfolios ?? portfolios.length}
         limit={limit} upgrade={limits?.upgrade_to} />

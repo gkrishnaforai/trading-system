@@ -894,6 +894,55 @@ async def delete_portfolio(
                 request=request)
     return {"message": f"Portfolio '{portfolio[0]['name']}' deleted"}
 
+
+class PortfolioPatch(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+
+
+@router.patch("/portfolios/{portfolio_id}", response_model=PortfolioResponse)
+async def patch_portfolio(
+    portfolio_id: str,
+    patch: PortfolioPatch,
+    request: Request,
+    current_user: dict = Depends(get_current_user),
+    db=Depends(get_db)
+):
+    """Rename / re-describe a book — auto-named books ("Book 3")
+    need a way to become "dividend picks" after the fact."""
+    if not _owns_book(db, portfolio_id, current_user):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Portfolio not found"
+        )
+    name = (patch.name or "").strip()
+    if patch.name is not None and not name:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Name can't be empty")
+    sets, params = [], []
+    if patch.name is not None:
+        sets.append(f"name = ${len(params) + 1}"); params.append(name)
+    if patch.description is not None:
+        sets.append(f"description = ${len(params) + 1}")
+        params.append(patch.description)
+    if sets:
+        sets.append("updated_at = now()")
+        params.append(portfolio_id)
+        db.execute_update_positional(
+            f"UPDATE portfolios SET {', '.join(sets)} WHERE id = ${len(params)}",
+            params)
+        audit_event(db, "portfolio.rename",
+                    user_id=current_user["id"],
+                    detail={"portfolio_id": portfolio_id, "name": name},
+                    request=request)
+    row = db.execute_query_positional(
+        "SELECT * FROM portfolio_summary WHERE id = $1",
+        [portfolio_id])
+    if not row:
+        raise HTTPException(status_code=404, detail="Portfolio not found")
+    return row[0]
+
 @router.get("/portfolios/{portfolio_id}/holdings", response_model=List[HoldingResponse])
 async def get_portfolio_holdings(
     portfolio_id: str,

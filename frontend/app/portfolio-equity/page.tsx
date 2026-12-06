@@ -5,6 +5,7 @@ import { listPortfoliosRes, listHoldingsRes, portfolioLimits }
 import { getUser, getToken } from '@/lib/auth'
 import {
   AddHoldingForm, AddPositionDock, BookSelect, DeleteBookButton,
+  RenameBook,
   HoldingRow as UserHoldingRow, NewPortfolioForm,
 } from '@/components/portfolio-crud'
 import { HealthTable } from '@/components/health-table'
@@ -151,6 +152,7 @@ export default async function PortfolioEquityPage({
     <div className="flex items-stretch gap-2">
       <BookSelect options={portfolios} selected={selected?.id ?? null}
         base="/portfolio-equity" />
+      {selected && <RenameBook id={selected.id} name={selected.name} />}
       <NewPortfolioForm
         used={limits?.used_portfolios ?? portfolios.length}
         limit={limit} upgrade={limits?.upgrade_to} />
