@@ -2,7 +2,7 @@
 import logging
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import ResourceClosedError
-from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
+
 from sqlalchemy.orm import sessionmaker
 from contextlib import contextmanager
 from typing import Optional, Dict, Any, List, Union, Tuple
@@ -22,7 +22,6 @@ class Database:
     
     def __init__(self):
         self.engine = None
-        self.async_engine = None
         self.session_factory = None
         
     def initialize(self):
@@ -37,15 +36,6 @@ class Database:
         pool_timeout = int(os.getenv("DB_POOL_TIMEOUT_SECONDS", "30"))
         self.engine = create_engine(
             db_url,
-            echo=False,
-            pool_size=pool_size,
-            max_overflow=max_overflow,
-            pool_timeout=pool_timeout,
-            pool_pre_ping=True,
-        )
-        async_url = db_url.replace("postgresql://", "postgresql+asyncpg://")
-        self.async_engine = create_async_engine(
-            async_url,
             echo=False,
             pool_size=pool_size,
             max_overflow=max_overflow,
@@ -130,9 +120,6 @@ class Database:
         """Close database connections"""
         if self.engine:
             self.engine.dispose()
-        if self.async_engine:
-            # Async engine cleanup would be done with async context
-            pass
         logger.info("Database connections closed")
 
     def _convert_positional_sql(self, query: str, params: List[Any]) -> (str, Dict[str, Any]):

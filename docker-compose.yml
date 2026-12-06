@@ -92,6 +92,20 @@ services:
     networks:
       - trading-network
     restart: unless-stopped
+    # tuned to the 1.5G container limit — stock defaults (128MB
+    # buffers, 4GB cache assumption) starve the working set on a
+    # small box. shared_buffers ~25% of the limit; effective_cache_size
+    # ~OS page cache, NOT the 4GB default guess. work_mem is per-sort:
+    # 8MB × 20 pgbouncer conns ≈ 160MB worst case — safe here.
+    # idle_in_transaction kills pool-poisoning sessions; slow-query
+    # log at 2s is free observability on the small box.
+    command: >
+      postgres
+      -c shared_buffers=384MB
+      -c effective_cache_size=1GB
+      -c work_mem=8MB
+      -c idle_in_transaction_session_timeout=120000
+      -c log_min_duration_statement=2000
     healthcheck:
       test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-trading} -d ${POSTGRES_DB:-trading_system}" ]
       interval: 10s
@@ -118,7 +132,7 @@ services:
       - POOL_MODE=${PGBOUNCER_POOL_MODE:-transaction}
       - MAX_CLIENT_CONN=${PGBOUNCER_MAX_CLIENT_CONN:-200}
       - DEFAULT_POOL_SIZE=${PGBOUNCER_DEFAULT_POOL_SIZE:-20}
-      - MIN_POOL_SIZE=${PGBOUNCER_MIN_POOL_SIZE:-0}
+      - MIN_POOL_SIZE=${PGBOUNCER_MIN_POOL_SIZE:-5}
       - RESERVE_POOL_SIZE=${PGBOUNCER_RESERVE_POOL_SIZE:-5}
     ports:
       - "127.0.0.1:${PGBOUNCER_PORT:-6432}:5432"
