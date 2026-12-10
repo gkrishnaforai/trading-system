@@ -975,6 +975,69 @@ async def _j_sec_incremental(params: Optional[dict] = None) -> dict:
     return out
 
 
+async def _j_symbol_enrich(params: Optional[dict] = None) -> dict:
+    """Newly admitted symbols land in stocks as bare rows (vivify
+    writes symbol only) — this sweep fills company_name/sector/
+    industry/market_cap/exchange from the profile providers, FMP
+    first then Yahoo. Daily: request-time adds stay latency-free and
+    yesterday's admissions are fully dressed by morning."""
+    from app.database import db
+    from app.services.optimized_fmp_loader import optimized_fmp_loader
+    from app.api.stocks_api import fetch_company_info
+    scoped = _scope_symbols(params)
+    sql = ("SELECT symbol FROM stocks WHERE is_active = TRUE"
+           " AND (company_name IS NULL OR company_name = ''"
+           "      OR company_name = symbol)"
+           " ORDER BY created_at")
+    params_db: dict = {}
+    if scoped:
+        sql += " AND symbol = ANY(:syms)"
+        params_db["syms"] = scoped
+    else:
+        sql += " LIMIT 30"
+    rows = await asyncio.to_thread(
+        db.execute_query, sql, params_db or None)
+    filled, failed = [], []
+    for r in rows:
+        sym = r["symbol"]
+        info: dict = {}
+        try:
+            prof = await asyncio.to_thread(
+                optimized_fmp_loader.get_company_profile, sym)
+            if prof:
+                info = {
+                    "company_name": prof.get("company_name"),
+                    "sector": prof.get("sector"),
+                    "industry": prof.get("industry"),
+                    "market_cap": prof.get("market_cap"),
+                    "country": prof.get("country"),
+                    "currency": prof.get("currency") or "USD",
+                    "exchange": prof.get("exchange"),
+                }
+        except Exception:
+            pass
+        if not info.get("company_name"):
+            try:
+                info = await fetch_company_info(sym)
+            except Exception:
+                info = {}
+        if not info.get("company_name"):
+            failed.append(sym)
+            continue
+        await asyncio.to_thread(db.execute_update,
+            "UPDATE stocks SET company_name=:n, sector=:s,"
+            " industry=:i, market_cap=:mc, country=:c,"
+            " currency=:cur, exchange=:e, updated_at=now()"
+            " WHERE symbol=:sym",
+            {"n": info["company_name"], "s": info.get("sector"),
+             "i": info.get("industry"), "mc": info.get("market_cap"),
+             "c": info.get("country"),
+             "cur": info.get("currency") or "USD",
+             "e": info.get("exchange"), "sym": sym})
+        filled.append(sym)
+    return {"scanned": len(rows), "filled": filled, "failed": failed}
+
+
 async def _j_cohort_snapshot() -> dict:
     """D — SIC cohort snapshots: aggregate + median metrics from
     EDGAR health rows, labeled + survivorship-flagged."""
@@ -1738,6 +1801,8 @@ JOBS: dict[str, tuple[str, Callable]] = {
                       _j_sec_book_load),
     "sec-incremental": ("SEC incremental — expected-vs-loaded reconcile",
                         _j_sec_incremental),
+    "symbol-enrich": ("New-symbol enrichment — company info for "
+                      "vivified rows", _j_symbol_enrich),
     "cohort-snapshot": ("SIC cohort snapshots",
                         _j_cohort_snapshot),
     "outlook-score": ("Composite outlook scores (admin)",
@@ -6667,7 +6732,31 @@ async def edgar_status_board(symbols: str | None = None,
     by_sym: dict = {}
     for r in rows:
         by_sym.setdefault(r["symbol"], []).append(r)
-    return {"items": by_sym,
+    # the per-print pipeline — earnings_completion's checklist for
+    # each symbol's latest print: what's still owed (8-K release,
+    # XBRL, report...) while obligations track the legal deadline
+    pipe: dict = {}
+    view_syms = sorted(by_sym) if by_sym else syms
+    if view_syms:
+        prows = await asyncio.to_thread(db.execute_query,
+            "SELECT DISTINCT ON (symbol) symbol, earnings_date,"
+            " checks, missing, status, last_checked"
+            " FROM earnings_completion WHERE symbol = ANY(%s)"
+            " ORDER BY symbol, earnings_date DESC", [view_syms])
+        for r in prows:
+            pipe[r["symbol"]] = {
+                "earnings_date": str(r["earnings_date"]),
+                "checks": (json.loads(r["checks"])
+                           if isinstance(r["checks"], str)
+                           else r["checks"]),
+                "missing": (json.loads(r["missing"])
+                            if isinstance(r["missing"], str)
+                            else r["missing"]),
+                "status": r["status"],
+                "last_checked": (r["last_checked"].isoformat()
+                                 if r.get("last_checked") else None),
+            }
+    return {"items": by_sym, "pipeline": pipe,
             "statuses": ["expected", "filed", "overdue", "exempt"],
             "as_of": datetime.utcnow().isoformat() + "Z"}
 

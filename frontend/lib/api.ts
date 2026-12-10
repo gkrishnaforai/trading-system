@@ -1884,8 +1884,17 @@ export type ObligationRow = {
   calculation_method?: string
 }
 
+export type PipelineRow = {
+  earnings_date: string
+  checks?: Record<string, string> | null
+  missing?: string[] | null
+  status?: string
+  last_checked?: string | null
+}
+
 export type EdgarStatusBoard = {
   items: Record<string, ObligationRow[]>
+  pipeline?: Record<string, PipelineRow>
   statuses: string[]
   as_of?: string
 }

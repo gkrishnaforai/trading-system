@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import {
   api, type HealthRow, type StatementRow, type FilingRow,
-  type CompanyHealthDetail, type ObligationRow,
+  type CompanyHealthDetail, type ObligationRow, type PipelineRow,
 } from '@/lib/api'
 import { Deck, DeckSection, DeckStat, scoreHealthTone } from '@/components/deck'
 import { getUser, getToken } from '@/lib/auth'
@@ -461,6 +461,31 @@ function Obligations({ rows }: { rows: ObligationRow[] }) {
   )
 }
 
+const _PIPE_LABEL: Record<string, string> = {
+  print: 'actuals', verdict: 'verdict', release8k: '8-K release',
+  filing: '10-Q/K', xbrl: 'XBRL facts', quarterly: 'quarterly row',
+  report: 'earnings report', drivers: 'driver notes',
+}
+
+function PendingPipeline({ row }: { row?: PipelineRow | null }) {
+  // the per-print checklist — obligations cover the legal deadline;
+  // this shows what's still owed while the pipeline fills it (the
+  // 8-K release, XBRL facts, the report) — 45d reconcile window
+  if (!row || row.status === 'complete') return null
+  const missing = row.missing ?? []
+  if (!missing.length || row.status === 'expired') return null
+  return (
+    <div className="mb-3 flex items-center justify-between gap-2 rounded-lg border border-caution/30 bg-caution/5 px-3 py-2">
+      <span className="font-mono text-[11px] text-muted">
+        {row.earnings_date} print
+      </span>
+      <span className="font-mono text-[10px] text-caution">
+        waiting: {missing.map((k) => _PIPE_LABEL[k] ?? k).join(' · ')}
+      </span>
+    </div>
+  )
+}
+
 function Filings({ rows }: { rows: FilingRow[] }) {
   if (!rows.length)
     return <p className="text-sm text-muted">No filings journaled.</p>
@@ -755,6 +780,8 @@ export default async function EquityPage({
               <DeckSection title="Filings" right="EDGAR">
                 <Obligations
                   rows={status?.items?.[sym] ?? []} />
+                <PendingPipeline
+                  row={status?.pipeline?.[sym]} />
                 <Filings rows={detail.filings ?? []} />
               </DeckSection>
               <div className="rounded-xl border border-hairline bg-elevated/50 px-5 py-4 text-[11px] leading-relaxed text-faint">

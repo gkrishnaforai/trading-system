@@ -153,6 +153,11 @@ async def add_stock(request: AddStockRequest,
         
         if result:
             row = result[0]
+            # admission means coverage — the universe book makes this
+            # symbol visible to every pipeline (EDGAR scans, scores,
+            # obligations) from the next job pass
+            from app.signals.symbol_tiers import track_in_universe
+            track_in_universe(symbol, "admin-admit")
             stock_info = StockInfo(
                 symbol=row['symbol'],
                 company_name=row.get('company_name'),
