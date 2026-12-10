@@ -987,13 +987,15 @@ async def _j_symbol_enrich(params: Optional[dict] = None) -> dict:
     scoped = _scope_symbols(params)
     sql = ("SELECT symbol FROM stocks WHERE is_active = TRUE"
            " AND (company_name IS NULL OR company_name = ''"
-           "      OR company_name = symbol)"
-           " ORDER BY created_at")
+           "      OR company_name = symbol OR sector IS NULL)")
     params_db: dict = {}
     if scoped:
         sql += " AND symbol = ANY(:syms)"
         params_db["syms"] = scoped
-    else:
+    # updated_at — a failed enrich stamps the row, sinking it behind
+    # never-tried ones so unenrichable tickers can't starve the queue
+    sql += " ORDER BY updated_at"
+    if not scoped:
         sql += " LIMIT 30"
     rows = await asyncio.to_thread(
         db.execute_query, sql, params_db or None)
@@ -1021,19 +1023,26 @@ async def _j_symbol_enrich(params: Optional[dict] = None) -> dict:
                 info = await fetch_company_info(sym)
             except Exception:
                 info = {}
-        if not info.get("company_name"):
+        # write only real values — the Yahoo fallback returns the
+        # symbol as 'company_name' on a miss; treating it as data
+        # would overwrite a good name with the ticker itself
+        sets, p = [], {"sym": sym}
+        name = info.get("company_name")
+        if name and name != sym:
+            sets.append("company_name=:n"); p["n"] = name
+        for f in ("sector", "industry", "market_cap", "country",
+                  "exchange"):
+            if info.get(f):
+                sets.append(f"{f}=:{f}"); p[f] = info[f]
+        if info.get("currency"):
+            sets.append("currency=:currency")
+            p["currency"] = info["currency"]
+        if not sets:
             failed.append(sym)
             continue
         await asyncio.to_thread(db.execute_update,
-            "UPDATE stocks SET company_name=:n, sector=:s,"
-            " industry=:i, market_cap=:mc, country=:c,"
-            " currency=:cur, exchange=:e, updated_at=now()"
-            " WHERE symbol=:sym",
-            {"n": info["company_name"], "s": info.get("sector"),
-             "i": info.get("industry"), "mc": info.get("market_cap"),
-             "c": info.get("country"),
-             "cur": info.get("currency") or "USD",
-             "e": info.get("exchange"), "sym": sym})
+            f"UPDATE stocks SET {', '.join(sets)}, updated_at=now()"
+            " WHERE symbol=:sym", p)
         filled.append(sym)
     return {"scanned": len(rows), "filled": filled, "failed": failed}
 
