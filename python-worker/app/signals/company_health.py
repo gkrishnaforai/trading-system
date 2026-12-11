@@ -60,7 +60,7 @@ _CATEGORIES: dict[str, float] = {
 # Leg() declaration below must use it, never a literal
 _LEG_WEIGHTS: dict[str, float] = {
     "operating_margin": 0.5, "roe": 0.5,
-    "revenue_yoy": 1.0,
+    "revenue_yoy": 0.5, "earnings_yoy": 0.5,
     "fcf_conversion": 0.6, "fcf_level": 0.4,
     "debt_to_equity": 0.6, "current_ratio": 0.4,
     "roic": 0.6,
@@ -101,6 +101,14 @@ def _margin_score(om: Optional[float]) -> Optional[float]:
 def _growth_score(rev_yoy: Optional[float]) -> Optional[float]:
     return _piece(rev_yoy, [(0.40, 95), (0.25, 85), (0.12, 72),
                             (0.03, 58), (0.0, 45), (-0.10, 28)])
+
+
+def _earnings_score(yoy: Optional[float]) -> Optional[float]:
+    """net-income YoY — noisier than revenue, so bands run wider. The
+    abs(prior) denominator keeps the leg live through losses: deepening
+    losses score low, a shrinking loss or swing to profit scores high."""
+    return _piece(yoy, [(0.50, 95), (0.25, 85), (0.10, 68),
+                        (0.0, 50), (-0.20, 32), (-0.50, 15)])
 
 
 def _fcf_conv_score(conv: Optional[float]) -> Optional[float]:
@@ -208,6 +216,11 @@ def _legs(db, symbol: str, cik: Optional[str], period_end) -> dict[str, list[Leg
     rev_yoy = None
     if i and i_yoy and i.get("total_revenue") and i_yoy.get("total_revenue"):
         rev_yoy = float(i["total_revenue"]) / float(i_yoy["total_revenue"]) - 1
+    ni_yoy = None
+    if i and i_yoy:
+        cur_ni, prior_ni = i.get("net_income"), i_yoy.get("net_income")
+        if cur_ni is not None and prior_ni:
+            ni_yoy = (float(cur_ni) - float(prior_ni)) / abs(float(prior_ni))
 
     legs: dict[str, list[Leg]] = {k: [] for k in _CATEGORIES}
     if r_:
@@ -236,6 +249,10 @@ def _legs(db, symbol: str, cik: Optional[str], period_end) -> dict[str, list[Leg
         legs["growth"].append(
             Leg("revenue_yoy", _LEG_WEIGHTS["revenue_yoy"], _growth_score(rev_yoy),
                 round(rev_yoy, 4), None))
+    if ni_yoy is not None:
+        legs["growth"].append(
+            Leg("earnings_yoy", _LEG_WEIGHTS["earnings_yoy"],
+                _earnings_score(ni_yoy), round(ni_yoy, 4), None))
     if c:
         conv = None
         if c.get("free_cash_flow") is not None and i and i.get("net_income"):

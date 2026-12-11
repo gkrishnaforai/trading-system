@@ -65,6 +65,7 @@ def patch_db(monkeypatch, fake: FakeDB) -> FakeDB:
 # score is hand-computable (see test_score_quarter_math).
 #
 #   revenue yoy for 2025-06-30: 120e9 / 100e9 - 1 = 0.20 -> 72
+#   earnings yoy: (20e9 - 18e9)/18e9 = 0.1111 -> 68
 #   operating_margin 0.30 -> 95          roe 0.25 -> 90
 #   fcf_conversion 1.5e9/20e9 = 0.075 -> 40    fcf_level 1.5e9 -> 80
 #   debt_to_equity 0.8 -> 82             current_ratio 1.5 -> 70
@@ -72,8 +73,8 @@ def patch_db(monkeypatch, fake: FakeDB) -> FakeDB:
 #   shares 98/100 - 1 = -0.02 -> 90
 #   recv/rev 10e9/120e9 = 0.0833 -> 85
 #
-# cats: prof 92.5, growth 72, cf 56.0, lev 77.2, eff 72, qual 87.5
-# composite = 75.49 -> 75;  coverage 100.0 -> high
+# cats: prof 92.5, growth 70, cf 56.0, lev 77.2, eff 72, qual 87.5
+# composite = 75.19 -> 75;  coverage 100.0 -> high
 
 PERIODS = [date(2024, 6, 30), date(2024, 9, 30), date(2024, 12, 31),
            date(2025, 3, 31), date(2025, 6, 30)]
@@ -169,6 +170,15 @@ def test_growth_score_curve():
     assert H._growth_score(None) is None
 
 
+def test_earnings_score_curve():
+    assert H._earnings_score(0.50) == 95
+    assert H._earnings_score(0.1111) == 68    # fixture value
+    assert H._earnings_score(0.0) == 50
+    assert H._earnings_score(-0.20) == 32
+    assert H._earnings_score(-0.60) == 15
+    assert H._earnings_score(None) is None
+
+
 def test_fcf_conversion_curve():
     assert H._fcf_conv_score(1.2) == 95
     assert H._fcf_conv_score(1.0) == 88
@@ -199,8 +209,8 @@ def test_dilution_score_curve():
 def test_curves_monotonic():
     """Higher input never lowers the score for reward-direction
     curves, never raises it for penalty-direction curves."""
-    up = [H._margin_score, H._growth_score, H._fcf_conv_score,
-          H._roic_score]
+    up = [H._margin_score, H._growth_score, H._earnings_score,
+          H._fcf_conv_score, H._roic_score]
     down = [H._de_score, H._dilution_score]
     xs = [-2, -0.5, -0.1, 0, 0.03, 0.1, 0.25, 0.6, 1.0, 2, 5, 20]
     for fn in up:
@@ -220,6 +230,8 @@ def test_legs_full_coverage():
     by_name = {lg.name: lg for ls in legs.values() for lg in ls}
     # value provenance — each leg carries its source figure
     assert by_name["revenue_yoy"].value == pytest.approx(0.20)
+    assert by_name["earnings_yoy"].value == pytest.approx(
+        20 / 18 - 1, abs=1e-4)  # persisted round(yoy, 4)
     assert by_name["fcf_conversion"].value == pytest.approx(0.075)
     assert by_name["debt_to_equity"].value == pytest.approx(0.8)
     assert by_name["dilution_yoy"].value == pytest.approx(-0.02)
@@ -245,6 +257,38 @@ def test_legs_no_year_ago_means_no_growth():
     db = fixture_db(**{"FROM income_statements": INC[3:]})  # 2 quarters
     legs = H._legs(db, "TEST", "000TEST", PERIODS[4])
     assert legs["growth"] == []
+
+
+def test_earnings_yoy_negative_prior_uses_abs_scale():
+    """abs(prior) keeps the leg meaningful through losses: a swing to
+    profit reads as large positive growth, deepening losses negative."""
+    inc = [dict(r) for r in INC]
+    inc[0]["net_income"] = -10e9            # year-ago was a loss
+    inc[4]["net_income"] = 5e9              # swing to profit -> +150%
+    legs = H._legs(fixture_db(**{"FROM income_statements": inc}),
+                   "TEST", "000TEST", PERIODS[4])
+    e = next(lg for lg in legs["growth"] if lg.name == "earnings_yoy")
+    assert e.value == pytest.approx(1.5)
+    assert e.score == 95
+    # same prior, deepening loss: -10 -> -20 = -100%
+    inc[4]["net_income"] = -20e9
+    legs = H._legs(fixture_db(**{"FROM income_statements": inc}),
+                   "TEST", "000TEST", PERIODS[4])
+    e = next(lg for lg in legs["growth"] if lg.name == "earnings_yoy")
+    assert e.value == pytest.approx(-1.0)
+    assert e.score == 15
+
+
+def test_earnings_yoy_zero_prior_is_unscored():
+    """prior NI of zero can't scale a rate — the leg stays missing,
+    not a fabricated score; growth still resolves on revenue."""
+    inc = [dict(r) for r in INC]
+    inc[0]["net_income"] = 0
+    legs = H._legs(fixture_db(**{"FROM income_statements": inc}),
+                   "TEST", "000TEST", PERIODS[4])
+    names = [lg.name for lg in legs["growth"]]
+    assert "earnings_yoy" not in names
+    assert "revenue_yoy" in names
 
 
 def test_legs_missing_cashflow_loses_critical():
@@ -298,7 +342,7 @@ def test_score_quarter_math():
     s = _scored()
     cs = s["category_scores"]
     assert cs["profitability"]["score"] == 92.5   # (95+90)/2
-    assert cs["growth"]["score"] == 72.0
+    assert cs["growth"]["score"] == 70.0    # (72+68)/2
     assert cs["cash_flow"]["score"] == pytest.approx(56.0)
     assert cs["leverage"]["score"] == pytest.approx(77.2)
     assert cs["efficiency"]["score"] == 72.0
@@ -330,6 +374,7 @@ def test_confidence_bands():
 def test_leg_ledgers_complete():
     s = _scored()
     expected_scored = {"operating_margin", "roe", "revenue_yoy",
+                       "earnings_yoy",
                        "fcf_conversion", "fcf_level", "debt_to_equity",
                        "current_ratio", "roic", "dilution_yoy",
                        "recv_rev_ratio"}
@@ -427,8 +472,9 @@ def clean_row(**over) -> dict:
         "legs": [{"name": "operating_margin", "score": 95,
                   "value": 0.3},
                  {"name": "roe", "score": 90, "value": 0.25}]}
-    cs["growth"] = {"score": 72.0, "legs": [
-        {"name": "revenue_yoy", "score": 72, "value": 0.2}]}
+    cs["growth"] = {"score": 70.0, "legs": [
+        {"name": "revenue_yoy", "score": 72, "value": 0.2},
+        {"name": "earnings_yoy", "score": 68, "value": 0.1111}]}
     cs["cash_flow"] = {"score": 56.0, "legs": [
         {"name": "fcf_conversion", "score": 40, "value": 0.075},
         {"name": "fcf_level", "score": 80, "value": 1.5e9}]}
@@ -444,7 +490,8 @@ def clean_row(**over) -> dict:
            "score": 75, "verdict": "scored", "coverage_pct": 100.0,
            "confidence": "high",
            "available_legs": ["operating_margin", "roe",
-                              "revenue_yoy", "fcf_conversion",
+                              "revenue_yoy", "earnings_yoy",
+                              "fcf_conversion",
                               "fcf_level", "debt_to_equity",
                               "current_ratio", "roic", "dilution_yoy",
                               "recv_rev_ratio"],
@@ -625,6 +672,12 @@ def test_live_source_spot_recompute():
                    / float(yago["total_revenue"]) - 1)
             assert leg("revenue_yoy") == pytest.approx(exp, abs=1e-3), \
                 f"{sym} revenue_yoy {leg('revenue_yoy')} != {exp}"
+        if leg("earnings_yoy") is not None and cur and yago \
+                and yago.get("net_income"):
+            exp = ((float(cur["net_income"]) - float(yago["net_income"]))
+                   / abs(float(yago["net_income"])))
+            assert leg("earnings_yoy") == pytest.approx(exp, abs=1e-3), \
+                f"{sym} earnings_yoy {leg('earnings_yoy')} != {exp}"
         cf = db.execute_query(
             "SELECT fiscal_date_ending, free_cash_flow"
             " FROM cash_flow_statements WHERE symbol=:s"

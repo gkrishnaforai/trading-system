@@ -28,7 +28,7 @@ class FakeDB:
     role_limits rows simulate the IN/ORDER BY lookup, counters are
     canned numbers, writes record."""
     def __init__(self, limits=None, portfolios_n=0, holdings_n=0,
-                 owns=True, summary_row=None):
+                 owns=True, summary_row=None, known_symbol=True):
         self.limits = limits if limits is not None else {
             "basic": {"role": "basic", "max_portfolios": 2,
                       "max_holdings_per_portfolio": 15},
@@ -43,6 +43,7 @@ class FakeDB:
         self.holdings_n = holdings_n
         self.owns = owns
         self.summary_row = summary_row
+        self.known_symbol = known_symbol
         self.updates: list[tuple] = []
 
     def execute_query_positional(self, sql, params=None):
@@ -61,7 +62,7 @@ class FakeDB:
         if "FROM portfolio_summary" in sql:
             return [self.summary_row] if self.summary_row else []
         if "FROM stocks WHERE symbol" in sql:
-            return []
+            return [{"id": "stk-1"}] if self.known_symbol else []
         return []
 
     def execute_update_positional(self, sql, params=None):
