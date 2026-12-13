@@ -96,13 +96,37 @@ async def add_stock(request: AddStockRequest,
         symbol = request.symbol.upper().strip()
         
         # Check if symbol already exists
-        check_query = "SELECT symbol FROM stocks WHERE symbol = :symbol"
+        check_query = "SELECT symbol, company_name FROM stocks WHERE symbol = :symbol"
         existing = db.execute_query(check_query, {"symbol": symbol})
-        
+
         if existing:
+            # Re-admission is the repair path: rows vivified before the
+            # coverage wiring (or via other paths) may sit untracked —
+            # invisible to every pipeline. track_in_universe is
+            # idempotent, so ensure it here instead of dead-ending.
+            # Manual fields also apply: provider lag on fresh IPOs
+            # leaves names bare, and this is the only override seam.
+            from app.signals.symbol_tiers import track_in_universe
+            manual = {k: v for k, v in {
+                "company_name": request.company_name,
+                "sector": request.sector,
+                "industry": request.industry,
+                "country": request.country}.items() if v}
+            if manual:
+                sets = ", ".join(f"{k} = :{k}" for k in manual)
+                db.execute_update(
+                    f"UPDATE stocks SET {sets}, updated_at = NOW()"
+                    " WHERE symbol = :symbol",
+                    {**manual, "symbol": symbol})
+            track_in_universe(symbol, "admin-admit")
+            row = db.execute_query(
+                "SELECT company_name FROM stocks WHERE symbol = :symbol",
+                {"symbol": symbol})[0]
             return {
-                "success": False,
-                "error": f"Symbol {symbol} already exists"
+                "success": True,
+                "data": {"symbol": symbol,
+                         "company_name": row.get("company_name"),
+                         "already_existed": True}
             }
         
         # If manual company information is provided, use it
