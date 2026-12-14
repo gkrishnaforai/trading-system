@@ -87,6 +87,43 @@ def test_valid_accepts_event_claim_types():
                         body) is None
 
 
+def test_leadership_claim_lands_person_row(monkeypatch):
+    """5.02 claims carry WHO — person/title/change land in
+    leadership_changes keyed by (accn, person, change)."""
+    from app.providers import sec_edgar
+    from app.signals import narrative_ledger
+    import app.llm.client as llm
+
+    monkeypatch.setattr(sec_edgar, "filing_document",
+                        lambda *a: _eightk_text())
+    monkeypatch.setattr(llm, "llm_completion",
+                        lambda **kw: _Resp({"claims": [
+                            {"type": "leadership_change",
+                             "text": "CFO Chen resigned",
+                             "quote": "Ms. Chen resigned as CFO "
+                                      "effective immediately.",
+                             "direction": "neutral",
+                             "person": "Ms. Chen", "title": "CFO",
+                             "change": "departure",
+                             "effective": "immediately"}]}))
+    monkeypatch.setattr(narrative_ledger, "emit",
+                        lambda *a, **k: "nc_9")
+    from app.utils import lineage as lin
+    monkeypatch.setattr(lin, "record_edge", lambda *a, **k: None)
+    db = _FakeDB()
+    out = N.extract_filing(db, {
+        "accession_number": "a2", "symbol": "TGT", "cik": "1",
+        "form": "8-K", "primary_document": "x.htm",
+        "filing_date": "2026-12-10"})
+    assert out["status"] == "done"
+    rows = [p for s, p in db.updates if "leadership_changes" in s]
+    assert len(rows) == 1
+    r = rows[0]
+    assert r["pn"] == "Ms. Chen" and r["pt"] == "CFO"
+    assert r["ct"] == "departure" and r["cid"] == "nc_9"
+    assert "resigned as CFO" in r["q"]
+
+
 def test_pending_filings_includes_trigger_item_8k(monkeypatch):
     """8-Ks reach extraction only when they carry a trigger item —
     pure 2.02 earnings releases stay in the other pipeline."""

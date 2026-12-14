@@ -82,6 +82,13 @@ def _llm_extract(symbol: str, form: str, section: str,
     from app.config import settings
     import json as _json
     model = getattr(settings, "litellm_model", None) or "gpt-4o-mini"
+    # leadership sections carry WHO — recruiters' most actionable field
+    person_schema = (
+        " For leadership_change claims also return \"person\" (full "
+        "name exactly as written), \"title\" (their role), \"change\" "
+        "(departure|appointment|promotion|board|comp_change|retirement"
+        "|interim|other), \"effective\" (stated date or language, else "
+        "null)." if section == "leadership" else "")
     resp = llm_completion(
         model=model, temperature=0.1, max_tokens=1800,
         response_format={"type": "json_object"},
@@ -121,7 +128,8 @@ def _llm_extract(symbol: str, form: str, section: str,
              "corporate_event = stated event: agreement, acquisition, "
              "financing, bankruptcy, auditor change, non-reliance. "
              f"Section: {section.replace('_',' ')}. "
-             f"Return the { _MAX_CLAIMS } most material claims only."},
+             f"Return the { _MAX_CLAIMS } most material claims only."
+             + person_schema},
             {"role": "user", "content":
              f"Symbol: {symbol}\nForm: {form}\n\nSection text:\n{text}"}])
     raw = _json.loads(resp.choices[0].message.content)
@@ -141,6 +149,11 @@ def _valid(c: dict, section_text: str) -> Optional[str]:
         return "empty claim text"
     if not _grounded(c.get("quote") or "", section_text):
         return "quote not verbatim in section"
+    if c.get("person") is not None \
+            and not str(c["person"]).strip():
+        return "empty person name"
+    if c.get("change") is not None and c["change"] not in _CHANGES:
+        return "unknown change type"
     return None
 
 
@@ -155,6 +168,8 @@ _CLAIM_TYPE = {
     "corporate_event": "reported_fact",
 }
 _DIRECTION = {"tailwind": "positive", "headwind": "negative"}
+_CHANGES = ("departure", "appointment", "promotion", "board",
+            "comp_change", "retirement", "interim", "other")
 
 
 def extract_filing(db, filing: dict) -> dict[str, Any]:
@@ -226,6 +241,28 @@ def extract_filing(db, filing: dict) -> dict[str, Any]:
                     src_hash=extractions.source_hash(body),
                     effective_period=filing.get("report_period"),
                     claim_id=cid)
+                if c.get("person") and c.get("change"):
+                    db.execute_update(
+                        "INSERT INTO leadership_changes (symbol, cik,"
+                        " accn, person_name, person_title, change_type,"
+                        " direction, effective, section, quote,"
+                        " claim_id, filing_date) VALUES"
+                        " (:s,:cik,:a,:pn,:pt,:ct,:di,:ef,:sec,:q,"
+                        " :cid,:fd) ON CONFLICT (accn, person_name,"
+                        " change_type) DO NOTHING",
+                        {"s": sym, "cik": cik, "a": accn,
+                         "pn": str(c["person"])[:200],
+                         "pt": str(c.get("title") or "")[:200] or None,
+                         "ct": str(c["change"]),
+                         "di": _DIRECTION.get(c.get("direction"),
+                                              "mixed"),
+                         "ef": str(c.get("effective") or "")[:100]
+                               or None,
+                         "sec": section,
+                         "q": str(c.get("quote") or "")[:2000],
+                         "cid": cid,
+                         "fd": str(filing.get("filing_date") or "")
+                               or None})
                 if not cid:
                     continue          # deduped — already ledgered
                 emitted += 1
