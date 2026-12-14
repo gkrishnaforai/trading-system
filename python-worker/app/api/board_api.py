@@ -945,7 +945,7 @@ async def _j_sec_incremental(params: Optional[dict] = None) -> dict:
     from app.signals import (edgar_filings_scan, edgar_obligations,
                              edgar_facts, edgar_resolver,
                              company_health, filing_narrative,
-                             filing_diff)
+                             filing_diff, filing_triggers)
     from app.database import db
     scoped = _scope_symbols(params)
     symbols = scoped or await _tracked_symbols()
@@ -972,7 +972,17 @@ async def _j_sec_incremental(params: Optional[dict] = None) -> dict:
         out["narrative"] = await asyncio.to_thread(
             filing_narrative.run, fresh)
         out["diff"] = await asyncio.to_thread(filing_diff.run, fresh)
+        out["triggers"] = await asyncio.to_thread(
+            filing_triggers.run, fresh)
     return out
+
+
+async def _j_filing_triggers(params: Optional[dict] = None) -> dict:
+    """Deterministic trigger rules over XBRL facts + 8-K items — the
+    numbers-first alert layer. params.symbols scopes the sweep."""
+    from app.signals import filing_triggers
+    symbols = _scope_symbols(params) or await _tracked_symbols()
+    return await asyncio.to_thread(filing_triggers.run, symbols)
 
 
 async def _j_symbol_enrich(params: Optional[dict] = None) -> dict:
@@ -1806,6 +1816,8 @@ JOBS: dict[str, tuple[str, Callable]] = {
                          _j_filing_narrative),
     "filing-diff":   ("Filing diff → thesis events",
                       _j_filing_diff),
+    "trigger-scan":  ("Filing triggers — deterministic event rules"
+                      " over XBRL facts", _j_filing_triggers),
     "sec-book-load": ("SEC history load — full EDGAR chain over book",
                       _j_sec_book_load),
     "sec-incremental": ("SEC incremental — expected-vs-loaded reconcile",
