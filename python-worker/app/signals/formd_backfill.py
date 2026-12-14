@@ -99,6 +99,25 @@ _COLS = {
     "first": ["FIRSTNAME", "PERSONFIRSTNAME"],
     "last": ["LASTNAME", "PERSONLASTNAME"],
     "rel": ["RELATIONSHIP", "RELATIONSHIPS", "PERSONRELATIONSHIP"],
+    "rel1": ["RELATIONSHIP1"],
+    "rel2": ["RELATIONSHIP2"],
+    "rel3": ["RELATIONSHIP3"],
+    "rel_clar": ["RELATIONSHIPCLARIFICATION"],
+    "middle": ["MIDDLENAME"],
+    "phone": ["ISSUERPHONENUMBER", "PHONENUMBER", "PHONE"],
+    "street1": ["STREET1"],
+    "street2": ["STREET2"],
+    "zip": ["ZIPCODE", "ZIP"],
+    "sic": ["SICCODE", "SIC"],
+    "exemptions": ["FEDERALEXEMPTIONSITEMSLIST", "EXEMPTIONSLIST"],
+    "prev_accn": ["PREVIOUSACCESSIONNUMBER"],
+    "sale_date": ["SALEDATE", "DATEOFFIRSTSALEVALUE"],
+    "min_invest": ["MINIMUMINVESTMENTACCEPTED"],
+    "equity": ["ISEQUITYTYPE"],
+    "debt": ["ISDEBTTYPE"],
+    "option": ["ISOPTIONTOACQUIRETYPE"],
+    "recip": ["RECIPIENTNAME"],
+    "recip_bd": ["ASSOCIATEDBDNAME", "ASSOCIATEDBD"],
 }
 
 
@@ -160,7 +179,8 @@ def _load_zip(zf: zipfile.ZipFile,
         a = _cell(r, sc.get("accn"))
         if a:
             sub[a] = {"type": (_cell(r, sc.get("sub_type")) or "D"),
-                      "date": _cell(r, sc.get("filing_date"))}
+                      "date": _cell(r, sc.get("filing_date")),
+                      "sic": _cell(r, sc.get("sic"))}
     # offering facts — one row per accession
     offer = {}
     ob = _member(zf, "offering")
@@ -170,20 +190,31 @@ def _load_zip(zf: zipfile.ZipFile,
             a = _cell(r, oc.get("accn"))
             if a:
                 offer[a] = r, oc
-    # related persons — many rows per accession
+    # related persons — many rows per accession; each person row
+    # carries their own address + up to 3 relationship slots
     persons: dict[str, list[dict]] = {}
     pb = _member(zf, "related")
     if pb:
         pc, prows = _rows(pb)
         for r in prows:
             a = _cell(r, pc.get("accn"))
-            name = " ".join(filter(None, [_cell(r, pc.get("first")),
-                                          _cell(r, pc.get("last"))]))
+            name = " ".join(filter(None, [
+                _cell(r, pc.get("first")),
+                _cell(r, pc.get("middle")),
+                _cell(r, pc.get("last"))]))
             if not (a and name):
                 continue
-            rel = _cell(r, pc.get("rel"))
-            rels = [x.strip() for x in re.split(r"[,;]", rel or "")
-                    if x.strip()]
+            rels = [x.strip() for x in re.split(
+                r"[,;]", _cell(r, pc.get("rel")) or "") if x.strip()]
+            for rk in ("rel1", "rel2", "rel3"):
+                v = _cell(r, pc.get(rk))
+                if v and v not in rels:
+                    rels.append(v)
+            clar = _cell(r, pc.get("rel_clar"))
+            if clar:
+                rels.append(clar)
+            geo = " ".join(filter(None, [_cell(r, pc.get("city")),
+                                         _cell(r, pc.get("state"))]))
             bucket = persons.setdefault(a, [])
             for p in bucket:
                 if p["name"] == name:
@@ -191,7 +222,19 @@ def _load_zip(zf: zipfile.ZipFile,
                         set(p["relationships"]) | set(rels))
                     break
             else:
-                bucket.append({"name": name, "relationships": rels})
+                bucket.append({"name": name, "relationships": rels,
+                               "geo": geo or None})
+    # placement agents / broker-dealers — who ran the raise
+    recips: dict[str, list[dict]] = {}
+    rb = _member(zf, "recipient")
+    if rb:
+        qc, qrows = _rows(rb)
+        for r in qrows:
+            a = _cell(r, qc.get("accn"))
+            nm = _cell(r, qc.get("recip"))
+            if a and nm:
+                recips.setdefault(a, []).append(
+                    {"name": nm, "bd": _cell(r, qc.get("recip_bd"))})
     want = {s.upper() for s in states}
     out = []
     for r in irows:
@@ -202,12 +245,27 @@ def _load_zip(zf: zipfile.ZipFile,
         orow, oc = offer.get(a, ([], {}))
         industry = _cell(orow, oc.get("industry"))
         s = sub.get(a, {})
+        kinds = [k for k, col in (("equity", "equity"), ("debt", "debt"),
+                                 ("option", "option"))
+                 if (_cell(orow, oc.get(col)) or "").lower() == "true"]
         out.append({
             "cik": _cell(r, ic.get("cik")) or "0",
             "accn": a,
             "issuer_name": _cell(r, ic.get("name")) or "UNKNOWN",
             "entity_type": _cell(r, ic.get("entity_type")),
             "industry_group": industry,
+            "phone": _cell(r, ic.get("phone")),
+            "street1": _cell(r, ic.get("street1")),
+            "street2": _cell(r, ic.get("street2")),
+            "zip_code": _cell(r, ic.get("zip")),
+            "sic_code": s.get("sic"),
+            "exemptions": _cell(orow, oc.get("exemptions")),
+            "deal_types": ",".join(kinds) or None,
+            "previous_accn": _cell(orow, oc.get("prev_accn")),
+            "sale_date": (_cell(orow, oc.get("sale_date"))
+                          or "")[:10] or None,
+            "min_investment": _num(_cell(orow, oc.get("min_invest"))),
+            "recipients": recips.get(a, []),
             "is_pooled_fund": bool(
                 industry and "pooled investment" in industry.lower()),
             "is_amendment": "A" in (s.get("type") or "D").upper()

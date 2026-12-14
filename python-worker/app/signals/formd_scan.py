@@ -114,23 +114,56 @@ def _parse_doc(xml: str, cik: str, accn: str) -> Optional[dict]:
         return None
     addr = issuer.find("issuerAddress")
     persons = []
-    for p in root.findall(
-            ".//relatedPersonsInfo/relatedPersonInfo"):
+    for p in root.findall(".//relatedPersonInfo"):
         name = " ".join(filter(None, [
             _text(p, "relatedPersonName/firstName"),
+            _text(p, "relatedPersonName/middleName"),
             _text(p, "relatedPersonName/lastName")]))
         rels = [r.text.strip() for r in
-                p.findall("relationship/relationship")
+                p.findall(".//relationship")
                 if r.text and r.text.strip()]
-        if name:
-            persons.append({"name": name, "relationships": rels})
+        clar = (_text(p, "relationshipClarification")
+                or _text(p, "relationship/relationshipClarification"))
+        if clar:
+            rels.append(clar)
+        geo = " ".join(filter(None, [
+            _text(p, "relatedPersonAddress/city"),
+            _text(p, "relatedPersonAddress/stateOrCountry")]))
+        if name and not re.match(r"(?i)^(n/a|none)\b", name):
+            persons.append({"name": name, "relationships": rels,
+                            "geo": geo or None})
     offering = root.find(".//offeringData")
     amounts = offering.find("offeringSalesAmounts") \
         if offering is not None else None
     new_or_filing = offering.find("typeOfFiling/newOrFiling") \
         if offering is not None else None
     industry = _text(root, ".//industryGroupType")
+    exs = [i.text.strip() for i in
+           root.findall(".//federalExemptionsExclusions/item")
+           if i.text and i.text.strip()]
+    secs = offering.find("typesOfSecuritiesOffered") \
+        if offering is not None else None
+    kinds = [k for k, tag in (("equity", "isEquityType"),
+                              ("debt", "isDebtType"),
+                              ("option", "isOptionToAcquireType"))
+             if (_text(secs, tag) or "").lower() == "true"]
+    recips = [{"name": _text(r, "recipientName"),
+               "bd": _text(r, "associatedBDName")}
+              for r in root.findall(".//recipients/recipient")]
     return {
+        "phone": _text(issuer, "issuerPhoneNumber"),
+        "street1": _text(addr, "street1"),
+        "street2": _text(addr, "street2"),
+        "zip_code": _text(addr, "zipCode"),
+        "sic_code": _text(root, ".//sicCode"),
+        "exemptions": ",".join(exs) or None,
+        "deal_types": ",".join(kinds) or None,
+        "previous_accn": _text(root, ".//previousAccessionNumber"),
+        "sale_date": _text(root,
+                           ".//typeOfFiling/dateOfFirstSale/value"),
+        "min_investment": _num(_text(
+            offering, "minimumInvestmentAccepted")),
+        "recipients": [r for r in recips if r.get("name")],
         "cik": cik,
         "accn": accn,
         "issuer_name": _text(issuer, "entityName") or "UNKNOWN",
@@ -163,9 +196,13 @@ def _store(db, row: dict, filed_at: Optional[str]) -> bool:
         " entity_type, industry_group, is_pooled_fund, is_amendment,"
         " offering_amount, amount_sold, amount_remaining,"
         " investor_count, revenue_range, city, state_or_country,"
-        " year_of_inc, persons, filing_date, filed_at) VALUES"
+        " year_of_inc, persons, filing_date, filed_at,"
+        " phone, street1, street2, zip_code, sic_code, exemptions,"
+        " deal_types, previous_accn, sale_date, min_investment,"
+        " recipients) VALUES"
         " (:cik,:a,:n,:et,:ig,:pf,:am,:oa,:sold,:rem,:ic,:rr,:city,:st,"
-        " :yi,CAST(:p AS jsonb),:fd,:fa)"
+        " :yi,CAST(:p AS jsonb),:fd,:fa,"
+        " :ph,:s1,:s2,:zp,:sic,:ex,:dt,:pa,:sd,:mi,CAST(:rc AS jsonb))"
         " ON CONFLICT (accn) DO NOTHING",
         {"cik": row["cik"], "a": row["accn"], "n": row["issuer_name"],
          "et": row["entity_type"], "ig": row["industry_group"],
@@ -174,8 +211,14 @@ def _store(db, row: dict, filed_at: Optional[str]) -> bool:
          "rem": row["amount_remaining"], "ic": row["investor_count"],
          "rr": row["revenue_range"], "city": row["city"],
          "st": row["state_or_country"], "yi": row["year_of_inc"],
-         "p": json.dumps(row["persons"]), "fd": row.get("filing_date"),
-         "fa": filed_at})
+         "p": json.dumps(row.get("persons") or []),
+         "fd": row.get("filing_date"), "fa": filed_at,
+         "ph": row.get("phone"), "s1": row.get("street1"),
+         "s2": row.get("street2"), "zp": row.get("zip_code"),
+         "sic": row.get("sic_code"), "ex": row.get("exemptions"),
+         "dt": row.get("deal_types"), "pa": row.get("previous_accn"),
+         "sd": row.get("sale_date"), "mi": row.get("min_investment"),
+         "rc": json.dumps(row.get("recipients") or [])})
     return res > 0
 
 
