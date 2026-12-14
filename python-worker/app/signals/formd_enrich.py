@@ -207,10 +207,14 @@ def _llm_domains(name: str, city: Optional[str], state: Optional[str],
 
 # -- entry point --------------------------------------------------------------
 
-def run(*, limit: int = _MAX_TRIED_PER_RUN) -> dict:
+def run(*, limit: Optional[int] = None) -> dict:
     """Resolve websites for issuers not yet tried. Verified domains
     land on form_d_issuers; misses record tried_at only."""
     from app.database import db
+    from app.signals import business_cfg
+    cfg = business_cfg.load(db)
+    limit = limit or int(cfg.get("formd_enrich.limit")
+                         or _MAX_TRIED_PER_RUN)
     rows = db.execute_query(
         "SELECT DISTINCT ON (o.cik) o.cik, o.issuer_name, o.city,"
         " o.state_or_country, o.industry_group"

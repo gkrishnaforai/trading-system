@@ -1,0 +1,289 @@
+'use client'
+
+import { useState } from 'react'
+import { useRouter } from 'next/navigation'
+import type { BizProduct } from '@/lib/admin'
+
+const inputCls =
+  'rounded-md border border-hairline bg-canvas px-2 py-1 font-mono ' +
+  'text-[11px] text-ink outline-none focus:border-accent'
+const btnCls =
+  'rounded-md border border-accent px-2 py-1 text-[11px] font-medium ' +
+  'text-accent hover:bg-accent/10 disabled:opacity-40'
+
+/** Subscriber product registry — the persona_translate targeting
+    surface. A product = vertical + what you sell + which plays
+    (client acquisition vs talent sourcing) you want angles for. */
+export function ProductManager({ items }: { items: BizProduct[] }) {
+  const router = useRouter()
+  const [vertical, setVertical] = useState('recruiting')
+  const [desc, setDesc] = useState('')
+  const [plays, setPlays] = useState<string[]>(['acquisition', 'sourcing'])
+  const [busy, setBusy] = useState<string | null>(null)
+  const [msg, setMsg] = useState('')
+
+  const flip = (p: string) =>
+    setPlays((cur) => cur.includes(p)
+      ? cur.filter((x) => x !== p)
+      : [...cur, p])
+
+  const act = async (key: string, fn: () => Promise<Response>) => {
+    setBusy(key); setMsg('')
+    try {
+      const res = await fn()
+      setMsg(res.ok ? 'saved ✓' : `error ${res.status}`)
+      router.refresh()
+    } catch {
+      setMsg('worker unreachable')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const create = () => act('new', () =>
+    fetch('/api/admin/business/products', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        vertical, product_desc: desc, play_types: plays,
+      }),
+    }))
+  const toggle = (p: BizProduct) => act(`t${p.id}`, () =>
+    fetch(`/api/admin/business/products/${p.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ active: !p.active }),
+    }))
+  const del = (p: BizProduct) => act(`d${p.id}`, () =>
+    fetch(`/api/admin/business/products/${p.id}`, { method: 'DELETE' }))
+
+  return (
+    <div>
+      <div className="grid grid-cols-12 items-end gap-3 border-b border-hairline pb-3">
+        <label className="col-span-4 md:col-span-2">
+          <span className="text-[11px] text-faint">vertical</span>
+          <input value={vertical} onChange={(e) => setVertical(e.target.value)}
+            className={`mt-0.5 w-full ${inputCls}`} />
+        </label>
+        <label className="col-span-8 md:col-span-6">
+          <span className="text-[11px] text-faint">what you sell (goes verbatim into the angle prompt)</span>
+          <input value={desc} onChange={(e) => setDesc(e.target.value)}
+            placeholder="e.g. retained executive search for CFO/VP-Eng"
+            className={`mt-0.5 w-full ${inputCls}`} />
+        </label>
+        <div className="col-span-8 md:col-span-3 flex items-center gap-3">
+          {['acquisition', 'sourcing'].map((p) => (
+            <label key={p} className="flex items-center gap-1.5 text-[11px] text-muted">
+              <input type="checkbox" checked={plays.includes(p)}
+                onChange={() => flip(p)} className="accent-accent" />
+              {p}
+            </label>
+          ))}
+        </div>
+        <div className="col-span-4 md:col-span-1 flex justify-end">
+          <button onClick={create}
+            disabled={busy === 'new' || !desc.trim() || !plays.length}
+            className={btnCls}>add</button>
+        </div>
+      </div>
+      {items.map((p) => (
+        <div key={p.id} className="grid grid-cols-12 items-center gap-3 py-2">
+          <div className="col-span-12 md:col-span-7 min-w-0">
+            <span className="text-[12px] text-ink">{p.vertical}</span>
+            <span className="mx-2 text-faint">·</span>
+            <span className="text-[12px] text-muted">{p.product_desc}</span>
+          </div>
+          <div className="col-span-6 md:col-span-2 font-mono text-[10px] text-faint">
+            {(p.play_types ?? []).join(' + ')}
+          </div>
+          <div className="col-span-6 md:col-span-3 flex items-center justify-end gap-2">
+            <button onClick={() => toggle(p)} disabled={busy === `t${p.id}`}
+              className={`font-mono text-[11px] ${p.active ? 'text-aggressive' : 'text-faint'}`}>
+              {p.active ? '● active' : '○ paused'}
+            </button>
+            <button onClick={() => del(p)} disabled={busy === `d${p.id}`}
+              className="text-[11px] text-faint hover:text-defensive">✕</button>
+          </div>
+        </div>
+      ))}
+      {!items.length && (
+        <div className="py-3 text-[11px] text-faint">
+          no subscriber products — persona_translate idles until one exists
+        </div>
+      )}
+      {msg && <div className="pt-1 font-mono text-[10px] text-faint">{msg}</div>}
+    </div>
+  )
+}
+
+type CfgSpec = {
+  key: string
+  label: string
+  hint?: string
+  kind: 'text' | 'number' | 'csv' | 'bool' | 'json'
+}
+
+const CFG_SPECS: CfgSpec[] = [
+  { key: 'triggers.disabled', label: 'muted rules', kind: 'csv',
+    hint: 'rule_ids comma-separated — e.g. rev_decline_yoy' },
+  { key: 'triggers.cooldown_days', label: 'cooldown overrides', kind: 'json',
+    hint: '{"restructuring_presence": 30}' },
+  { key: 'persona.max_pairs', label: 'persona pairs / run', kind: 'number',
+    hint: 'LLM cost bound' },
+  { key: 'persona.days', label: 'persona lookback days', kind: 'number' },
+  { key: 'formd.alert_min_sold', label: 'Form D alert floor ($ sold)', kind: 'number',
+    hint: '0 = every raise alerts' },
+  { key: 'formd.alert_pooled', label: 'alert on fund raises', kind: 'bool',
+    hint: 'VC dry-powder signal' },
+  { key: 'formd.states', label: 'backfill states', kind: 'csv',
+    hint: 'CA, NY' },
+  { key: 'formd_enrich.limit', label: 'domains / enrich run', kind: 'number' },
+]
+
+function parse(spec: CfgSpec, raw: string): unknown {
+  switch (spec.kind) {
+    case 'number': return raw === '' ? 0 : Number(raw)
+    case 'csv': return raw.split(',').map((s) => s.trim()).filter(Boolean)
+    case 'bool': return raw === 'true'
+    case 'json': return raw ? JSON.parse(raw) : {}
+    default: return raw
+  }
+}
+
+function render(v: unknown): string {
+  if (Array.isArray(v)) return v.join(', ')
+  if (v && typeof v === 'object') return JSON.stringify(v)
+  return String(v ?? '')
+}
+
+/** Engine knobs — business_config rows read live at run start; a
+    bad value degrades to the code default, never breaks the run. */
+export function BusinessConfigForm({ config }: {
+  config: Record<string, unknown>
+}) {
+  const router = useRouter()
+  const [form, setForm] = useState<Record<string, string>>(() =>
+    Object.fromEntries(CFG_SPECS.map((s) =>
+      [s.key, render(config[s.key])])))
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+
+  const save = async () => {
+    setBusy(true); setMsg('')
+    try {
+      const updates: Record<string, unknown> = {}
+      for (const spec of CFG_SPECS) {
+        updates[spec.key] = parse(spec, form[spec.key] ?? '')
+      }
+      const res = await fetch('/api/admin/business/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ config: updates }),
+      })
+      setMsg(res.ok ? 'saved ✓ — live at next run'
+                    : `error ${res.status}`)
+      router.refresh()
+    } catch (e) {
+      setMsg(e instanceof SyntaxError
+        ? 'invalid JSON in a field' : 'worker unreachable')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div>
+      <div className="grid grid-cols-1 gap-x-6 gap-y-3 md:grid-cols-2">
+        {CFG_SPECS.map((spec) => (
+          <label key={spec.key} className="block">
+            <span className="text-[11px] text-faint">
+              {spec.label}
+              <span className="text-faint/60"> · {spec.key}</span>
+              {spec.hint &&
+                <span className="text-faint/70"> — {spec.hint}</span>}
+            </span>
+            {spec.kind === 'bool' ? (
+              <select
+                value={form[spec.key] ?? 'true'}
+                onChange={(e) =>
+                  setForm({ ...form, [spec.key]: e.target.value })}
+                className={`mt-0.5 w-full ${inputCls}`}>
+                <option value="true">on</option>
+                <option value="false">off</option>
+              </select>
+            ) : (
+              <input
+                value={form[spec.key] ?? ''}
+                onChange={(e) =>
+                  setForm({ ...form, [spec.key]: e.target.value })}
+                className={`mt-0.5 w-full ${inputCls}`} />
+            )}
+          </label>
+        ))}
+      </div>
+      <div className="flex items-center gap-3 pt-3">
+        <button onClick={save} disabled={busy} className={btnCls}>
+          save config
+        </button>
+        {msg &&
+          <span className="font-mono text-[10px] text-faint">{msg}</span>}
+      </div>
+    </div>
+  )
+}
+
+/** Backfill kick — states/quarters ride the refresh seam's params
+    query-param; the job itself decides the quarter default. */
+export function BackfillKick() {
+  const router = useRouter()
+  const [states, setStates] = useState('CA,NY')
+  const [quarters, setQuarters] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+
+  const kick = async () => {
+    setBusy(true); setMsg('')
+    const params: Record<string, string> = {}
+    if (states.trim()) params.states = states.trim()
+    if (quarters.trim()) params.quarters = quarters.trim()
+    try {
+      const res = await fetch(
+        `/api/admin/refresh/formd-backfill?params=${
+          encodeURIComponent(JSON.stringify(params))}`,
+        { method: 'POST' })
+      const j = await res.json().catch(() => null)
+      setMsg(res.ok
+        ? `${j?.status ?? 'kicked'} ✓ — no alerts fire on backfill`
+        : `error ${res.status}`)
+      router.refresh()
+    } catch {
+      setMsg('worker unreachable')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-wrap items-end gap-3">
+      <label>
+        <span className="text-[11px] text-faint">states</span>
+        <input value={states} onChange={(e) => setStates(e.target.value)}
+          className={`mt-0.5 block w-32 ${inputCls}`} />
+      </label>
+      <label>
+        <span className="text-[11px] text-faint">
+          quarters <span className="text-faint/70">(blank = last 2 — e.g. 2026q2,2026q3)</span>
+        </span>
+        <input value={quarters}
+          onChange={(e) => setQuarters(e.target.value)}
+          placeholder="2026q3"
+          className={`mt-0.5 block w-44 ${inputCls}`} />
+      </label>
+      <button onClick={kick} disabled={busy} className={btnCls}>
+        seed formd-backfill
+      </button>
+      {msg &&
+        <span className="font-mono text-[10px] text-faint">{msg}</span>}
+    </div>
+  )
+}

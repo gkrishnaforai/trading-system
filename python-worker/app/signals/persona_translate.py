@@ -120,6 +120,10 @@ def run(*, days: int = 7, max_pairs: int = _MAX_PAIRS) -> dict:
     call happens at most once per (trigger, product) — dedupe is the
     cost bound, not the loop."""
     from app.database import db
+    from app.signals import business_cfg
+    cfg = business_cfg.load(db)
+    days = int(cfg.get("persona.days") or days)
+    max_pairs = int(cfg.get("persona.max_pairs") or max_pairs)
     products = db.execute_query(
         "SELECT id, user_id, vertical, product_desc, play_types"
         " FROM subscriber_products WHERE active") or []

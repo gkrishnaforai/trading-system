@@ -247,9 +247,14 @@ def _alert(db, symbol: str, rule: dict, period_end: date, *,
          "fp": fp})
 
 
-def _eval_facts(db, symbol: str, cik: str, horizon: date) -> int:
+def _eval_facts(db, symbol: str, cik: str, horizon: date,
+                cfg: Optional[dict] = None) -> int:
     fired = 0
+    disabled = set((cfg or {}).get("triggers.disabled") or [])
+    cooldowns = (cfg or {}).get("triggers.cooldown_days") or {}
     for rule in _FACT_RULES:
+        if rule["id"] in disabled:
+            continue
         rows = db.execute_query(
             "SELECT period_start, period_end, value, unit, accn, form,"
             " filed_at FROM fact_observations"
@@ -265,7 +270,9 @@ def _eval_facts(db, symbol: str, cik: str, horizon: date) -> int:
                     or not float(latest["value"] or 0) > 0:
                 continue
             if _recent_fired(db, symbol, rule["id"],
-                             rule.get("cooldown_days", 90)):
+                             cooldowns.get(rule["id"],
+                                          rule.get("cooldown_days",
+                                                   90))):
                 continue
             fired += _fire(
                 db, symbol=symbol, cik=cik, rule=rule,
@@ -308,8 +315,10 @@ def _eval_facts(db, symbol: str, cik: str, horizon: date) -> int:
 
 
 def _eval_form_events(db, symbol: str, cik: str,
-                      lookback: date) -> int:
+                      lookback: date,
+                      cfg: Optional[dict] = None) -> int:
     fired = 0
+    disabled = set((cfg or {}).get("triggers.disabled") or [])
     filings = db.execute_query(
         "SELECT accession_number, form, items, filing_date, filed_at"
         " FROM edgar_filings WHERE cik=:c"
@@ -325,6 +334,8 @@ def _eval_form_events(db, symbol: str, cik: str,
             items = {i.strip() for i in str(f["items"]).split(",")}
             rules += [r for r in _ITEM_RULES if r["item"] in items]
         for rule in rules:
+            if rule["rule"] in disabled:
+                continue
             fired += _fire(
                 db, symbol=symbol, cik=cik,
                 rule={**rule, "id": rule["rule"]},
@@ -387,6 +398,8 @@ def run(symbols: list[str], *,
     """Evaluate every rule for the tracked symbols. Idempotent — the
     UNIQUE key makes re-runs confirmations, never duplicates."""
     from app.database import db
+    from app.signals import business_cfg
+    cfg = business_cfg.load(db)
     today = date.today()
     horizon = today - timedelta(days=fact_window_days)
     lookback = today - timedelta(days=event_lookback_days)
@@ -400,8 +413,8 @@ def run(symbols: list[str], *,
         if not cik:
             skipped += 1
             continue
-        fired += _eval_facts(db, sym.upper(), cik, horizon)
-        fired += _eval_form_events(db, sym.upper(), cik, lookback)
+        fired += _eval_facts(db, sym.upper(), cik, horizon, cfg)
+        fired += _eval_form_events(db, sym.upper(), cik, lookback, cfg)
     joined = story_join(db)
     return {"symbols": len(symbols), "resolved": len(ciks),
             "skipped": skipped, "fired": fired,

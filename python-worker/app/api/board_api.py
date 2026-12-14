@@ -7774,6 +7774,177 @@ async def activity_ingest(request: Request, body: dict):
     return {"ok": True}
 
 
+# -- business alerts admin surface ------------------------------------------
+# The B2B pipeline: signal_triggers + form_d_offerings +
+# leadership_changes + persona_alerts + subscriber_products +
+# business_config. Read/write goes through the /api/admin proxy —
+# the role gate lives there (same contract as /errors).
+
+@router.get("/business/overview")
+async def business_overview():
+    """Counts + health for the admin-business page header."""
+    from app.database import db
+    def _q(sql, p=None):
+        try:
+            return db.execute_query(sql, p or {})
+        except Exception:
+            return []
+    cats = {r["category"]: r["n"] for r in _q(
+        "SELECT category, count(*) AS n FROM signal_triggers"
+        " WHERE created_at > now() - interval '30 days'"
+        " GROUP BY category")}
+    trig7 = (_q("SELECT count(*) AS n FROM signal_triggers"
+                " WHERE created_at > now() - interval '7 days'")
+             or [{"n": 0}])[0]["n"]
+    offers = (_q("SELECT count(*) AS n FROM form_d_offerings")
+              or [{"n": 0}])[0]["n"]
+    recent_offers = (_q(
+        "SELECT count(*) AS n FROM form_d_offerings"
+        " WHERE filing_date > CURRENT_DATE - 30") or [{"n": 0}])[0]["n"]
+    leaders = (_q("SELECT count(*) AS n FROM leadership_changes"
+                  " WHERE created_at > now() - interval '30 days'")
+               or [{"n": 0}])[0]["n"]
+    personas = (_q("SELECT count(*) AS n FROM persona_alerts")
+                or [{"n": 0}])[0]["n"]
+    products = (_q("SELECT count(*) AS n FROM subscriber_products"
+                   " WHERE active") or [{"n": 0}])[0]["n"]
+    domains = _q(
+        "SELECT count(*) FILTER (WHERE website IS NOT NULL) AS w,"
+        "       count(*) AS n FROM form_d_issuers")
+    return {"triggers_7d": trig7, "triggers_by_category_30d": cats,
+            "form_d_total": offers, "form_d_30d": recent_offers,
+            "leadership_30d": leaders, "persona_alerts": personas,
+            "active_products": products,
+            "domains": domains[0] if domains else {"w": 0, "n": 0}}
+
+
+@router.get("/business/triggers")
+async def business_triggers(limit: int = 40, days: int = 30):
+    from app.database import db
+    return {"items": db.execute_query(
+        "SELECT id, symbol, rule_id, category, severity, period_end,"
+        " accn, form_type, metric, value, delta_pct, created_at,"
+        " evidence->'persons' AS persons,"
+        " jsonb_array_length(coalesce(evidence->'claims','[]'::jsonb))"
+        " AS claims_n"
+        " FROM signal_triggers"
+        " WHERE created_at > now() - make_interval(days => :d)"
+        " ORDER BY created_at DESC LIMIT :n",
+        {"d": days, "n": min(limit, 200)}) or []}
+
+
+@router.get("/business/formd")
+async def business_formd(limit: int = 40):
+    from app.database import db
+    return {"items": db.execute_query(
+        "SELECT o.cik, o.accn, o.issuer_name, o.industry_group,"
+        " o.is_pooled_fund, o.amount_sold, o.offering_amount,"
+        " o.investor_count, o.city, o.state_or_country, o.filing_date,"
+        " o.sale_date, o.phone, i.website, i.verified"
+        " FROM form_d_offerings o"
+        " LEFT JOIN form_d_issuers i ON i.cik = o.cik"
+        " ORDER BY o.filing_date DESC NULLS LAST,"
+        "          o.amount_sold DESC NULLS LAST LIMIT :n",
+        {"n": min(limit, 200)}) or []}
+
+
+@router.get("/business/leadership")
+async def business_leadership(limit: int = 40):
+    from app.database import db
+    return {"items": db.execute_query(
+        "SELECT symbol, person_name, person_title, change_type,"
+        " effective, filing_date, accn FROM leadership_changes"
+        " ORDER BY created_at DESC LIMIT :n",
+        {"n": min(limit, 200)}) or []}
+
+
+@router.get("/business/products")
+async def business_products():
+    from app.database import db
+    return {"items": db.execute_query(
+        "SELECT id, user_id, vertical, product_desc, play_types,"
+        " active, created_at FROM subscriber_products"
+        " ORDER BY created_at DESC") or []}
+
+
+@router.post("/business/products")
+async def business_product_create(body: dict):
+    from app.database import db
+    vertical = str(body.get("vertical") or "").strip()[:60]
+    desc = str(body.get("product_desc") or "").strip()[:500]
+    plays = [p for p in (body.get("play_types") or [])
+             if p in ("acquisition", "sourcing")]
+    uid = str(body.get("user_id") or "admin").strip()[:80]
+    if not vertical or not desc or not plays:
+        raise HTTPException(
+            400, "vertical, product_desc and >=1 play_type required")
+    db.execute_update(
+        "INSERT INTO subscriber_products (user_id, vertical,"
+        " product_desc, play_types) VALUES (:u,:v,:d,:p)",
+        {"u": uid, "v": vertical, "d": desc, "p": plays})
+    return {"ok": True}
+
+
+@router.put("/business/products/{pid}")
+async def business_product_update(pid: int, body: dict):
+    from app.database import db
+    sets, p = [], {"i": pid}
+    if "active" in body:
+        sets.append("active=:a"); p["a"] = bool(body["active"])
+    if "vertical" in body:
+        sets.append("vertical=:v")
+        p["v"] = str(body["vertical"])[:60]
+    if "product_desc" in body:
+        sets.append("product_desc=:d")
+        p["d"] = str(body["product_desc"])[:500]
+    if "play_types" in body:
+        plays = [x for x in (body["play_types"] or [])
+                 if x in ("acquisition", "sourcing")]
+        if not plays:
+            raise HTTPException(400, "needs >=1 valid play_type")
+        sets.append("play_types=:p"); p["p"] = plays
+    if not sets:
+        raise HTTPException(400, "nothing to update")
+    res = db.execute_update(
+        f"UPDATE subscriber_products SET {','.join(sets)}"
+        " WHERE id=:i", p)
+    if res == 0:
+        raise HTTPException(404, "product not found")
+    return {"ok": True}
+
+
+@router.delete("/business/products/{pid}")
+async def business_product_delete(pid: int):
+    from app.database import db
+    res = db.execute_update(
+        "DELETE FROM subscriber_products WHERE id=:i", {"i": pid})
+    if res == 0:
+        raise HTTPException(404, "product not found")
+    return {"ok": True}
+
+
+@router.get("/business/config")
+async def business_config_get():
+    from app.database import db
+    from app.signals.business_cfg import load, DEFAULTS
+    cfg = load(db)
+    return {"config": cfg, "defaults": DEFAULTS}
+
+
+@router.put("/business/config")
+async def business_config_put(body: dict):
+    from app.database import db
+    from app.signals import business_cfg
+    updates = body.get("config") or {}
+    if not isinstance(updates, dict) or not updates:
+        raise HTTPException(400, "config object required")
+    try:
+        n = business_cfg.put(db, updates)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True, "updated": n}
+
+
 @router.get("/errors")
 async def errors_list(open_only: int = 1, limit: int = 50):
     """Error ledger for the admin runbook — grouped by signature with

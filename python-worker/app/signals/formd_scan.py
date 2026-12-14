@@ -222,9 +222,19 @@ def _store(db, row: dict, filed_at: Optional[str]) -> bool:
     return res > 0
 
 
-def _alert(db, row: dict) -> None:
-    fp = hashlib.sha1(f"formd:{row['accn']}".encode()).hexdigest()[:32]
+def _alert(db, row: dict, cfg: Optional[dict] = None) -> bool:
+    """alert_items write — respects business_config: pooled-fund
+    alerts are a separate signal an admin can mute, and
+    alert_min_sold floors the raise size (None sold = undisclosed =
+    still interesting, only a KNOWN small raise is filtered)."""
+    cfg = cfg or {}
+    if row["is_pooled_fund"] and not cfg.get("formd.alert_pooled", True):
+        return False
+    floor = cfg.get("formd.alert_min_sold") or 0
     sold = row.get("amount_sold")
+    if sold is not None and floor and float(sold) < float(floor):
+        return False
+    fp = hashlib.sha1(f"formd:{row['accn']}".encode()).hexdigest()[:32]
     amt = (f"${sold/1e6:,.1f}M sold" if sold
            else "offering disclosed")
     kind = "fund raise" if row["is_pooled_fund"] else "private raise"
@@ -250,6 +260,7 @@ def _alert(db, row: dict) -> None:
              "investors": row["investor_count"],
              "geo": geo or None,
              "persons": [p["name"] for p in row["persons"]][:8]})})
+    return True
 
 
 # -- entry point --------------------------------------------------------------
@@ -258,6 +269,8 @@ def run(*, max_docs: int = _MAX_DOCS) -> dict:
     """Poll the D/D-A feed, parse each new filing's XML, ledger it,
     alert once. Idempotent — accn dedupe makes re-runs safe."""
     from app.database import db
+    from app.signals import business_cfg
+    cfg = business_cfg.load(db)
     atom = feed()
     if not atom:
         return {"status": "feed_unavailable"}
@@ -280,7 +293,7 @@ def run(*, max_docs: int = _MAX_DOCS) -> dict:
         row["filing_date"] = (e["updated"] or "")[:10] or None
         if _store(db, row, e["updated"]):
             stored += 1
-            _alert(db, row)
-            alerted += 1
+            if _alert(db, row, cfg):
+                alerted += 1
     return {"status": "ok", "entries": len(entries),
             "new": len(todo), "stored": stored, "alerts": alerted}

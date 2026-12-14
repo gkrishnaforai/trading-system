@@ -256,6 +256,10 @@ async function AdminContent() {
              className="text-[11px] font-semibold uppercase tracking-wider text-muted hover:text-accent transition-colors">
             Access →
           </a>
+          <a href="/admin/business"
+             className="text-[11px] font-semibold uppercase tracking-wider text-muted hover:text-accent transition-colors">
+            Business →
+          </a>
           <a href="/admin/queue"
              className="text-[11px] font-semibold uppercase tracking-wider text-muted hover:text-accent transition-colors">
             Queue →

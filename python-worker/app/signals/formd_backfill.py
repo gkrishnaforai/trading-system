@@ -287,7 +287,7 @@ def _load_zip(zf: zipfile.ZipFile,
 
 # -- entry point --------------------------------------------------------------
 
-def run(*, states: tuple[str, ...] = _DEFAULT_STATES,
+def run(*, states: Optional[tuple[str, ...]] = None,
         quarters: Optional[list[str]] = None,
         zip_path: Optional[str] = None,
         zip_bytes: Optional[bytes] = None) -> dict:
@@ -296,6 +296,10 @@ def run(*, states: tuple[str, ...] = _DEFAULT_STATES,
     (default: last _BACKFILL_QUARTERS). Dedupe by accn — re-runs are
     safe, and live-feed rows already stored are never overwritten."""
     from app.database import db
+    from app.signals import business_cfg
+    if not states:
+        states = tuple(business_cfg.get(db, "formd.states")
+                       or _DEFAULT_STATES)
     zips: list[tuple[str, bytes]] = []
     if zip_bytes:
         zips.append(("inline", zip_bytes))

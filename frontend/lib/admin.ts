@@ -380,3 +380,110 @@ export async function jobQueueStatus(): Promise<JobQueueStatus | null> {
     return (await r.json()) as JobQueueStatus
   } catch { return null }
 }
+
+// -- business alerts (admin/business) ----------------------------------------
+
+export type BizTrigger = {
+  id: number
+  symbol?: string | null
+  rule_id?: string
+  category?: string
+  severity?: string
+  period_end?: string | null
+  accn?: string | null
+  form_type?: string | null
+  metric?: string | null
+  value?: number | null
+  delta_pct?: number | null
+  created_at?: string
+  persons?: { name?: string; title?: string; change?: string }[] | null
+  claims_n?: number | null
+}
+
+export type BizFormD = {
+  cik: string
+  accn?: string | null
+  issuer_name?: string
+  industry_group?: string | null
+  is_pooled_fund?: boolean
+  amount_sold?: number | null
+  offering_amount?: number | null
+  investor_count?: number | null
+  city?: string | null
+  state_or_country?: string | null
+  filing_date?: string | null
+  sale_date?: string | null
+  phone?: string | null
+  website?: string | null
+  verified?: boolean | null
+}
+
+export type BizLeader = {
+  symbol?: string | null
+  person_name?: string
+  person_title?: string | null
+  change_type?: string | null
+  effective?: string | null
+  filing_date?: string | null
+  accn?: string | null
+}
+
+export type BizProduct = {
+  id: number
+  user_id?: string
+  vertical?: string
+  product_desc?: string
+  play_types?: string[]
+  active?: boolean
+  created_at?: string
+}
+
+export type BizOverview = {
+  triggers_7d?: number
+  triggers_by_category_30d?: Record<string, number>
+  form_d_total?: number
+  form_d_30d?: number
+  leadership_30d?: number
+  persona_alerts?: number
+  active_products?: number
+  domains?: { w?: number; n?: number }
+}
+
+export type BizConfig = {
+  config: Record<string, unknown>
+  defaults: Record<string, unknown>
+}
+
+export async function businessOverview(): Promise<BizOverview | null> {
+  return getRaw<BizOverview>(
+    '/api/v1/board/business/overview', { fresh: true })
+}
+
+export async function businessTriggers(limit = 40): Promise<BizTrigger[]> {
+  const j = await getRaw<{ items?: BizTrigger[] }>(
+    `/api/v1/board/business/triggers?limit=${limit}`, { fresh: true })
+  return j?.items ?? []
+}
+
+export async function businessFormD(limit = 40): Promise<BizFormD[]> {
+  const j = await getRaw<{ items?: BizFormD[] }>(
+    `/api/v1/board/business/formd?limit=${limit}`, { fresh: true })
+  return j?.items ?? []
+}
+
+export async function businessLeadership(limit = 40): Promise<BizLeader[]> {
+  const j = await getRaw<{ items?: BizLeader[] }>(
+    `/api/v1/board/business/leadership?limit=${limit}`, { fresh: true })
+  return j?.items ?? []
+}
+
+export async function businessProducts(): Promise<BizProduct[]> {
+  const j = await getRaw<{ items?: BizProduct[] }>(
+    '/api/v1/board/business/products', { fresh: true })
+  return j?.items ?? []
+}
+
+export async function businessConfig(): Promise<BizConfig | null> {
+  return getRaw<BizConfig>('/api/v1/board/business/config',
+                           { fresh: true })
+}
