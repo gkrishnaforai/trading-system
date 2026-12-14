@@ -992,6 +992,25 @@ async def _j_formd_scan(params: Optional[dict] = None) -> dict:
     return await asyncio.to_thread(formd_scan.run)
 
 
+async def _j_formd_backfill(params: Optional[dict] = None) -> dict:
+    """Bulk-seed form_d_offerings from SEC quarterly dataset zips —
+    params.states ('CA,NY'), params.quarters ('2026q2,2026q3'),
+    params.zip_url/zip_path for a specific file. Backfills never
+    alert."""
+    from app.signals import formd_backfill
+    p = params or {}
+    states = tuple(s.strip().upper() for s in
+                   str(p.get("states", "CA,NY")).split(",") if s.strip())
+    quarters = ([q.strip() for q in str(p["quarters"]).split(",")
+                 if q.strip()] if p.get("quarters") else None)
+    zip_bytes = None
+    if p.get("zip_url"):
+        zip_bytes = formd_backfill._http_bytes(str(p["zip_url"]))
+    return await asyncio.to_thread(
+        formd_backfill.run, states=states, quarters=quarters,
+        zip_path=p.get("zip_path"), zip_bytes=zip_bytes)
+
+
 async def _j_persona_scan(params: Optional[dict] = None) -> dict:
     """Stage-2 persona translation — fresh triggers x active
     subscriber_products through the deterministic play map, one
@@ -1836,6 +1855,8 @@ JOBS: dict[str, tuple[str, Callable]] = {
                       " over XBRL facts", _j_filing_triggers),
     "formd-scan":    ("Form D scan — Reg D private offerings",
                       _j_formd_scan),
+    "formd-backfill":("Form D backfill — SEC quarterly datasets"
+                      " (params.states/quarters)", _j_formd_backfill),
     "persona-scan":  ("Persona translator — triggers x products",
                       _j_persona_scan),
     "sec-book-load": ("SEC history load — full EDGAR chain over book",
