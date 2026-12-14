@@ -38,7 +38,20 @@ _HEADERS = {
         "risk_factors": r"item\s*1a\.?\s+risk\s*factors",
     },
 }
-_NEXT_ITEM = re.compile(r"item\s*\d+[a-z]?\s*\.", re.I)
+# 8-K: the filing IS the event — extract the trigger items, not 2.02
+# (earnings releases live in transcript_lang/sec-filings) or 8.01
+# catch-all (routine boilerplate). Section names double as the
+# claim-evidence anchor + trigger join key.
+_8K_ITEMS = {
+    "1.01": "agreements", "1.02": "agreement_end", "1.03": "bankruptcy",
+    "2.01": "acquisition", "2.03": "direct_obligation",
+    "3.02": "unregistered_equity", "4.01": "auditor_change",
+    "4.02": "non_reliance", "5.02": "leadership",
+}
+_HEADERS["8-K"] = {name: rf"item\s*{re.escape(item)}"
+                   for item, name in _8K_ITEMS.items()}
+# both numbering styles: 10-Q 'Item 2.'/'Item 1A.' and 8-K 'Item 5.02'
+_NEXT_ITEM = re.compile(r"item\s*(?:\d+[a-z]?\s*\.|\d+\.\d+)", re.I)
 
 
 def _split_sections(text: str, form: str) -> dict[str, str]:
@@ -80,7 +93,8 @@ def _llm_extract(symbol: str, form: str, section: str,
              "(validation checks literally — paraphrase dies). "
              "Schema: {\"claims\": [{\"type\": \"risk_factor\"|"
              "\"management_view\"|\"forward_looking\"|\"liquidity\"|"
-             "\"critical_estimate\"|\"operating_trend\", "
+             "\"critical_estimate\"|\"operating_trend\"|"
+             "\"leadership_change\"|\"corporate_event\", "
              "\"topic\": stable snake_case subject slug identifying "
              "WHAT this claim is about (e.g. customer_concentration, "
              "supply_constraints, pricing_power, demand_visibility, "
@@ -101,6 +115,10 @@ def _llm_extract(symbol: str, form: str, section: str,
              "liquidity = cash/debt/going-concern content. "
              "critical_estimate = disclosed accounting judgment. "
              "operating_trend = stated demand/segment/mix movement. "
+             "leadership_change = officer/director departures, "
+             "appointments, comp changes (8-K 5.02). "
+             "corporate_event = stated event: agreement, acquisition, "
+             "financing, bankruptcy, auditor change, non-reliance. "
              f"Section: {section.replace('_',' ')}. "
              f"Return the { _MAX_CLAIMS } most material claims only."},
             {"role": "user", "content":
@@ -115,7 +133,8 @@ def _valid(c: dict, section_text: str) -> Optional[str]:
     from app.signals.doc_extract import _grounded
     if c.get("type") not in ("risk_factor", "management_view",
                              "forward_looking", "liquidity",
-                             "critical_estimate", "operating_trend"):
+                             "critical_estimate", "operating_trend",
+                             "leadership_change", "corporate_event"):
         return "unknown claim type"
     if not (c.get("text") or "").strip():
         return "empty claim text"
@@ -131,6 +150,8 @@ _CLAIM_TYPE = {
     "liquidity": "reported_fact",
     "critical_estimate": "reported_fact",
     "operating_trend": "reported_fact",
+    "leadership_change": "reported_fact",
+    "corporate_event": "reported_fact",
 }
 _DIRECTION = {"tailwind": "positive", "headwind": "negative"}
 
@@ -285,12 +306,20 @@ def _json(o) -> Optional[str]:
     return json.dumps(o) if o is not None else None
 
 
+def _trigger_items(items: Optional[str]) -> set[str]:
+    """The extract-worthy 8-K items present in SEC's item list."""
+    if not items:
+        return set()
+    return {i.strip() for i in str(items).split(",")} & set(_8K_ITEMS)
+
+
 def _pending_filings(db, symbols: list[str],
                      per_symbol: int = 2) -> list[dict]:
-    """Latest N 10-Q/10-K per symbol not yet extracted. Filings are
-    CIK-keyed (the stable identity — tickers get reused); symbols
-    resolve to ciks first. Amendments skipped — the base filing's
-    text is the narrative source."""
+    """Latest N 10-Q/10-K per symbol not yet extracted, plus trigger-
+    item 8-Ks (the intra-quarter events). Filings are CIK-keyed (the
+    stable identity — tickers get reused); symbols resolve to ciks
+    first. Amendments skipped — the base filing's text is the
+    narrative source."""
     from app.providers import sec_edgar
     ciks: dict[str, Optional[str]] = {
         s.upper(): sec_edgar.cik_for(s) for s in symbols}
@@ -299,9 +328,11 @@ def _pending_filings(db, symbols: list[str],
         return []
     rows = db.execute_query(
         "SELECT accession_number, cik, form, report_period,"
-        " filing_date, primary_document, document_url"
+        " filing_date, primary_document, document_url, items"
         " FROM edgar_filings"
-        " WHERE cik = ANY(:ciks) AND form IN ('10-Q','10-K')"
+        " WHERE cik = ANY(:ciks)"
+        "   AND (form IN ('10-Q','10-K')"
+        "        OR (form='8-K' AND items IS NOT NULL))"
         "   AND NOT is_amendment"
         "   AND accession_number NOT IN (SELECT accession_number"
         "        FROM filing_narratives WHERE status='done')"
@@ -310,6 +341,8 @@ def _pending_filings(db, symbols: list[str],
     sym_for = {c: s for s, c in ciks.items()}
     out: dict[str, list] = {}
     for r in rows:
+        if r["form"] == "8-K" and not _trigger_items(r.get("items")):
+            continue                       # routine 8-Ks stay out
         r["symbol"] = sym_for.get(r["cik"], r["cik"])
         out.setdefault(r["symbol"], []).append(r)
     return [r for rs in out.values() for r in rs[:per_symbol]]

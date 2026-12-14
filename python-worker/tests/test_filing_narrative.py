@@ -48,6 +48,67 @@ def test_split_returns_empty_when_no_sections():
     assert N._split_sections("no items here at all " * 50, "10-Q") == {}
 
 
+# -- 8-K item extraction -------------------------------------------------------
+
+def _eightk_text():
+    """Item index at top, bodies below — last-occurrence wins."""
+    body_502 = ("Ms. Chen resigned as CFO effective immediately. " * 30)
+    body_201 = ("The Company completed the acquisition of TargetCo "
+                "for $310 million. " * 25)
+    return (
+        "Item 5.02 Departure of Directors Item 2.01 Completion of "
+        "Acquisition Item 9.01 Financial Statements "
+        "Item 5.02 Departure of Directors " + body_502 +
+        " Item 2.01 Completion of Acquisition " + body_201 +
+        " Item 9.01 Financial Statements SIGNATURES x")
+
+
+def test_split_8k_extracts_trigger_items():
+    s = N._split_sections(_eightk_text(), "8-K")
+    assert set(s) == {"leadership", "acquisition"}
+    assert "resigned as CFO" in s["leadership"]
+    assert "TargetCo" in s["acquisition"]
+    # bodies are sliced at the next Item — the 9.01 tail and the
+    # SIGNATURES block never leak into a section
+    assert "SIGNATURES" not in s["acquisition"]
+    assert "acquisition of TargetCo" not in s["leadership"]
+
+
+def test_trigger_items_filters_to_extract_set():
+    assert N._trigger_items("2.02,5.02,9.01") == {"5.02"}
+    assert N._trigger_items("2.02,9.01") == set()
+    assert N._trigger_items(None) == set()
+
+
+def test_valid_accepts_event_claim_types():
+    body = "text " * 100
+    for t in ("leadership_change", "corporate_event"):
+        assert N._valid({"type": t, "text": "x", "quote": "text"},
+                        body) is None
+
+
+def test_pending_filings_includes_trigger_item_8k(monkeypatch):
+    """8-Ks reach extraction only when they carry a trigger item —
+    pure 2.02 earnings releases stay in the other pipeline."""
+    from app.providers import sec_edgar
+    monkeypatch.setattr(sec_edgar, "cik_for", lambda s: "1")
+    rows = [
+        {"accession_number": "a1", "cik": "1", "form": "10-Q",
+         "items": None},
+        {"accession_number": "a2", "cik": "1", "form": "8-K",
+         "items": "2.02,5.02"},
+        {"accession_number": "a3", "cik": "1", "form": "8-K",
+         "items": "2.02,9.01"},                        # routine — out
+        {"accession_number": "a4", "cik": "1", "form": "8-K",
+         "items": None},                              # no items — out
+    ]
+    class DB:
+        def execute_query(self, sql, params=None):
+            return rows
+    out = N._pending_filings(DB(), ["NVDA"])
+    assert {r["accession_number"] for r in out} == {"a1", "a2"}
+
+
 def test_split_rejects_stub_sections():
     """A header followed by <400 chars isn't a body — it's a stray
     TOC-style match; don't emit a 'section' for it."""

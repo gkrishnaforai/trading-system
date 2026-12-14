@@ -232,6 +232,14 @@ def test_nt_10q_fires_filing_distress():
     assert any(t["rule_id"] == "late_filing_q" for t in db.triggers)
 
 
+def test_8k_stress_items_fire():
+    db = FakeDB(filings=[_filing("8-K", "4.02,9.01"),
+                         _filing("8-K", "1.03")])
+    _run(db, ["TEST"])
+    rules = {t["rule_id"] for t in db.triggers}
+    assert "non_reliance" in rules and "bankruptcy" in rules
+
+
 def test_old_filing_outside_lookback_ignored():
     db = FakeDB(filings=[_filing("8-K", "5.02", days_ago=90)])
     assert _run(db, ["TEST"])["fired"] == 0
