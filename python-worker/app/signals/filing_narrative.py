@@ -45,6 +45,7 @@ _HEADERS = {
 _8K_ITEMS = {
     "1.01": "agreements", "1.02": "agreement_end", "1.03": "bankruptcy",
     "2.01": "acquisition", "2.03": "direct_obligation",
+    "2.05": "layoffs",
     "3.02": "unregistered_equity", "4.01": "auditor_change",
     "4.02": "non_reliance", "5.02": "leadership",
 }

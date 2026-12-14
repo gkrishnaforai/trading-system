@@ -232,6 +232,14 @@ def test_nt_10q_fires_filing_distress():
     assert any(t["rule_id"] == "late_filing_q" for t in db.triggers)
 
 
+def test_8k_205_fires_layoff_trigger():
+    """Item 2.05 — exit/disposal costs — is THE layoff item; the
+    recruiting/sourcing play keys off it."""
+    db = FakeDB(filings=[_filing("8-K", "2.05,9.01")])
+    _run(db, ["TEST"])
+    assert any(t["rule_id"] == "layoff_disposal" for t in db.triggers)
+
+
 def test_8k_stress_items_fire():
     db = FakeDB(filings=[_filing("8-K", "4.02,9.01"),
                          _filing("8-K", "1.03")])
