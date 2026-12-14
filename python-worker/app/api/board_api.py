@@ -985,6 +985,22 @@ async def _j_filing_triggers(params: Optional[dict] = None) -> dict:
     return await asyncio.to_thread(filing_triggers.run, symbols)
 
 
+async def _j_formd_scan(params: Optional[dict] = None) -> dict:
+    """Reg D private-offering radar — getcurrent atom feed → primary
+    doc XML → form_d_offerings + alerts. Zero LLM."""
+    from app.signals import formd_scan
+    return await asyncio.to_thread(formd_scan.run)
+
+
+async def _j_persona_scan(params: Optional[dict] = None) -> dict:
+    """Stage-2 persona translation — fresh triggers x active
+    subscriber_products through the deterministic play map, one
+    grounded LLM call per pair → persona_alerts."""
+    from app.signals import persona_translate
+    days = int((params or {}).get("days", 7))
+    return await asyncio.to_thread(persona_translate.run, days=days)
+
+
 async def _j_symbol_enrich(params: Optional[dict] = None) -> dict:
     """Newly admitted symbols land in stocks as bare rows (vivify
     writes symbol only) — this sweep fills company_name/sector/
@@ -1818,6 +1834,10 @@ JOBS: dict[str, tuple[str, Callable]] = {
                       _j_filing_diff),
     "trigger-scan":  ("Filing triggers — deterministic event rules"
                       " over XBRL facts", _j_filing_triggers),
+    "formd-scan":    ("Form D scan — Reg D private offerings",
+                      _j_formd_scan),
+    "persona-scan":  ("Persona translator — triggers x products",
+                      _j_persona_scan),
     "sec-book-load": ("SEC history load — full EDGAR chain over book",
                       _j_sec_book_load),
     "sec-incremental": ("SEC incremental — expected-vs-loaded reconcile",

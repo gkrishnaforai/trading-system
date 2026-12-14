@@ -20,6 +20,67 @@ import pytest
 from app.signals import filing_triggers as T
 
 
+# -- story_join (Phase 3): trigger + narrative in one payload --------------
+
+class StoryDB:
+    """Routes the story_join queries — trigger rows w/o claims,
+    filing_extractions + leadership_changes on the accession."""
+    def __init__(self):
+        self.updates: list[tuple] = []
+
+    def execute_query(self, sql, params=None):
+        if "FROM signal_triggers" in sql:
+            return [{"id": 9, "symbol": "TGT",
+                     "rule_id": "leadership_change",
+                     "period_end": "2026-12-10", "accn": "acc9"}]
+        if "FROM filing_extractions" in sql:
+            return [{"section": "leadership",
+                     "claim_type": "leadership_change",
+                     "raw_claim": "CFO resigned",
+                     "source_span": "Ms. Chen resigned as CFO"}]
+        if "FROM leadership_changes" in sql:
+            return [{"person_name": "Ms. Chen", "person_title": "CFO",
+                     "change_type": "departure",
+                     "effective": "immediately"}]
+        return []
+
+    def execute_update(self, sql, params=None):
+        self.updates.append((sql, params or {}))
+        return 1
+
+
+def test_story_join_attaches_claims_and_persons():
+    db = StoryDB()
+    n = T.story_join(db)
+    assert n == 1
+    upd = [p for s, p in db.updates if "UPDATE signal_triggers" in s]
+    assert len(upd) == 1
+    story = json.loads(upd[0]["j"])
+    assert story["claims"][0]["source_span"] == \
+        "Ms. Chen resigned as CFO"
+    assert story["persons"][0]["person_name"] == "Ms. Chen"
+    al = [p for s, p in db.updates if "UPDATE alert_items" in s]
+    assert len(al) == 1
+    det = json.loads(al[0]["j"])["story"]
+    assert det["persons"][0]["change_type"] == "departure"
+
+
+class EmptyStoryDB(StoryDB):
+    def execute_query(self, sql, params=None):
+        if "FROM signal_triggers" in sql:
+            return [{"id": 9, "symbol": "TGT",
+                     "rule_id": "leadership_change",
+                     "period_end": "2026-12-10", "accn": "acc9"}]
+        return []          # extraction hasn't landed yet
+
+
+def test_story_join_skips_unextracted():
+    db = EmptyStoryDB()
+    assert T.story_join(db) == 0
+    assert not [s for s, _ in db.updates
+                if "UPDATE signal_triggers" in s]
+
+
 def _run(db, *a, **kw):
     """T.run resolves app.database.db internally — point it at the
     per-test FakeDB (each test reassigns; no cleanup needed)."""

@@ -334,6 +334,53 @@ def _eval_form_events(db, symbol: str, cik: str,
     return fired
 
 
+def story_join(db, *, days: int = 14, limit: int = 100) -> int:
+    """Attach the narrative to fired triggers — the metric + story
+    payload. Triggers fire on facts/items before (or without) LLM
+    extraction; this pass back-fills evidence.claims/persons from
+    filing_extractions + leadership_changes on the same accession,
+    then mirrors the story into the alert_items detail so what fans
+    out carries the quotable line, not just the number."""
+    todo = db.execute_query(
+        "SELECT id, symbol, rule_id, period_end, accn"
+        " FROM signal_triggers"
+        " WHERE accn IS NOT NULL"
+        "   AND (evidence IS NULL OR NOT (evidence ? 'claims'))"
+        "   AND created_at > now() - make_interval(days => :d)"
+        " ORDER BY created_at DESC LIMIT :n",
+        {"d": days, "n": limit}) or []
+    joined = 0
+    for t in todo:
+        claims = db.execute_query(
+            "SELECT section, claim_type, raw_claim, source_span"
+            " FROM filing_extractions WHERE accession_number=:a"
+            " ORDER BY created_at LIMIT 6",
+            {"a": t["accn"]}) or []
+        persons = db.execute_query(
+            "SELECT person_name, person_title, change_type, effective"
+            " FROM leadership_changes WHERE accn=:a LIMIT 8",
+            {"a": t["accn"]}) or []
+        if not claims and not persons:
+            continue            # extraction hasn't landed — next run
+        story = {"claims": [dict(c) for c in claims],
+                 "persons": [dict(p) for p in persons]}
+        db.execute_update(
+            "UPDATE signal_triggers"
+            " SET evidence = coalesce(evidence,'{}'::jsonb)"
+            "            || CAST(:j AS jsonb) WHERE id=:i",
+            {"j": json.dumps(story), "i": t["id"]})
+        fp = hashlib.sha1(
+            f"trigger:{t['symbol']}|{t['rule_id']}|{t['period_end']}"
+            .encode()).hexdigest()[:32]
+        db.execute_update(
+            "UPDATE alert_items"
+            " SET detail = coalesce(detail,'{}'::jsonb)"
+            "          || CAST(:j AS jsonb) WHERE fingerprint=:f",
+            {"j": json.dumps({"story": story}), "f": fp})
+        joined += 1
+    return joined
+
+
 def run(symbols: list[str], *,
         event_lookback_days: int = _EVENT_LOOKBACK_DAYS,
         fact_window_days: int = _FACT_WINDOW_DAYS) -> dict[str, Any]:
@@ -355,5 +402,7 @@ def run(symbols: list[str], *,
             continue
         fired += _eval_facts(db, sym.upper(), cik, horizon)
         fired += _eval_form_events(db, sym.upper(), cik, lookback)
+    joined = story_join(db)
     return {"symbols": len(symbols), "resolved": len(ciks),
-            "skipped": skipped, "fired": fired}
+            "skipped": skipped, "fired": fired,
+            "stories_joined": joined}
