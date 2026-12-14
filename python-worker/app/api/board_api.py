@@ -1011,6 +1011,15 @@ async def _j_formd_backfill(params: Optional[dict] = None) -> dict:
         zip_path=p.get("zip_path"), zip_bytes=zip_bytes)
 
 
+async def _j_formd_enrich(params: Optional[dict] = None) -> dict:
+    """Free-only domain resolution for Form D issuers — Wikidata,
+    our LLM's guess, TLD candidates, each verified by fetching the
+    homepage. params.limit bounds the batch (default 40)."""
+    from app.signals import formd_enrich
+    limit = int((params or {}).get("limit", 40))
+    return await asyncio.to_thread(formd_enrich.run, limit=limit)
+
+
 async def _j_persona_scan(params: Optional[dict] = None) -> dict:
     """Stage-2 persona translation — fresh triggers x active
     subscriber_products through the deterministic play map, one
@@ -1857,6 +1866,8 @@ JOBS: dict[str, tuple[str, Callable]] = {
                       _j_formd_scan),
     "formd-backfill":("Form D backfill — SEC quarterly datasets"
                       " (params.states/quarters)", _j_formd_backfill),
+    "formd-enrich": ("Form D enrich — free domain resolution",
+                     _j_formd_enrich),
     "persona-scan":  ("Persona translator — triggers x products",
                       _j_persona_scan),
     "sec-book-load": ("SEC history load — full EDGAR chain over book",
