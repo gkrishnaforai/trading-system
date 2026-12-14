@@ -9,6 +9,7 @@ import {
   HoldingRow as UserHoldingRow, NewPortfolioForm,
 } from '@/components/portfolio-crud'
 import { HealthTable } from '@/components/health-table'
+import { ActivityPing } from '@/components/activity-ping'
 import { BookAlerts } from '@/components/book-alerts'
 import { Deck, DeckStat, scoreHealthTone } from '@/components/deck'
 
@@ -160,6 +161,7 @@ export default async function PortfolioEquityPage({
 
   return (
     <main className="mx-auto max-w-5xl px-5 pb-20">
+      <ActivityPing path="/portfolio-equity" />
       <BookAlerts items={alerts?.items ?? []} symbols={symbols} />
       {loadError && (
         <div className="mt-4 rounded-xl border border-accent/30 bg-accent/5 px-5 py-3">

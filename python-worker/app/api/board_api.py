@@ -7741,6 +7741,39 @@ async def errors_ingest(request: Request, body: dict):
     return {"ok": True}
 
 
+@router.post("/activity")
+async def activity_ingest(request: Request, body: dict):
+    """Page-view journal — which surfaces users actually visit.
+    Identity comes from the bearer token when present (verified
+    server-side); anonymous views still land unattributed — a ping
+    can't impersonate anyone. Same contract as /errors."""
+    import re
+    from app.database import db
+    from app.api.params import SYM_RE
+    from app.utils.auth import audit_event, verify_token
+    b = body or {}
+    path = str(b.get("path") or "")[:200]
+    if not path.startswith("/"):
+        return {"ok": False}
+    sym = str(b.get("sym") or "").upper().strip()[:15]
+    detail: dict = {"path": path}
+    if sym and re.match(SYM_RE, sym):
+        detail["sym"] = sym
+    if b.get("ref"):
+        detail["ref"] = str(b["ref"])[:80]
+    uid = email = None
+    auth = request.headers.get("authorization", "") if request else ""
+    if auth.startswith("Bearer "):
+        try:
+            p = verify_token(auth[7:])
+            uid, email = p.get("sub"), p.get("email")
+        except HTTPException:
+            pass                      # view still lands, unattributed
+    audit_event(db, "page_view", user_id=uid, email=email,
+                detail=detail, request=request)
+    return {"ok": True}
+
+
 @router.get("/errors")
 async def errors_list(open_only: int = 1, limit: int = 50):
     """Error ledger for the admin runbook — grouped by signature with

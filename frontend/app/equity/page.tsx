@@ -7,6 +7,7 @@ import { Deck, DeckSection, DeckStat, scoreHealthTone } from '@/components/deck'
 import { getUser, getToken } from '@/lib/auth'
 import { listPortfoliosRes, listHoldingsRes } from '@/lib/portfolio'
 import { EquityQuickAdd } from '@/components/equity-quickadd'
+import { ActivityPing } from '@/components/activity-ping'
 
 /** Equity — the per-symbol fundamentals page. Company health from
     SEC EDGAR quarterly/annual filings only: coverage-gated scores,
@@ -646,6 +647,7 @@ export default async function EquityPage({
 
   return (
     <main className="mx-auto max-w-5xl px-5 pb-20">
+      <ActivityPing path="/equity" sym={sym || undefined} />
       <div className="pt-6">
         <form method="GET" className="flex items-center gap-2">
           <input

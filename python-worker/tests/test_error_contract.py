@@ -118,6 +118,55 @@ def test_ingest_anonymous_still_lands():
     assert ins["u"] is None and ins["e"] is None
 
 
+# --- activity ingest --------------------------------------------------
+
+def _activity(body, token=None, db=None):
+    import app.database as dbmod
+    dbmod.db = db or FakeDb()
+    from app.api.board_api import activity_ingest
+    req = SimpleNamespace(
+        headers={"authorization": f"Bearer {token}"} if token
+                 else {"user-agent": "pytest"},
+        client=SimpleNamespace(host="1.2.3.4"))
+    return asyncio.run(activity_ingest(req, body))
+
+
+def test_activity_journals_page_view_with_sym():
+    from app.utils import auth as A
+    uid = str(uuid.uuid4())
+    token = A.create_access_token(
+        data={"sub": uid, "email": "u@x.io", "role": "basic"})
+    db = FakeDb()
+    out = _activity({"path": "/equity", "sym": "nvda",
+                     "ref": "book"}, token=token, db=db)
+    assert out == {"ok": True}
+    ins = db.updated_matching("INSERT INTO user_audit_log")[0][1]
+    assert ins["v"] == "page_view"
+    assert ins["u"] == uid and ins["e"] == "u@x.io"
+    det = json.loads(ins["d"])
+    assert det["path"] == "/equity" and det["sym"] == "NVDA"
+    assert det["ref"] == "book"
+
+
+def test_activity_anonymous_and_bad_path():
+    db = FakeDb()
+    out = _activity({"path": "/portfolio-equity"}, db=db)
+    assert out == {"ok": True}
+    ins = db.updated_matching("INSERT INTO user_audit_log")[0][1]
+    assert ins["u"] is None
+    assert json.loads(ins["d"])["path"] == "/portfolio-equity"
+    # non-path input is refused — pings can't write arbitrary events
+    assert _activity({"path": "http://evil"}, db=db) == {"ok": False}
+
+
+def test_activity_invalid_sym_dropped():
+    db = FakeDb()
+    _activity({"path": "/equity", "sym": "'; drop table--"}, db=db)
+    det = json.loads(
+        db.updated_matching("INSERT INTO user_audit_log")[0][1]["d"])
+    assert "sym" not in det          # SYM_RE gate dropped it
+
+
 # --- session refresh --------------------------------------------------
 
 def _refresh(user_row, token_claims):
