@@ -7874,6 +7874,41 @@ async def business_formd(limit: int = 40):
         {"n": min(limit, 200)}) or []}
 
 
+@router.get("/business/companies")
+async def business_companies(q: str = "", state: str = "",
+                             pooled: int = -1, limit: int = 50,
+                             offset: int = 0):
+    """The deduped company directory — one row per CIK (its latest
+    offering), searchable/filterable. form_d_offerings is filings;
+    this is the 'all company names' list the raises feed can't show."""
+    from app.database import db
+    where, p = [], {"n": min(limit, 200), "off": offset}
+    if state:
+        where.append("o.state_or_country = :st"); p["st"] = state
+    if q:
+        where.append("o.issuer_name ILIKE :q"); p["q"] = f"%{q}%"
+    if pooled in (0, 1):
+        where.append("o.is_pooled_fund = :p"); p["p"] = bool(pooled)
+    w = ("WHERE " + " AND ".join(where)) if where else ""
+    rows = db.execute_query(
+        f"SELECT * FROM ("
+        f" SELECT DISTINCT ON (o.cik) o.cik, o.issuer_name,"
+        f"  o.industry_group, o.is_pooled_fund, o.amount_sold,"
+        f"  o.investor_count, o.city, o.state_or_country,"
+        f"  o.filing_date, o.phone, i.website, i.verified"
+        f" FROM form_d_offerings o"
+        f" LEFT JOIN form_d_issuers i ON i.cik = o.cik {w}"
+        f" ORDER BY o.cik, o.filing_date DESC NULLS LAST) t"
+        f" ORDER BY t.filing_date DESC NULLS LAST"
+        f" LIMIT :n OFFSET :off", p) or []
+    pw = {k: v for k, v in p.items() if k in ("st", "q", "p")}
+    total = (db.execute_query(
+        f"SELECT count(DISTINCT o.cik) AS n FROM form_d_offerings o"
+        f" {w}", pw) or [{"n": 0}])[0]["n"]
+    return {"items": rows, "total": total,
+            "limit": min(limit, 200), "offset": offset}
+
+
 @router.get("/business/leadership")
 async def business_leadership(limit: int = 40):
     from app.database import db

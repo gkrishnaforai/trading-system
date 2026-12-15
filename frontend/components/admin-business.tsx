@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import type { BizProduct } from '@/lib/admin'
 
@@ -228,6 +228,147 @@ export function BusinessConfigForm({ config }: {
         {msg &&
           <span className="font-mono text-[10px] text-faint">{msg}</span>}
       </div>
+    </div>
+  )
+}
+
+type Company = {
+  cik: string
+  issuer_name?: string
+  industry_group?: string | null
+  is_pooled_fund?: boolean
+  amount_sold?: number | null
+  investor_count?: number | null
+  city?: string | null
+  state_or_country?: string | null
+  filing_date?: string | null
+  phone?: string | null
+  website?: string | null
+  verified?: boolean | null
+}
+
+const fmtSold = (v?: number | null) =>
+  v == null ? '—' : v >= 1e9 ? `$${(v / 1e9).toFixed(1)}B`
+    : v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M`
+    : `$${Math.round(v / 1e3)}K`
+
+/** The deduped company directory — every issuer the backfill+scan
+    has ledgered, one row per CIK (latest offering). Searchable,
+    state-filtered, paginated — the 'all company names' list. */
+export function CompanyBrowser() {
+  const [q, setQ] = useState('')
+  const [state, setState] = useState('')
+  const [pooled, setPooled] = useState(-1)
+  const [page, setPage] = useState(0)
+  const [data, setData] = useState<{
+    items: Company[]; total: number; limit: number
+  } | null>(null)
+  const [err, setErr] = useState('')
+  const LIMIT = 50
+
+  const load = (pg: number, query = q, st = state, pl = pooled) => {
+    const params = new URLSearchParams({
+      q: query, state: st, pooled: String(pl),
+      limit: String(LIMIT), offset: String(pg * LIMIT),
+    })
+    fetch(`/api/admin/business/companies?${params}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+      .then(setData)
+      .catch(() => setErr('directory unavailable'))
+  }
+  // initial + requery on filter change (reset to page 0)
+  useEffect(() => { load(0) }, [q, state, pooled])
+  useEffect(() => { load(page) }, [page])
+
+  const pages = data ? Math.max(1, Math.ceil(data.total / LIMIT)) : 1
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-end gap-3 pb-3">
+        <label>
+          <span className="text-[11px] text-faint">name search</span>
+          <input value={q} onChange={(e) => { setQ(e.target.value); setPage(0) }}
+            placeholder="Databricks…"
+            className={`mt-0.5 block w-44 ${inputCls}`} />
+        </label>
+        <label>
+          <span className="text-[11px] text-faint">state</span>
+          <select value={state}
+            onChange={(e) => { setState(e.target.value); setPage(0) }}
+            className={`mt-0.5 block ${inputCls}`}>
+            <option value="">all</option>
+            <option value="CA">CA</option>
+            <option value="NY">NY</option>
+          </select>
+        </label>
+        <label>
+          <span className="text-[11px] text-faint">kind</span>
+          <select value={pooled}
+            onChange={(e) => { setPooled(Number(e.target.value)); setPage(0) }}
+            className={`mt-0.5 block ${inputCls}`}>
+            <option value={-1}>all</option>
+            <option value={0}>operating cos</option>
+            <option value={1}>funds</option>
+          </select>
+        </label>
+        <div className="ml-auto font-mono text-[10px] text-faint">
+          {data ? `${data.total.toLocaleString()} companies` : ''}
+        </div>
+      </div>
+
+      <div className="divide-y divide-hairline/60 border-t border-hairline">
+        {(data?.items ?? []).map((o) => (
+          <div key={o.cik} className="grid grid-cols-12 gap-3 py-2">
+            <div className="col-span-5 min-w-0">
+              <div className="truncate text-[12px] text-ink">
+                {o.website
+                  ? <a href={`https://${o.website}`} target="_blank"
+                      rel="noreferrer" className="hover:text-accent">
+                      {o.issuer_name}</a>
+                  : o.issuer_name}
+                {o.website && !o.verified &&
+                  <span className="ml-1 text-[9px] text-caution">
+                    unverified</span>}
+              </div>
+              <div className="font-mono text-[10px] text-faint">
+                {[o.industry_group,
+                  [o.city, o.state_or_country].filter(Boolean).join(', ')]
+                  .filter(Boolean).join(' · ')}
+              </div>
+            </div>
+            <div className="col-span-3 font-mono text-[11px] text-muted">
+              {fmtSold(o.amount_sold)} sold
+              <div className="text-[10px] text-faint">
+                {o.investor_count ?? '—'} investors ·{' '}
+                {o.is_pooled_fund ? 'fund' : 'opco'}
+              </div>
+            </div>
+            <div className="col-span-2 font-mono text-[10px] text-faint">
+              {o.phone ?? ''}
+            </div>
+            <div className="col-span-2 text-right font-mono text-[10px] text-faint">
+              {o.filing_date}
+            </div>
+          </div>
+        ))}
+        {!data?.items?.length && (
+          <div className="py-3 text-[11px] text-faint">
+            {err || 'no companies — run the backfill seed above'}
+          </div>
+        )}
+      </div>
+
+      {pages > 1 && (
+        <div className="flex items-center gap-3 pt-2">
+          <button onClick={() => setPage(Math.max(0, page - 1))}
+            disabled={page === 0} className={btnCls}>← prev</button>
+          <span className="font-mono text-[10px] text-faint">
+            {page + 1} / {pages}
+          </span>
+          <button onClick={() => setPage(Math.min(pages - 1, page + 1))}
+            disabled={page >= pages - 1} className={btnCls}>next →</button>
+        </div>
+      )}
     </div>
   )
 }

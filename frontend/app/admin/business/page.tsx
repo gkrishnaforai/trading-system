@@ -3,8 +3,8 @@ import { businessOverview, businessTriggers, businessFormD,
          businessLeadership, businessProducts, businessConfig,
          jobCatalog, type JobRow } from '@/lib/admin'
 import { JobActions } from '@/components/admin-jobs'
-import { ProductManager, BusinessConfigForm, BackfillKick }
-  from '@/components/admin-business'
+import { ProductManager, BusinessConfigForm, BackfillKick,
+         CompanyBrowser } from '@/components/admin-business'
 import { DeckSection, DeckStat } from '@/components/deck'
 
 export const dynamic = 'force-dynamic'
@@ -173,7 +173,13 @@ async function BusinessContent() {
         </div>
       </DeckSection>
 
-      <DeckSection title="Form D raises"
+      <DeckSection title="company directory — every issuer"
+        right={<span className="font-mono text-[10px] text-faint">
+          one row per CIK · latest offering</span>}>
+        <CompanyBrowser />
+      </DeckSection>
+
+      <DeckSection title="Form D raises — recent filings"
         right={<span className="font-mono text-[10px] text-faint">
           startups + funds · websites joined</span>}>
         <div className="divide-y divide-hairline/60">
