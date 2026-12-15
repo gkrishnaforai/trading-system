@@ -233,11 +233,11 @@ const CFG_SPECS: CfgSpec[] = [
   { key: 'formd_enrich.llm', label: 'LLM domain guesses', kind: 'bool',
     hint: 'off = wikidata+guess only; LLM candidates are verified anyway' },
   { key: 'formd.alert_min_sold', label: 'Form D alert floor ($ sold)', kind: 'number',
-    hint: '0 = every raise alerts' },
+    hint: '$0/dust raises are not leads; NULL sold still alerts' },
   { key: 'formd.alert_pooled', label: 'alert on fund raises', kind: 'bool',
     hint: 'VC dry-powder signal' },
   { key: 'formd.states', label: 'backfill states', kind: 'csv',
-    hint: 'CA, NY' },
+    hint: '10-state default; ALL = no filter' },
   { key: 'formd_enrich.limit', label: 'domains / enrich run', kind: 'number' },
   { key: 'leads.contact_level', label: 'lead contact level', kind: 'text',
     hint: 'names | none | full — names strips filed phones (default)' },
@@ -480,7 +480,7 @@ export function CompanyBrowser() {
     query-param; the job itself decides the quarter default. */
 export function BackfillKick() {
   const router = useRouter()
-  const [states, setStates] = useState('CA,NY')
+  const [states, setStates] = useState('CA,NY,MA,TX,WA,CO,IL,FL,GA,NC')
   const [quarters, setQuarters] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')

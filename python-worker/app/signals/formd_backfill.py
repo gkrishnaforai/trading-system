@@ -236,11 +236,13 @@ def _load_zip(zf: zipfile.ZipFile,
                 recips.setdefault(a, []).append(
                     {"name": nm, "bd": _cell(r, qc.get("recip_bd"))})
     want = {s.upper() for s in states}
+    # "ALL" (or an empty list) disables the state gate entirely
+    scoped = bool(want) and "ALL" not in want
     out = []
     for r in irows:
         a = _cell(r, ic.get("accn"))
         st = (_cell(r, ic.get("state")) or "").upper()
-        if not a or st not in want:
+        if not a or (scoped and st not in want):
             continue
         orow, oc = offer.get(a, ([], {}))
         industry = _cell(orow, oc.get("industry"))

@@ -308,6 +308,9 @@ def run(*, days: int = 7, max_pairs: int = _MAX_PAIRS) -> dict:
     # Funding decays slower than an 8-K print (~60d window per the
     # intent-data lit) — separate lookback, amendments excluded.
     fdays = int(cfg.get("persona.formd_days") or 45)
+    # same floor as the alert path — a KNOWN-small/dust raise isn't
+    # worth an angle; NULL sold (undisclosed) still qualifies
+    floor = float(cfg.get("formd.alert_min_sold") or 0)
     offerings = db.execute_query(
         "SELECT accn, cik, issuer_name, industry_group,"
         " is_pooled_fund, amount_sold, offering_amount,"
@@ -315,8 +318,9 @@ def run(*, days: int = 7, max_pairs: int = _MAX_PAIRS) -> dict:
         " sale_date, phone, related_persons"
         " FROM form_d_offerings WHERE NOT is_amendment"
         " AND filing_date > CURRENT_DATE - :d"
+        " AND (amount_sold IS NULL OR amount_sold >= :floor)"
         " ORDER BY filing_date DESC NULLS LAST LIMIT 100",
-        {"d": fdays}) or []
+        {"d": fdays, "floor": floor}) or []
     for o in offerings:
         pseudo, ctx = _formd_pseudo(o)
         for p in products:

@@ -91,7 +91,12 @@ async def alert_feed(
             " ORDER BY created_at DESC LIMIT :n", {"n": limit})
     biz = [c for c in classes if c in BUSINESS_CLASSES]
     if biz:
-        lvl = _contact_level()
+        from app.signals.business_cfg import load
+        cfg = load()
+        lvl = cfg.get("leads.contact_level")
+        lvl = lvl if lvl in ("names", "none", "full") else "names"
+        floor = float(cfg.get("formd.alert_min_sold") or 0)
+        p_floor = {"floor": floor}
         # the company-type vocabulary comes from the data itself —
         # Form D's industryGroupType taxonomy (Technology,
         # Biotechnology, Manufacturing, Pooled Investment Fund…)
@@ -102,7 +107,7 @@ async def alert_feed(
                 " WHERE industry_group IS NOT NULL"
                 " GROUP BY industry_group ORDER BY n DESC LIMIT 15")]
         ind_sql = " AND ai.detail->>'industry' = :ind" if ind else ""
-        p = {"n": limit, "u": uid}
+        p = {"n": limit, "u": uid, **p_floor}
         if ind:
             p["ind"] = ind
         # the raise stream is seat-scoped too: an item surfaces only
@@ -120,6 +125,10 @@ async def alert_feed(
             "   ON fo.accn = ai.detail->>'accn'"
             " LEFT JOIN form_d_issuers i ON i.cik = fo.cik"
             f" WHERE ai.event_type = 'form_d'{ind_sql}"
+            # global raise floor — a KNOWN-small/$0 raise isn't a
+            # lead; NULL sold (undisclosed) still surfaces
+            " AND (fo.amount_sold IS NULL"
+            "      OR fo.amount_sold >= :floor)"
             " AND EXISTS ("
             "   SELECT 1 FROM subscriber_products sp"
             "   WHERE sp.user_id = :u AND sp.active"
@@ -159,7 +168,9 @@ async def alert_feed(
             # read-time re-filter: a settings change narrows the
             # feed instantly even for angles generated earlier
             " AND (pa.source <> 'formd' OR ("
-            "   (sp.industries IS NULL"
+            "   (fo.amount_sold IS NULL"
+            "    OR fo.amount_sold >= :floor)"
+            "   AND (sp.industries IS NULL"
             "    OR fo.industry_group = ANY(sp.industries))"
             "   AND (sp.states IS NULL"
             "    OR fo.state_or_country = ANY(sp.states))"
@@ -167,6 +178,7 @@ async def alert_feed(
             "        OR fo.amount_sold >= sp.min_sold)))" + pind +
             " ORDER BY pa.created_at DESC LIMIT :n",
             {"u": uid, "classes": biz, "n": limit,
+             **p_floor,
              **({"ind": ind} if ind else {})})
         _redact_leads(out["persona"], lvl)
     return out

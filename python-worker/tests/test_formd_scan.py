@@ -140,3 +140,19 @@ def test_run_stores_and_alerts_once(monkeypatch):
     assert al["s"] == "D:2223334" and "ACME AI" in al["t"]
     out2 = F.run()          # second pass — accn dedupe
     assert out2["stored"] == 0
+
+
+def test_alert_floors_dust_raises():
+    """$0/dust raises are not actionable leads — the min_sold floor
+    filters KNOWN-small amounts; undisclosed (NULL) still alerts."""
+    row = {"accn": "a1", "cik": "1", "issuer_name": "ACME",
+           "industry_group": "Technology", "is_pooled_fund": False,
+           "is_amendment": False, "offering_amount": 5e6,
+           "investor_count": 3, "city": "SF", "state_or_country": "CA",
+           "persons": []}
+    cfg = {"formd.alert_min_sold": 100_000}
+    db = FakeDB()
+    assert F._alert(db, dict(row, amount_sold=0), cfg) is False
+    assert F._alert(db, dict(row, amount_sold=50_000), cfg) is False
+    assert F._alert(db, dict(row, amount_sold=250_000), cfg) is True
+    assert F._alert(db, dict(row, amount_sold=None), cfg) is True

@@ -151,3 +151,13 @@ def test_run_inserts_and_dedupes(monkeypatch):
     assert {p["st"] for p in ins} == {"CA", "NY"}
     out2 = B.run(states=("CA", "NY"), zip_bytes=_zip())
     assert out2["inserted"] == 0       # accn dedupe holds
+
+
+def test_all_states_disables_scope():
+    import io, zipfile
+    zf = zipfile.ZipFile(io.BytesIO(_zip()))
+    assert B._load_zip(zf, ("TX",)) == []
+    all_rows = B._load_zip(zf, ("ALL",))
+    assert {r["state_or_country"] for r in all_rows} == \
+        {"CA", "NY", "MA"}
+    assert len(all_rows) == 4                     # GAMMA BIO included

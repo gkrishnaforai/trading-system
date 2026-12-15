@@ -33,9 +33,14 @@ DEFAULTS: dict[str, Any] = {
     # is the ~0.5% escape hatch for pairs an admin wants polished.
     "persona.llm": False,
     "formd_enrich.llm": False,
-    "formd.alert_min_sold": 0,
+    # $100K floor — a $0/dust raise is not an actionable lead.
+    # NULL sold (undisclosed) still alerts: intent to raise is a
+    # real forward signal; only KNOWN-small is filtered.
+    "formd.alert_min_sold": 100_000,
     "formd.alert_pooled": True,
-    "formd.states": ["CA", "NY"],
+    # top-10 venture states; "ALL" disables the filter entirely
+    "formd.states": ["CA", "NY", "MA", "TX", "WA",
+                     "CO", "IL", "FL", "GA", "NC"],
     "formd_enrich.limit": 40,
     # lead exposure — how much person-level data the seat feed
     # ships. 'names' (default): officer names+roles stay (they are
