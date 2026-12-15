@@ -47,6 +47,7 @@ type EquityItem = {
 
 type Feed = {
   classes?: string[]
+  industries?: string[]
   items?: EquityItem[]
   formd?: FormDItem[]
   persona?: PersonaAlert[]
@@ -126,16 +127,49 @@ function FormDRow({ a }: { a: FormDItem }) {
   )
 }
 
+const IND_KEY = 'ez-alert-industry'
+
+function pickDefaultIndustry(industries: string[]): string {
+  // 'technology' is the recruiting flagship — match whichever real
+  // Form D value carries it ('Other Technology' shows in data more
+  // often than bare 'Technology')
+  const hit = industries.find((i) =>
+    i.toLowerCase().includes('technolog'))
+  return hit ?? ''
+}
+
 export function ClassAlerts() {
   const [feed, setFeed] = useState<Feed | null>(null)
   const [err, setErr] = useState('')
+  // null = untouched (first visit → resolve the tech default from
+  // the industries list); '' = user picked 'all'
+  const [industry, setIndustry] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null
+    return window.localStorage.getItem(IND_KEY)
+  })
 
   useEffect(() => {
-    fetch('/api/alerts/feed')
+    const q = industry ? `?industry=${encodeURIComponent(industry)}`
+                       : ''
+    fetch(`/api/alerts/feed${q}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
-      .then(setFeed)
+      .then((f: Feed) => {
+        setFeed(f)
+        // first visit: default to the technology bucket so the feed
+        // opens on the highest-signal vertical — 'all' clears it
+        if (industry === null) {
+          const d = pickDefaultIndustry(f.industries ?? [])
+          setIndustry(d)
+          window.localStorage.setItem(IND_KEY, d)
+        }
+      })
       .catch(() => setErr('feed unavailable'))
-  }, [])
+  }, [industry])
+
+  const pickIndustry = (v: string) => {
+    setIndustry(v)
+    window.localStorage.setItem(IND_KEY, v)
+  }
 
   if (err)
     return <p className="py-8 text-sm text-muted">{err}</p>
@@ -148,6 +182,23 @@ export function ClassAlerts() {
 
   return (
     <div>
+      {!!feed.industries?.length && (
+        <div className="mb-5 flex items-center gap-3">
+          <label className="text-[11px] uppercase tracking-wider text-faint"
+            htmlFor="alert-industry">
+            company type
+          </label>
+          <select id="alert-industry"
+            value={industry ?? ''}
+            onChange={(e) => pickIndustry(e.target.value)}
+            className="rounded-md border border-hairline bg-canvas px-2 py-1 font-mono text-[11px] text-ink outline-none focus:border-accent">
+            <option value="">all industries</option>
+            {(feed.industries ?? []).map((i) => (
+              <option key={i} value={i}>{i}</option>
+            ))}
+          </select>
+        </div>
+      )}
       {!!persona.length && (
         <section className="mb-6">
           <div className="pb-2 text-[11px] uppercase tracking-wider text-faint">

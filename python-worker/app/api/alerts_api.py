@@ -31,6 +31,7 @@ async def alerts_regime():
 @router.get("/feed")
 async def alert_feed(
     limit: int = Query(default=50, ge=1, le=200),
+    industry: str = Query(default="", max_length=80),
     user: dict = Depends(get_current_user),
 ):
     """The seat-scoped alert feed — what THIS user's alert classes
@@ -48,6 +49,7 @@ async def alert_feed(
     from app.access import BUSINESS_CLASSES, alert_classes_for
     uid = str(user.get("id"))
     classes = alert_classes_for(db, uid, user.get("role"))
+    ind = (industry or "").strip()
     out: dict = {"classes": classes}
     if "equity" in classes:
         out["items"] = await asyncio.to_thread(
@@ -58,12 +60,30 @@ async def alert_feed(
             " ORDER BY created_at DESC LIMIT :n", {"n": limit})
     biz = [c for c in classes if c in BUSINESS_CLASSES]
     if biz:
+        # the company-type vocabulary comes from the data itself —
+        # Form D's industryGroupType taxonomy (Technology,
+        # Biotechnology, Manufacturing, Pooled Investment Fund…)
+        out["industries"] = [r["industry_group"] for r in
+            await asyncio.to_thread(db.execute_query,
+                "SELECT industry_group, count(*) AS n"
+                " FROM form_d_offerings"
+                " WHERE industry_group IS NOT NULL"
+                " GROUP BY industry_group ORDER BY n DESC LIMIT 15")]
+        ind_sql = " AND detail->>'industry' = :ind" if ind else ""
+        p = {"n": limit}
+        if ind:
+            p["ind"] = ind
         out["formd"] = await asyncio.to_thread(
             db.execute_query,
             "SELECT id, symbol, event_type, title, detail,"
             " source_timestamp, created_at FROM alert_items"
-            " WHERE event_type = 'form_d'"
-            " ORDER BY created_at DESC LIMIT :n", {"n": limit})
+            f" WHERE event_type = 'form_d'{ind_sql}"
+            " ORDER BY created_at DESC LIMIT :n", p)
+        # industry filter types only Form D personas (trigger-source
+        # angles are public companies — outside the Form D taxonomy —
+        # and stay visible: they're the named-person product)
+        pind = (" AND (pa.source <> 'formd'"
+                " OR fo.industry_group = :ind)") if ind else ""
         out["persona"] = await asyncio.to_thread(
             db.execute_query,
             "SELECT pa.id, pa.play_type, pa.angle, pa.quote,"
@@ -79,9 +99,10 @@ async def alert_feed(
             " LEFT JOIN form_d_offerings fo"
             "   ON fo.accn = pa.form_d_accn"
             " WHERE sp.user_id = :u AND sp.active"
-            " AND sp.vertical = ANY(:classes)"
+            " AND sp.vertical = ANY(:classes)" + pind +
             " ORDER BY pa.created_at DESC LIMIT :n",
-            {"u": uid, "classes": biz, "n": limit})
+            {"u": uid, "classes": biz, "n": limit,
+             **({"ind": ind} if ind else {})})
     return out
 
 
