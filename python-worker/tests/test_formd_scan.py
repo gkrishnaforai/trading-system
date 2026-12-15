@@ -142,9 +142,10 @@ def test_run_stores_and_alerts_once(monkeypatch):
     assert out2["stored"] == 0
 
 
-def test_alert_floors_dust_raises():
-    """$0/dust raises are not actionable leads — the min_sold floor
-    filters KNOWN-small amounts; undisclosed (NULL) still alerts."""
+def test_alert_closed_intent_junk_split():
+    """Deal-size floor (sold OR target) decides inclusion; sold<floor
+    with a stated target alerts as 'intent to raise' — the pre-sale
+    signal. A filing with NO money data at all is junk."""
     row = {"accn": "a1", "cik": "1", "issuer_name": "ACME",
            "industry_group": "Technology", "is_pooled_fund": False,
            "is_amendment": False, "offering_amount": 5e6,
@@ -152,7 +153,18 @@ def test_alert_floors_dust_raises():
            "persons": []}
     cfg = {"formd.alert_min_sold": 100_000}
     db = FakeDB()
-    assert F._alert(db, dict(row, amount_sold=0), cfg) is False
-    assert F._alert(db, dict(row, amount_sold=50_000), cfg) is False
+    # closed raise — sold >= floor
     assert F._alert(db, dict(row, amount_sold=250_000), cfg) is True
+    # intent — filed with a $5M target, money not yet moved
+    assert F._alert(db, dict(row, amount_sold=0), cfg) is True
+    assert F._alert(db, dict(row, amount_sold=50_000), cfg) is True
     assert F._alert(db, dict(row, amount_sold=None), cfg) is True
+    ins = [p for s, p in db.updates if "alert_items" in s]
+    detail = __import__('json').loads(ins[-1]["d"])
+    assert detail["intent"] is True
+    assert "intent to raise" in ins[-1]["t"]
+    # junk — no sold, no target, dust target — none of it is a lead
+    assert F._alert(db, dict(row, amount_sold=None,
+                             offering_amount=None), cfg) is False
+    assert F._alert(db, dict(row, amount_sold=0,
+                             offering_amount=20_000), cfg) is False

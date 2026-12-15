@@ -27,6 +27,8 @@ type PersonaAlert = {
   severity?: string
   source?: string
   accn?: string | null
+  intent?: boolean
+  offering_amount?: number | null
   phone?: string | null
   city?: string | null
   state_or_country?: string | null
@@ -52,6 +54,8 @@ type FormDItem = {
   city?: string | null
   state_or_country?: string | null
   amount_sold?: number | null
+  offering_amount?: number | null
+  intent?: boolean
   phone?: string | null
   related_persons?: RelatedPerson[] | null
   officer_count?: number | null
@@ -149,6 +153,11 @@ function PersonaRow({ a }: { a: PersonaAlert }) {
             {a.person_name}{a.person_title ? `, ${a.person_title}` : ''}
           </span>
         )}
+        {a.intent && (
+          <span className="rounded border border-caution/40 px-1.5 py-px font-mono text-[9px] uppercase tracking-wide text-caution">
+            intent
+          </span>
+        )}
         <span className="ml-auto font-mono text-[10px] text-faint">
           {ago(a.created_at)}
         </span>
@@ -180,8 +189,15 @@ function FormDRow({ a }: { a: FormDItem }) {
             {d.issuer ?? a.title}
           </span>
           <span className="ml-2 font-mono text-[11px] text-muted">
-            {fmtM(d.sold)}{d.pooled ? ' · fund' : ''}
+            {a.intent && a.offering_amount
+              ? `target ${fmtM(a.offering_amount)}`
+              : fmtM(d.sold)}{d.pooled ? ' · fund' : ''}
           </span>
+          {a.intent && (
+            <span className="ml-2 rounded border border-caution/40 px-1.5 py-px font-mono text-[9px] uppercase tracking-wide text-caution">
+              intent · pre-sale
+            </span>
+          )}
         </div>
         <span className="font-mono text-[10px] text-faint">
           {ago(a.created_at)}
@@ -204,6 +220,12 @@ function FormDRow({ a }: { a: FormDItem }) {
 }
 
 const IND_KEY = 'ez-alert-industry'
+const INTENT_KEY = 'ez-alert-intent'
+const INTENT_MODES = [
+  { v: 'all', label: 'all raises' },
+  { v: 'closed', label: 'closed raises' },
+  { v: 'intent', label: 'intent to raise' },
+] as const
 
 function pickDefaultIndustry(industries: string[]): string {
   // 'technology' is the recruiting flagship — match whichever real
@@ -223,11 +245,16 @@ export function ClassAlerts() {
     if (typeof window === 'undefined') return null
     return window.localStorage.getItem(IND_KEY)
   })
+  const [mode, setMode] = useState<string>(() => {
+    if (typeof window === 'undefined') return 'all'
+    return window.localStorage.getItem(INTENT_KEY) ?? 'all'
+  })
 
   useEffect(() => {
-    const q = industry ? `?industry=${encodeURIComponent(industry)}`
-                       : ''
-    fetch(`/api/alerts/feed${q}`)
+    const p = new URLSearchParams()
+    if (industry) p.set('industry', industry)
+    p.set('intent', mode)
+    fetch(`/api/alerts/feed?${p}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
       .then((f: Feed) => {
         setFeed(f)
@@ -240,11 +267,15 @@ export function ClassAlerts() {
         }
       })
       .catch(() => setErr('feed unavailable'))
-  }, [industry])
+  }, [industry, mode])
 
   const pickIndustry = (v: string) => {
     setIndustry(v)
     window.localStorage.setItem(IND_KEY, v)
+  }
+  const pickMode = (v: string) => {
+    setMode(v)
+    window.localStorage.setItem(INTENT_KEY, v)
   }
 
   if (err)
@@ -273,6 +304,21 @@ export function ClassAlerts() {
               <option key={i} value={i}>{i}</option>
             ))}
           </select>
+          {/* raise-kind radio — 'intent to raise' is the pre-sale
+              filing stream: the signal Crunchbase can't index */}
+          <div className="ml-4 flex items-center gap-3" role="radiogroup"
+            aria-label="raise kind">
+            {INTENT_MODES.map((m) => (
+              <label key={m.v}
+                className="flex cursor-pointer items-center gap-1.5 text-[11px] text-muted">
+                <input type="radio" name="alert-intent" value={m.v}
+                  checked={mode === m.v}
+                  onChange={() => pickMode(m.v)}
+                  className="accent-accent" />
+                {m.label}
+              </label>
+            ))}
+          </div>
         </div>
       )}
       {!!persona.length && (

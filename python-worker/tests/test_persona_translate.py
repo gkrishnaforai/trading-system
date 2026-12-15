@@ -274,11 +274,14 @@ def test_product_scope_filter():
     # states (case-insensitive)
     assert m(o, {"states": ["ca", "NY"]})
     assert not m(o, {"states": ["NY"]})
-    # min raise floor — KNOWN small raise filtered
+    # min raise floor — deal size = sold OR stated target
     assert m(o, {"min_sold": 1e6})
     assert not m(o, {"min_sold": 10e6})
-    # unknown sold passes the floor (only KNOWN-below is filtered)
-    assert m(dict(o, amount_sold=None), {"min_sold": 10e6})
+    # intent filing: unsold but the $4M TARGET clears a $1M product
+    assert m(dict(o, amount_sold=0), {"min_sold": 1e6})
+    # and its target still fails a $10M product — unknown size is
+    # not unconstrained, it's just not-a-raise yet
+    assert not m(dict(o, amount_sold=None), {"min_sold": 10e6})
 
 
 def test_scoped_product_skips_offering(monkeypatch):
@@ -297,3 +300,21 @@ def test_scoped_product_skips_offering(monkeypatch):
     out = P.run()
     assert out["pairs"] == 0 and out["written"] == 0
     assert not called
+
+
+def test_intent_angle_lead():
+    """A filed-but-unsold raise gets the 'intent' lead — the
+    pre-money framing is the differentiator, not 'closed'."""
+    o = dict(_OFFERING, amount_sold=0.0)
+    pseudo, ctx = P._formd_pseudo(o, floor=100_000)
+    assert pseudo["intent"] is True
+    assert pseudo["rule_id"] == "form_d_intent"
+    angle, quote, model = P._det_angle(
+        pseudo, _PRODUCT, "acquisition", ctx)
+    assert "intent to raise" in angle
+    assert quote == "targeting $4,000,000 raise"   # target is quote
+    assert model == "deterministic"
+    # closed raise — sold clears the floor → the original framing
+    pseudo2, _ = P._formd_pseudo(_OFFERING, floor=100_000)
+    assert pseudo2["intent"] is False
+    assert pseudo2["rule_id"] == "form_d_raise"

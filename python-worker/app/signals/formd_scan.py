@@ -225,19 +225,30 @@ def _store(db, row: dict, filed_at: Optional[str]) -> bool:
 def _alert(db, row: dict, cfg: Optional[dict] = None) -> bool:
     """alert_items write — respects business_config: pooled-fund
     alerts are a separate signal an admin can mute, and
-    alert_min_sold floors the raise size (None sold = undisclosed =
-    still interesting, only a KNOWN small raise is filtered)."""
+    alert_min_sold floors the DEAL size (sold or stated target).
+
+    Three classes on one stream:
+      closed raise — sold >= floor (a funded company)
+      intent       — filed to raise with a target but hasn't sold
+                     yet (the pre-money signal Crunchbase can't see)
+      junk         — no sold and no target; not a lead, never writes
+    """
     cfg = cfg or {}
     if row["is_pooled_fund"] and not cfg.get("formd.alert_pooled", True):
         return False
-    floor = cfg.get("formd.alert_min_sold") or 0
+    floor = float(cfg.get("formd.alert_min_sold") or 0)
     sold = row.get("amount_sold")
-    if sold is not None and floor and float(sold) < float(floor):
+    offer = row.get("offering_amount")
+    deal = max(float(sold or 0), float(offer or 0))
+    if deal < floor:
         return False
+    intent = float(sold or 0) < floor          # filed, not yet sold
     fp = hashlib.sha1(f"formd:{row['accn']}".encode()).hexdigest()[:32]
     amt = (f"${sold/1e6:,.1f}M sold" if sold
-           else "offering disclosed")
-    kind = "fund raise" if row["is_pooled_fund"] else "private raise"
+           else (f"targeting ${float(offer)/1e6:,.1f}M" if offer
+                 else "offering disclosed"))
+    kind = ("fund raise" if row["is_pooled_fund"]
+            else "intent to raise" if intent else "private raise")
     geo = " ".join(filter(None, [row.get("city"),
                                  row.get("state_or_country")]))
     db.execute_update(
@@ -257,6 +268,7 @@ def _alert(db, row: dict, cfg: Optional[dict] = None) -> bool:
              "amendment": row["is_amendment"],
              "offering": row["offering_amount"],
              "sold": row["amount_sold"],
+             "intent": intent,
              "investors": row["investor_count"],
              "geo": geo or None,
              "persons": [p["name"] for p in row["persons"]][:8]})})

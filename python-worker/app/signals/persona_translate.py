@@ -131,7 +131,10 @@ def _det_angle(trigger: dict, product: dict, play: str,
              ).strip().rstrip(".")
     sym = trigger.get("symbol") or "The issuer"
     cat = trigger.get("category")
-    if cat == "FUNDING":
+    if cat == "FUNDING" and trigger.get("intent"):
+        lead = (f"{sym} filed intent to raise — money not yet moved,"
+                f" earliest possible window")
+    elif cat == "FUNDING":
         lead = f"{sym} closed a fresh raise"
     elif cat == "FUND_RAISE":
         lead = f"{sym} closed a new fund — fresh dry powder"
@@ -174,18 +177,21 @@ def _matches_product(o: dict, p: dict) -> bool:
             not in [s.upper() for s in sts]:
         return False
     floor = p.get("min_sold")
-    sold = o.get("amount_sold")
-    if floor and sold is not None and float(sold) < float(floor):
+    # deal size = sold, else stated target — an intent filing is
+    # covered by the product whose floor its TARGET clears
+    deal = max(float(o.get("amount_sold") or 0),
+               float(o.get("offering_amount") or 0))
+    if floor and deal < float(floor):
         return False
     return True
 
 
-def _formd_pseudo(offering: dict) -> tuple[dict, dict]:
+def _formd_pseudo(offering: dict, floor: float = 0.0
+                  ) -> tuple[dict, dict]:
     """Shape a Form D offering into the trigger+context pair
-    _llm_angle expects — the structured fields ARE the evidence;
-    officers/directors become the named-person surface. No prose
-    claims exist on a Form D, so QUOTES stays empty and the angle's
-    quote honestly lands null rather than invented."""
+    angle writers expect — the structured fields ARE the evidence;
+    officers/directors become the named-person surface. `intent`
+    flags a filed-but-unsold raise (the pre-money signal)."""
     persons = offering.get("related_persons") or []
     if isinstance(persons, str):
         try:
@@ -194,6 +200,7 @@ def _formd_pseudo(offering: dict) -> tuple[dict, dict]:
             persons = []
     sold = offering.get("amount_sold")
     offer = offering.get("offering_amount")
+    intent = float(sold or 0) < float(floor)
     geo = " ".join(filter(None, [offering.get("city"),
                                  offering.get("state_or_country")]))
     fields = []
@@ -202,6 +209,8 @@ def _formd_pseudo(offering: dict) -> tuple[dict, dict]:
         fields.append(
             f"${sold_f:,.0f} sold" +
             (f" of ${float(offer):,.0f} offered" if offer else ""))
+    elif offer:
+        fields.append(f"targeting ${float(offer):,.0f} raise")
     if geo:
         fields.append(geo)
     if offering.get("industry_group"):
@@ -216,8 +225,9 @@ def _formd_pseudo(offering: dict) -> tuple[dict, dict]:
         "symbol": offering.get("issuer_name") or "private issuer",
         "category": ("FUND_RAISE" if offering.get("is_pooled_fund")
                      else "FUNDING"),
+        "intent": intent,
         "rule_id": ("form_d_fund" if offering.get("is_pooled_fund")
-                    else "form_d_raise"),
+                    else "form_d_intent" if intent else "form_d_raise"),
         "severity": "MEDIUM",
         "metric": "amount_sold",
         "value": sold,
@@ -308,8 +318,10 @@ def run(*, days: int = 7, max_pairs: int = _MAX_PAIRS) -> dict:
     # Funding decays slower than an 8-K print (~60d window per the
     # intent-data lit) — separate lookback, amendments excluded.
     fdays = int(cfg.get("persona.formd_days") or 45)
-    # same floor as the alert path — a KNOWN-small/dust raise isn't
-    # worth an angle; NULL sold (undisclosed) still qualifies
+    # deal-size gate = the closed/intent/junk split: sold OR stated
+    # target >= floor qualifies (intent filings get angles too —
+    # the pre-money window is the earliest lead there is); a filing
+    # with no money data at all is noise and never generates
     floor = float(cfg.get("formd.alert_min_sold") or 0)
     offerings = db.execute_query(
         "SELECT accn, cik, issuer_name, industry_group,"
@@ -318,11 +330,12 @@ def run(*, days: int = 7, max_pairs: int = _MAX_PAIRS) -> dict:
         " sale_date, phone, related_persons"
         " FROM form_d_offerings WHERE NOT is_amendment"
         " AND filing_date > CURRENT_DATE - :d"
-        " AND (amount_sold IS NULL OR amount_sold >= :floor)"
+        " AND GREATEST(COALESCE(amount_sold,0),"
+        "            COALESCE(offering_amount,0)) >= :floor"
         " ORDER BY filing_date DESC NULLS LAST LIMIT 100",
         {"d": fdays, "floor": floor}) or []
     for o in offerings:
-        pseudo, ctx = _formd_pseudo(o)
+        pseudo, ctx = _formd_pseudo(o, floor)
         for p in products:
             if pairs >= max_pairs:
                 break

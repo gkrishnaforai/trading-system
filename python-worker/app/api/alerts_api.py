@@ -63,6 +63,7 @@ def _redact_leads(rows, level: str) -> None:
 async def alert_feed(
     limit: int = Query(default=50, ge=1, le=200),
     industry: str = Query(default="", max_length=80),
+    intent: str = Query(default="all", max_length=10),
     user: dict = Depends(get_current_user),
 ):
     """The seat-scoped alert feed — what THIS user's alert classes
@@ -97,6 +98,16 @@ async def alert_feed(
         lvl = lvl if lvl in ("names", "none", "full") else "names"
         floor = float(cfg.get("formd.alert_min_sold") or 0)
         p_floor = {"floor": floor}
+        # raise-kind radio: closed (sold>=floor) | intent (filed to
+        # raise, money not moved — the pre-Crunchbase window) | all.
+        # Qualification itself uses deal size = max(sold, target).
+        mode = intent if intent in ("closed", "intent") else "all"
+        out["intent_mode"] = mode
+        mode_sql = {"closed": " AND COALESCE(fo.amount_sold,0)"
+                              " >= :floor",
+                    "intent": " AND COALESCE(fo.amount_sold,0)"
+                              " < :floor",
+                    "all": ""}[mode]
         # the company-type vocabulary comes from the data itself —
         # Form D's industryGroupType taxonomy (Technology,
         # Biotechnology, Manufacturing, Pooled Investment Fund…)
@@ -118,17 +129,19 @@ async def alert_feed(
             "SELECT ai.id, ai.symbol, ai.event_type, ai.title,"
             " ai.detail, ai.source_timestamp, ai.created_at,"
             " fo.industry_group, fo.city, fo.state_or_country,"
-            " fo.amount_sold, fo.phone, fo.related_persons,"
-            " i.website, i.verified"
+            " fo.amount_sold, fo.offering_amount, fo.phone,"
+            " fo.related_persons, i.website, i.verified,"
+            " (COALESCE(fo.amount_sold,0) < :floor) AS intent"
             " FROM alert_items ai"
             " LEFT JOIN form_d_offerings fo"
             "   ON fo.accn = ai.detail->>'accn'"
             " LEFT JOIN form_d_issuers i ON i.cik = fo.cik"
             f" WHERE ai.event_type = 'form_d'{ind_sql}"
-            # global raise floor — a KNOWN-small/$0 raise isn't a
-            # lead; NULL sold (undisclosed) still surfaces
-            " AND (fo.amount_sold IS NULL"
-            "      OR fo.amount_sold >= :floor)"
+            # qualify on deal size — closed raise OR filed target;
+            # no-money filings are noise and never surface
+            " AND GREATEST(COALESCE(fo.amount_sold,0),"
+            "            COALESCE(fo.offering_amount,0)) >= :floor"
+            f"{mode_sql}"
             " AND EXISTS ("
             "   SELECT 1 FROM subscriber_products sp"
             "   WHERE sp.user_id = :u AND sp.active"
@@ -145,6 +158,14 @@ async def alert_feed(
         # and stay visible: they're the named-person product)
         pind = (" AND (pa.source <> 'formd'"
                 " OR fo.industry_group = :ind)") if ind else ""
+        # raise-kind radio — trigger-source angles pass 'closed'
+        # and 'all'; 'intent' is a formd-only lens
+        pmode = (" AND (pa.source <> 'formd'"
+                 "      OR COALESCE(fo.amount_sold,0) >= :floor)"
+                 if mode == "closed" else
+                 " AND pa.source='formd'"
+                 " AND COALESCE(fo.amount_sold,0) < :floor"
+                 if mode == "intent" else "")
         out["persona"] = await asyncio.to_thread(
             db.execute_query,
             "SELECT pa.id, pa.play_type, pa.angle, pa.quote,"
@@ -155,8 +176,10 @@ async def alert_feed(
             " st.rule_id, st.severity,"
             " coalesce(st.accn, pa.form_d_accn) AS accn,"
             " fo.phone, fo.city, fo.state_or_country,"
-            " fo.amount_sold, fo.related_persons,"
-            " i.website, i.verified"
+            " fo.amount_sold, fo.offering_amount,"
+            " fo.related_persons, i.website, i.verified,"
+            " (pa.source='formd' AND COALESCE(fo.amount_sold,0)"
+            "  < :floor) AS intent"
             " FROM persona_alerts pa"
             " JOIN subscriber_products sp ON sp.id = pa.product_id"
             " LEFT JOIN signal_triggers st ON st.id = pa.trigger_id"
@@ -164,18 +187,20 @@ async def alert_feed(
             "   ON fo.accn = pa.form_d_accn"
             " LEFT JOIN form_d_issuers i ON i.cik = fo.cik"
             " WHERE sp.user_id = :u AND sp.active"
-            " AND sp.vertical = ANY(:classes)"
+            " AND sp.vertical = ANY(:classes)" + pmode +
             # read-time re-filter: a settings change narrows the
             # feed instantly even for angles generated earlier
             " AND (pa.source <> 'formd' OR ("
-            "   (fo.amount_sold IS NULL"
-            "    OR fo.amount_sold >= :floor)"
+            "   GREATEST(COALESCE(fo.amount_sold,0),"
+            "          COALESCE(fo.offering_amount,0)) >= :floor"
             "   AND (sp.industries IS NULL"
             "    OR fo.industry_group = ANY(sp.industries))"
             "   AND (sp.states IS NULL"
             "    OR fo.state_or_country = ANY(sp.states))"
-            "   AND (sp.min_sold IS NULL OR fo.amount_sold IS NULL"
-            "        OR fo.amount_sold >= sp.min_sold)))" + pind +
+            "   AND (sp.min_sold IS NULL"
+            "        OR GREATEST(COALESCE(fo.amount_sold,0),"
+            "           COALESCE(fo.offering_amount,0))"
+            "           >= sp.min_sold)))" + pind +
             " ORDER BY pa.created_at DESC LIMIT :n",
             {"u": uid, "classes": biz, "n": limit,
              **p_floor,
