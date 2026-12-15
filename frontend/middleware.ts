@@ -162,7 +162,11 @@ export async function middleware(req: NextRequest) {
   // pages (/customize, /pro) stay reachable for sessions — a signed-in
   // user may still request a build.
   const role = session?.role ?? 'basic'
-  const home = role === 'admin' ? '/portfolio' : '/portfolio-equity'
+  // home is the seat's product, not a shared page: a business seat
+  // lands on its class feed — portfolio-equity is an equities
+  // artifact that would only confuse a recruiter
+  const home = role === 'admin' ? '/portfolio'
+    : role === 'business' ? '/alerts' : '/portfolio-equity'
   if (AUTH_PAGES.some((p) => path.startsWith(p))) {
     const url = req.nextUrl.clone()
     url.pathname = home

@@ -73,6 +73,7 @@ export default async function Page() {
   // in-page backstop for that same rule)
   const user = await getUser()
   if (user.role === 'anonymous') return <Landing />
+  if (user.role === 'business') redirect('/alerts')
   if (user.role !== 'admin') redirect('/portfolio-equity')
   return <RegimeBoard />
 }
