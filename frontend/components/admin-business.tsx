@@ -131,6 +131,8 @@ const CFG_SPECS: CfgSpec[] = [
   { key: 'persona.max_pairs', label: 'persona pairs / run', kind: 'number',
     hint: 'LLM cost bound' },
   { key: 'persona.days', label: 'persona lookback days', kind: 'number' },
+  { key: 'persona.formd_days', label: 'Form D angle window', kind: 'number',
+    hint: 'funding signals decay ~60d' },
   { key: 'formd.alert_min_sold', label: 'Form D alert floor ($ sold)', kind: 'number',
     hint: '0 = every raise alerts' },
   { key: 'formd.alert_pooled', label: 'alert on fund raises', kind: 'bool',

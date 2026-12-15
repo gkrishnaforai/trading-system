@@ -27,6 +27,7 @@ DEFAULTS: dict[str, Any] = {
     "triggers.cooldown_days": {},
     "persona.max_pairs": 25,
     "persona.days": 7,
+    "persona.formd_days": 45,
     "formd.alert_min_sold": 0,
     "formd.alert_pooled": True,
     "formd.states": ["CA", "NY"],
