@@ -235,6 +235,8 @@ const CFG_SPECS: CfgSpec[] = [
   { key: 'formd.states', label: 'backfill states', kind: 'csv',
     hint: 'CA, NY' },
   { key: 'formd_enrich.limit', label: 'domains / enrich run', kind: 'number' },
+  { key: 'leads.contact_level', label: 'lead contact level', kind: 'text',
+    hint: 'names | none | full — names strips filed phones (default)' },
 ]
 
 function parse(spec: CfgSpec, raw: string): unknown {

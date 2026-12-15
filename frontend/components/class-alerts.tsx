@@ -32,6 +32,7 @@ type PersonaAlert = {
   state_or_country?: string | null
   amount_sold?: number | null
   related_persons?: RelatedPerson[] | null
+  officer_count?: number | null
   website?: string | null
   verified?: boolean | null
   created_at?: string
@@ -53,6 +54,7 @@ type FormDItem = {
   amount_sold?: number | null
   phone?: string | null
   related_persons?: RelatedPerson[] | null
+  officer_count?: number | null
   website?: string | null
   verified?: boolean | null
   source_timestamp?: string
@@ -89,10 +91,12 @@ const fmtM = (v?: number | null) =>
   v == null ? '' : v >= 1e9 ? `$${(v / 1e9).toFixed(1)}B`
     : v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${Math.round(v / 1e3)}K`
 
-/** The act-on-it block: named officers/directors + phone + site.
-    Everything a rep needs to dial from the alert itself. */
-function ContactLine({ persons, phone, website, verified }: {
+/** The act-on-it block: named officers/directors + site (the lead
+    is the company — person data is minimised per leads.contact_level;
+    under 'none' persons collapse to an officer count). */
+function ContactLine({ persons, officerCount, phone, website, verified }: {
   persons?: RelatedPerson[] | null
+  officerCount?: number | null
   phone?: string | null
   website?: string | null
   verified?: boolean | null
@@ -104,13 +108,18 @@ function ContactLine({ persons, phone, website, verified }: {
       const role = (p.relationships ?? [])[0]
       return role ? `${p.name} (${role})` : p.name!
     })
-  if (!named.length && !phone && !website) return null
+  if (!named.length && !officerCount && !phone && !website) return null
   return (
     <div className="pt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px]">
       <span className="text-faint">contact</span>
       {named.map((n) => (
         <span key={n} className="text-accent">{n}</span>
       ))}
+      {!named.length && !!officerCount && (
+        <span className="text-muted">
+          {officerCount} officer{officerCount === 1 ? '' : 's'} on filing
+        </span>
+      )}
       {phone && <span className="font-mono text-muted">{phone}</span>}
       {website && (
         <a href={`https://${website}`} target="_blank" rel="noreferrer"
@@ -155,6 +164,7 @@ function PersonaRow({ a }: { a: PersonaAlert }) {
           : a.person_name ? [{ name: a.person_name,
                                relationships: [a.person_title ?? ''] }]
           : null}
+        officerCount={a.officer_count}
         phone={a.phone} website={a.website} verified={a.verified} />
     </div>
   )
@@ -186,7 +196,8 @@ function FormDRow({ a }: { a: FormDItem }) {
           {d.persons.join(' · ')}
         </div>
       )}
-      <ContactLine persons={a.related_persons} phone={a.phone}
+      <ContactLine persons={a.related_persons}
+        officerCount={a.officer_count} phone={a.phone}
         website={a.website} verified={a.verified} />
     </div>
   )
@@ -323,9 +334,10 @@ export function ClassAlerts() {
       <div className="mt-8 border-t border-hairline pt-4 space-y-1 text-[10px] leading-relaxed text-faint">
         <p>
           Business alerts are assembled from public SEC filings (Form
-          D, 8-K) — names, titles, and phones were filed by issuers and
-          may be stale. Verify against the source filing before acting;
-          AI angles are starting points, not verified facts.
+          D, 8-K) — officer names and roles were filed by issuers and
+          may be stale; filed phone numbers are withheld. Verify
+          against the source filing before acting; AI angles are
+          starting points, not verified facts.
         </p>
         <p>
           A listed person or company is not an endorsement. Outreach

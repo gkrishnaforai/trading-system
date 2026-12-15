@@ -32,6 +32,14 @@ DEFAULTS: dict[str, Any] = {
     "formd.alert_pooled": True,
     "formd.states": ["CA", "NY"],
     "formd_enrich.limit": 40,
+    # lead exposure — how much person-level data the seat feed
+    # ships. 'names' (default): officer names+roles stay (they are
+    # the public-record substance of the filing) but filed phone
+    # numbers are stripped (a Form D phone can be a personal cell —
+    # TCPA surface we don't want to carry); 'none': company-only
+    # lead, persons collapse to an officer count; 'full': phones
+    # included — ops/debug only.
+    "leads.contact_level": "names",
 }
 
 

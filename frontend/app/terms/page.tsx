@@ -284,10 +284,11 @@ export default function TermsPage() {
         </p>
         <p>
           Filing data may be stale, incomplete, or wrong — officers
-          change roles, numbers are disconnected, and resolved websites
-          may be misattributed (rows marked{' '}
+          change roles and resolved websites may be misattributed
+          (rows marked{' '}
           <span className="text-ink font-medium">unverified</span>{' '}
-          carry extra uncertainty).{' '}
+          carry extra uncertainty). Phone numbers filed by issuers are
+          withheld from the alert feed by default.{' '}
           <span className="text-ink font-medium">
             Verify every lead against the source filing before relying
             on it.

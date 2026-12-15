@@ -28,6 +28,37 @@ async def alerts_regime():
     return {"regime": card, "available": card is not None}
 
 
+def _contact_level() -> str:
+    """leads.contact_level knob — bad values degrade to 'names'."""
+    from app.signals.business_cfg import get
+    lvl = get(None, "leads.contact_level")
+    return lvl if lvl in ("names", "none", "full") else "names"
+
+
+def _redact_leads(rows, level: str) -> None:
+    """PII boundary on the seat feed — the LEAD is the company
+    (name, verified domain, geo, raise, industry); person-level data
+    is the removable layer.
+
+      full  → untouched (ops/debug only)
+      names → filed phone numbers stripped — a Form D phone can be
+              a personal cell; officer names+roles stay (public-
+              record substance, the who-not-how)
+      none  → company-only: names, titles, phones all out; persons
+              collapse to an officer count (board depth without PII)
+    """
+    if level == "full":
+        return
+    for r in rows or []:
+        r.pop("phone", None)
+        if level != "none":
+            continue
+        persons = r.pop("related_persons", None) or []
+        named = r.pop("person_name", None)
+        r.pop("person_title", None)
+        r["officer_count"] = len(persons) or (1 if named else 0)
+
+
 @router.get("/feed")
 async def alert_feed(
     limit: int = Query(default=50, ge=1, le=200),
@@ -60,6 +91,7 @@ async def alert_feed(
             " ORDER BY created_at DESC LIMIT :n", {"n": limit})
     biz = [c for c in classes if c in BUSINESS_CLASSES]
     if biz:
+        lvl = _contact_level()
         # the company-type vocabulary comes from the data itself —
         # Form D's industryGroupType taxonomy (Technology,
         # Biotechnology, Manufacturing, Pooled Investment Fund…)
@@ -98,6 +130,7 @@ async def alert_feed(
             "   AND (sp.min_sold IS NULL OR fo.amount_sold IS NULL"
             "        OR fo.amount_sold >= sp.min_sold))"
             " ORDER BY ai.created_at DESC LIMIT :n", p)
+        _redact_leads(out["formd"], lvl)
         # industry filter types only Form D personas (trigger-source
         # angles are public companies — outside the Form D taxonomy —
         # and stay visible: they're the named-person product)
@@ -135,6 +168,7 @@ async def alert_feed(
             " ORDER BY pa.created_at DESC LIMIT :n",
             {"u": uid, "classes": biz, "n": limit,
              **({"ind": ind} if ind else {})})
+        _redact_leads(out["persona"], lvl)
     return out
 
 

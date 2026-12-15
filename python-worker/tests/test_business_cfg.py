@@ -76,3 +76,32 @@ def test_disabled_rule_skipped(monkeypatch):
     filing_triggers._eval_form_events(
         db, "X", "1", __import__("datetime").date(2026, 1, 20), cfg)
     assert "leadership_change" not in fired
+
+
+def test_lead_redaction_levels():
+    """The seat feed strips PII per leads.contact_level — the lead
+    is the company; person data is the removable layer."""
+    from app.api.alerts_api import _redact_leads
+    row = {"issuer_name": "Acme", "phone": "(310) 555-0100",
+           "related_persons": [{"name": "Jo",
+                                "relationships": ["Officer"]}],
+           "website": "acme.com"}
+    # names (default): phone out, public-record names stay
+    names = dict(row); _redact_leads([names], "names")
+    assert "phone" not in names and names["related_persons"]
+    # none: company-only lead — officers collapse to a count
+    none = dict(row); _redact_leads([none], "none")
+    assert "related_persons" not in none and none["officer_count"] == 1
+    # full: ops/debug — everything ships
+    full = dict(row); _redact_leads([full], "full")
+    assert full["phone"] == "(310) 555-0100"
+
+
+def test_lead_persona_row_redaction():
+    """person_name/title fields strip under 'none' too — a
+    trigger-source named person counts as PII there."""
+    from app.api.alerts_api import _redact_leads
+    r = {"person_name": "Jane Doe", "person_title": "CFO",
+         "related_persons": None}
+    _redact_leads([r], "none")
+    assert "person_name" not in r and r["officer_count"] == 1
