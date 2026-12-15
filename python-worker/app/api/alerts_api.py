@@ -4,8 +4,9 @@ from __future__ import annotations
 import asyncio
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from app.api.params import SYM_RE
+from app.utils.auth import get_current_user
 from pydantic import BaseModel
 
 from app.alerts import models, scanner, service
@@ -25,6 +26,58 @@ async def alerts_regime():
     """Latest market regime snapshot for the briefing header card."""
     card = service.regime_card()
     return {"regime": card, "available": card is not None}
+
+
+@router.get("/feed")
+async def alert_feed(
+    limit: int = Query(default=50, ge=1, le=200),
+    user: dict = Depends(get_current_user),
+):
+    """The seat-scoped alert feed — what THIS user's alert classes
+    entitle them to (role ceiling ∩ admin-assigned list):
+
+      equity    → alert_items, minus Form D rows (private issuers
+                  aren't an equities signal)
+      business  → alert_items event_type='form_d' — a fresh raise is
+                  the shared signal every business persona acts on —
+                  plus persona_alerts joined to THEIR products whose
+                  vertical sits inside their classes
+
+    admin → all classes (they operate the pipeline)."""
+    from app.database import db
+    from app.access import BUSINESS_CLASSES, alert_classes_for
+    uid = str(user.get("id"))
+    classes = alert_classes_for(db, uid, user.get("role"))
+    out: dict = {"classes": classes}
+    if "equity" in classes:
+        out["items"] = await asyncio.to_thread(
+            db.execute_query,
+            "SELECT id, symbol, event_type, direction, materiality,"
+            " title, detail, source_timestamp, created_at"
+            " FROM alert_items WHERE event_type <> 'form_d'"
+            " ORDER BY created_at DESC LIMIT :n", {"n": limit})
+    biz = [c for c in classes if c in BUSINESS_CLASSES]
+    if biz:
+        out["formd"] = await asyncio.to_thread(
+            db.execute_query,
+            "SELECT id, symbol, event_type, title, detail,"
+            " source_timestamp, created_at FROM alert_items"
+            " WHERE event_type = 'form_d'"
+            " ORDER BY created_at DESC LIMIT :n", {"n": limit})
+        out["persona"] = await asyncio.to_thread(
+            db.execute_query,
+            "SELECT pa.id, pa.play_type, pa.angle, pa.quote,"
+            " pa.person_name, pa.person_title, pa.created_at,"
+            " sp.vertical, st.symbol, st.category, st.rule_id,"
+            " st.severity, st.accn"
+            " FROM persona_alerts pa"
+            " JOIN subscriber_products sp ON sp.id = pa.product_id"
+            " JOIN signal_triggers st ON st.id = pa.trigger_id"
+            " WHERE sp.user_id = :u AND sp.active"
+            " AND sp.vertical = ANY(:classes)"
+            " ORDER BY pa.created_at DESC LIMIT :n",
+            {"u": uid, "classes": biz, "n": limit})
+    return out
 
 
 @router.get("")

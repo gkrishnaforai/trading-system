@@ -7357,8 +7357,10 @@ async def company_health_symbol(sym: SymPath, quarters: int = 8,
 async def access_catalog():
     """Grantable surfaces + notification classes — the editor's
     option list, from app.access so UI and validation share truth."""
-    from app.access import NOTIFICATION_CLASSES, SURFACES
-    return {"surfaces": SURFACES, "notifications": NOTIFICATION_CLASSES}
+    from app.access import (ALERT_CLASSES, NOTIFICATION_CLASSES,
+                            SURFACES)
+    return {"surfaces": SURFACES, "notifications": NOTIFICATION_CLASSES,
+            "alert_classes": ALERT_CLASSES}
 
 
 @router.get("/access/users")
@@ -7369,7 +7371,7 @@ async def access_users():
     rows = await asyncio.to_thread(db.execute_query,
         "SELECT u.id, u.username, u.email, u.first_name, u.last_name,"
         " u.role, u.is_active, u.email_verified, u.last_login,"
-        " u.created_at, u.verify_deadline,"
+        " u.created_at, u.verify_deadline, u.alert_classes,"
         " (SELECT count(*) FROM user_sessions s"
         "   WHERE s.user_id = u.id AND s.revoked_at IS NULL)"
         "   AS active_sessions,"
@@ -7465,6 +7467,30 @@ async def access_user_patch(user_id: str, body: dict,
         await asyncio.to_thread(
             audit_event, db, "role_changed", user_id=uid,
             detail={"by": str(current_user.get("id")), "role": role})
+
+    if "alert_classes" in body:
+        from app.access import ALERT_CLASSES
+        classes = body.get("alert_classes")
+        if classes is not None:
+            if not isinstance(classes, list) or any(
+                    c not in ALERT_CLASSES for c in classes):
+                raise HTTPException(
+                    400, f"alert_classes must be a list of "
+                         f"{sorted(ALERT_CLASSES)}")
+            import json as _json
+            val = _json.dumps(classes)
+        else:
+            val = None            # null = inherit the role ceiling
+        await asyncio.to_thread(
+            db.execute_update,
+            "UPDATE users SET alert_classes = CAST(:c AS jsonb),"
+            " updated_at = NOW() WHERE id = :u",
+            {"c": val, "u": uid})
+        from app.utils.auth import audit_event
+        await asyncio.to_thread(
+            audit_event, db, "alert_classes_changed", user_id=uid,
+            detail={"by": str(current_user.get("id")),
+                    "classes": classes})
 
     if body.get("is_active") is not None:
         active = bool(body["is_active"])

@@ -2,7 +2,8 @@ import Link from 'next/link'
 import { api, type AlertItem } from '@/lib/api'
 import { fmtShort } from '@/components/regime'
 import { ScanButton } from '@/components/scan-button'
-import { requireAdmin } from '@/lib/auth'
+import { ClassAlerts } from '@/components/class-alerts'
+import { getUser } from '@/lib/auth'
 
 const DIR_TONE: Record<string, string> = {
   positive: 'text-aggressive', up: 'text-aggressive',
@@ -145,7 +146,33 @@ function AlertRow({ a }: { a: AlertItem }) {
 }
 
 export default async function AlertsPage() {
-  await requireAdmin()
+  const u = await getUser()
+  if (u.role === 'anonymous') {
+    // middleware's surface gate redirects long before this; the
+    // fallback guards a guessed URL reaching SSR directly
+    return null
+  }
+  if (u.role !== 'admin') {
+    // business seat — the class-scoped feed (alert_classes decides
+    // server-side what this seat is entitled to see)
+    return (
+      <main className="mx-auto max-w-3xl px-5 pb-20">
+        <header className="pt-6 pb-8">
+          <div className="text-[11px] uppercase tracking-[0.2em] text-faint">
+            Signal feed
+          </div>
+          <h1 className="pt-3 font-semibold text-display text-ink">
+            Signals worth <span className="text-accent">acting on.</span>
+          </h1>
+          <p className="pt-4 max-w-xl text-[15px] leading-relaxed text-muted">
+            Funding events, executive moves, and matched outreach
+            angles — scoped to the classes on your seat.
+          </p>
+        </header>
+        <ClassAlerts />
+      </main>
+    )
+  }
   const data = await api.alerts({ hours: 168 })
   const items = data?.items ?? []
   const scan = (data as { scan?: { running?: boolean } } | null)?.scan

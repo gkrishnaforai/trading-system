@@ -60,6 +60,20 @@ NOTIFICATION_CLASSES: dict[str, str] = {
     "alerts": "Real-time event alerts",
 }
 
+# Alert classes — the delivery-entitlement axis (which alert stream
+# a seat can see). Industry practice is per-seat persona bundles:
+# the signal families (funding/leadership/hiring) stay neutral in
+# signal_triggers.category; the class is what a user's feed filters
+# to. 'equity' is the public-market inbox; the rest are B2B personas
+# that also gate subscriber_products.vertical.
+ALERT_CLASSES: dict[str, str] = {
+    "equity": "Public-market signal feed",
+    "recruiting": "Exec moves, layoffs, funded-hiring — agencies/RPO",
+    "b2b_sales": "Funded accounts, expansion, new-exec pitch windows",
+    "investor": "Form D dealflow, fund raises, M&A",
+}
+BUSINESS_CLASSES = frozenset(ALERT_CLASSES) - {"equity"}
+
 
 def role_permissions(db, role: Optional[str]) -> dict[str, Any]:
     """The role's permission blob — {} floors when unknown."""
@@ -75,7 +89,8 @@ def role_permissions(db, role: Optional[str]) -> dict[str, Any]:
         except Exception:
             p = {}
     return {"surfaces": p.get("surfaces") or [],
-            "notifications": p.get("notifications") or {}}
+            "notifications": p.get("notifications") or {},
+            "alert_classes": p.get("alert_classes") or []}
 
 
 def surfaces_for(db, role: Optional[str]) -> list[str]:
@@ -87,3 +102,28 @@ def notification_allowed(db, role: Optional[str], kind: str) -> bool:
     notification_prefs toggle inside this (checked by callers)."""
     return bool(
         role_permissions(db, role)["notifications"].get(kind, False))
+
+
+def alert_classes_for(db, user_id=None,
+                      role: Optional[str] = None) -> list[str]:
+    """Effective alert classes for a user: the admin-assigned
+    per-user list INTERSECTED with the role ceiling — a user override
+    can only narrow, never widen past the seat's entitlement.
+    NULL user column = inherit the role's list verbatim."""
+    ceiling = [c for c in role_permissions(db, role)["alert_classes"]
+               if c in ALERT_CLASSES]
+    if not user_id:
+        return ceiling
+    rows = db.execute_query(
+        "SELECT alert_classes FROM users WHERE id = CAST(:u AS uuid)",
+        {"u": str(user_id)})
+    ov = rows[0].get("alert_classes") if rows else None
+    if isinstance(ov, str):
+        import json
+        try:
+            ov = json.loads(ov)
+        except Exception:
+            ov = None
+    if not ov:
+        return ceiling
+    return [c for c in ov if c in ceiling]

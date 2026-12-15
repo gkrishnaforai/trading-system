@@ -12,10 +12,12 @@ import { resError } from '@/lib/admin'
 type Catalog = {
   surfaces: Record<string, string>
   notifications: Record<string, string>
+  alert_classes?: Record<string, string>
 }
 type AccessUser = {
   id: string; username?: string; email?: string
   first_name?: string; last_name?: string; role?: string
+  alert_classes?: string[] | null
   is_active?: boolean; email_verified?: boolean
   last_login?: string | null
   verify_deadline?: string | null
@@ -232,6 +234,50 @@ export function AccessAdmin() {
                     <option key={r} value={r}>{r}</option>
                   ))}
                 </select>
+                {catalog?.alert_classes && (
+                  <div className="pt-1.5"
+                    title="alert classes this seat receives — unchecked + 'inherit' means the role's ceiling. Narrowing applies live; the role can never be exceeded.">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      {u.alert_classes == null ? (
+                        <span className="font-mono text-[9px] text-faint">
+                          alerts: role default
+                        </span>
+                      ) : (
+                        Object.keys(catalog.alert_classes).map((c) => (
+                          <label key={c}
+                            className="flex cursor-pointer items-center gap-1 font-mono text-[9px] text-muted">
+                            <input type="checkbox"
+                              checked={u.alert_classes!.includes(c)}
+                              onChange={(e) => {
+                                const cur = u.alert_classes ?? []
+                                const next = e.target.checked
+                                  ? [...cur, c]
+                                  : cur.filter((x) => x !== c)
+                                patchUser(u, { alert_classes: next })
+                              }}
+                              className="accent-current" />
+                            {c}
+                          </label>
+                        ))
+                      )}
+                      {u.alert_classes != null ? (
+                        <button
+                          onClick={() =>
+                            patchUser(u, { alert_classes: null })}
+                          className="font-mono text-[9px] text-faint hover:text-ink">
+                          inherit
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() =>
+                            patchUser(u, { alert_classes: [] })}
+                          className="font-mono text-[9px] text-faint hover:text-ink">
+                          customize
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
               <div className="col-span-6 md:col-span-4 flex items-center gap-3">
                 <label className="flex cursor-pointer items-center gap-2 text-xs text-muted"
