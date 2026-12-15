@@ -121,6 +121,45 @@ def _llm_angle(trigger: dict, product: dict, play: str,
     return angle, quote or None, model
 
 
+def _det_angle(trigger: dict, product: dict, play: str,
+               ctx: dict) -> tuple[Optional[str], Optional[str], str]:
+    """Deterministic angle — the same evidence the LLM saw, composed
+    into a readable pitch. The facts are filed data either way; this
+    removes the hallucination surface and the per-call cost. Rows are
+    stamped model='deterministic' so the ledger shows provenance."""
+    sells = (product.get("product_desc") or "your service"
+             ).strip().rstrip(".")
+    sym = trigger.get("symbol") or "The issuer"
+    cat = trigger.get("category")
+    if cat == "FUNDING":
+        lead = f"{sym} closed a fresh raise"
+    elif cat == "FUND_RAISE":
+        lead = f"{sym} closed a new fund — fresh dry powder"
+    else:
+        rule = str(trigger.get("rule_id") or "event"
+                   ).replace("_", " ")
+        lead = f"{sym} — {cat} signal ({rule})"
+    facts = "; ".join(c["raw_claim"] for c in ctx.get("claims", [])
+                      if c.get("raw_claim"))
+    if facts:
+        lead += f" — {facts}"
+    if play == "acquisition":
+        hook = (f"A fresh event opens a buying/review window"
+                f" — pitch {sells}.")
+    else:
+        hook = (f"People touched by this event may be open to new"
+                f" roles — offer {sells}.")
+    persons = ctx.get("persons") or []
+    who = ""
+    if persons and persons[0].get("person_name"):
+        t = persons[0].get("person_title")
+        who = (f" Named on filing: {persons[0]['person_name']}"
+               + (f" ({t})." if t else "."))
+    angle = f"{lead}. {hook}{who}"
+    quote = ctx["quotes"][0] if ctx["quotes"] else None
+    return angle[:600], quote, "deterministic"
+
+
 def _matches_product(o: dict, p: dict) -> bool:
     """Product-scope filter — a product declares its coverage
     (industries/states/raise floor) and the translator only spends
@@ -210,6 +249,9 @@ def run(*, days: int = 7, max_pairs: int = _MAX_PAIRS) -> dict:
     cfg = business_cfg.load(db)
     days = int(cfg.get("persona.days") or days)
     max_pairs = int(cfg.get("persona.max_pairs") or max_pairs)
+    # persona.llm — deterministic composer by default; the LLM is
+    # the admin's opt-in polish pass, not the production path
+    angle_fn = _llm_angle if cfg.get("persona.llm") else _det_angle
     products = db.execute_query(
         "SELECT id, user_id, vertical, product_desc, play_types,"
         " industries, states, min_sold"
@@ -244,9 +286,9 @@ def run(*, days: int = 7, max_pairs: int = _MAX_PAIRS) -> dict:
                 continue
             pairs += 1
             try:
-                angle, quote, model = _llm_angle(t, p, play, ctx)
+                angle, quote, model = angle_fn(t, p, play, ctx)
             except Exception as exc:
-                logger.warning("persona llm %s/%s: %s",
+                logger.warning("persona angle %s/%s: %s",
                                t["id"], p["id"], exc)
                 continue
             if not angle:
@@ -289,10 +331,10 @@ def run(*, days: int = 7, max_pairs: int = _MAX_PAIRS) -> dict:
                 continue
             pairs += 1
             try:
-                angle, quote, model = _llm_angle(
+                angle, quote, model = angle_fn(
                     pseudo, p, play, ctx)
             except Exception as exc:
-                logger.warning("persona llm formd %s/%s: %s",
+                logger.warning("persona angle formd %s/%s: %s",
                                o["accn"], p["id"], exc)
                 continue
             if not angle:

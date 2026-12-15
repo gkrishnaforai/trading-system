@@ -28,6 +28,11 @@ DEFAULTS: dict[str, Any] = {
     "persona.max_pairs": 25,
     "persona.days": 7,
     "persona.formd_days": 45,
+    # LLM layer — off by default. Angles compose deterministically
+    # from the same evidence (facts are filed data anyway); the LLM
+    # is the ~0.5% escape hatch for pairs an admin wants polished.
+    "persona.llm": False,
+    "formd_enrich.llm": False,
     "formd.alert_min_sold": 0,
     "formd.alert_pooled": True,
     "formd.states": ["CA", "NY"],

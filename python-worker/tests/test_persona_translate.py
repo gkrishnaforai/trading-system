@@ -28,13 +28,16 @@ def _trigger(**kw):
 
 
 class FakeDB:
-    def __init__(self, products=(), triggers=(), done=()):
+    def __init__(self, products=(), triggers=(), done=(), config=()):
         self.products = list(products)
         self.triggers = list(triggers)
         self.done = set(done)
+        self.config = list(config)
         self.updates: list[tuple] = []
 
     def execute_query(self, sql, params=None):
+        if "FROM business_config" in sql:
+            return self.config
         if "FROM subscriber_products" in sql:
             return self.products
         if "FROM signal_triggers" in sql:
@@ -137,13 +140,16 @@ _OFFERING = {
 
 
 class FormdDB:
-    def __init__(self, products=(), offerings=(), done=()):
+    def __init__(self, products=(), offerings=(), done=(), config=()):
         self.products = list(products)
         self.offerings = list(offerings)
         self.done = set(done)
+        self.config = list(config)
         self.updates: list[tuple] = []
 
     def execute_query(self, sql, params=None):
+        if "FROM business_config" in sql:
+            return self.config
         if "FROM subscriber_products" in sql:
             return self.products
         if "FROM signal_triggers" in sql:
@@ -193,7 +199,8 @@ def test_formd_offering_produces_angle(monkeypatch):
             '{"angle": "Just closed a $4.0M round — hiring wave '
             'in ~90d.", "quote": "$4,000,000 sold"}'))[1])
 
-    db = FormdDB(products=[_PRODUCT], offerings=[_OFFERING])
+    db = FormdDB(products=[_PRODUCT], offerings=[_OFFERING],
+                 config=[{"key": "persona.llm", "value": True}])
     import app.database
     monkeypatch.setattr(app.database, "db", db)
     out = P.run()
@@ -205,6 +212,24 @@ def test_formd_offering_produces_angle(monkeypatch):
     user_msg = captured[0]["messages"][1]["content"]
     assert "Westfield Hydraulics" in user_msg
     assert "$4,000,000 sold" in user_msg
+
+
+def test_deterministic_angle_is_default(monkeypatch):
+    """persona.llm unset → the composer writes the angle from the
+    same evidence; a broken LLM path can't stop the pipeline."""
+    def boom(*a, **kw):
+        raise AssertionError("LLM must not be called")
+    monkeypatch.setattr("app.llm.client.llm_completion", boom)
+    db = FormdDB(products=[_PRODUCT], offerings=[_OFFERING])
+    import app.database
+    monkeypatch.setattr(app.database, "db", db)
+    out = P.run()
+    assert out["written"] == 1
+    _, params = db.updates[-1]
+    assert params["m"] == "deterministic"
+    assert "Westfield Hydraulics" in params["a"]
+    assert "executive search" in params["a"]      # product_desc hook
+    assert params["q"].startswith("$4,000,000 sold")  # verbatim field
 
 
 def test_formd_dedupes_per_offering_product(monkeypatch):

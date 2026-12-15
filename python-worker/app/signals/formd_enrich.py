@@ -215,6 +215,7 @@ def run(*, limit: Optional[int] = None) -> dict:
     cfg = business_cfg.load(db)
     limit = limit or int(cfg.get("formd_enrich.limit")
                          or _MAX_TRIED_PER_RUN)
+    llm_ok = bool(cfg.get("formd_enrich.llm"))
     rows = db.execute_query(
         "SELECT DISTINCT ON (o.cik) o.cik, o.issuer_name, o.city,"
         " o.state_or_country, o.industry_group"
@@ -241,7 +242,7 @@ def run(*, limit: Optional[int] = None) -> dict:
             if v in ("verified", "unreachable"):
                 found, src = dom, "wikidata"
                 verified = v == "verified"
-        if not found:
+        if not found and llm_ok:
             for dom in _llm_domains(name, r.get("city"),
                                     r.get("state_or_country"),
                                     r.get("industry_group")):
