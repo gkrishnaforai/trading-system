@@ -316,6 +316,26 @@ export function ClassAlerts() {
           have no fresh signals. The pipeline scans daily.
         </p>
       )}
+
+      {/* business-feed disclosure — public-record lead data + the
+          outreach-law responsibility statement. The global footer
+          covers securities; this is the lead-data regime. */}
+      <div className="mt-8 border-t border-hairline pt-4 space-y-1 text-[10px] leading-relaxed text-faint">
+        <p>
+          Business alerts are assembled from public SEC filings (Form
+          D, 8-K) — names, titles, and phones were filed by issuers and
+          may be stale. Verify against the source filing before acting;
+          AI angles are starting points, not verified facts.
+        </p>
+        <p>
+          A listed person or company is not an endorsement. Outreach
+          compliance — CAN-SPAM, TCPA, do-not-call rules, privacy law —
+          is your responsibility.{' '}
+          <a href="/terms#leadgen" className="underline hover:text-accent">
+            Terms — business alerts &amp; lead data
+          </a>
+        </p>
+      </div>
     </div>
   )
 }

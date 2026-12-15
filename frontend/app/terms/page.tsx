@@ -1,6 +1,6 @@
 export const dynamic = 'force-static'
 
-const VERSION = '2025-11-01'
+const VERSION = '2026-12-15'
 
 function Section({
   id, title, children,
@@ -27,6 +27,8 @@ const TOC = [
   ['affiliate', 'Affiliate & Advertising Disclosure'],
   ['sponsored', 'Sponsored Content & Paid Promotion'],
   ['alerts', 'Alerts'],
+  ['leadgen', 'Business Alerts & Lead Data'],
+  ['outreach', 'Your Outreach Responsibilities'],
   ['data', 'Market Data'],
   ['privacy', 'Privacy (summary)'],
   ['regulatory', 'Regulatory Status'],
@@ -268,7 +270,65 @@ export default function TermsPage() {
         </p>
       </Section>
 
-      <Section id="data" title="10. Market Data">
+      <Section id="leadgen" title="10. Business Alerts &amp; Lead Data">
+        <p>
+          Business and recruiting alerts — including Form D funding
+          events, officer and director names, job titles, business phone
+          numbers, and suggested outreach angles — are{' '}
+          <span className="text-ink font-medium">
+            derived from public SEC EDGAR filings and other public
+            records
+          </span>
+          . Issuers file this information themselves; the Service
+          aggregates and organizes it.
+        </p>
+        <p>
+          Filing data may be stale, incomplete, or wrong — officers
+          change roles, numbers are disconnected, and resolved websites
+          may be misattributed (rows marked{' '}
+          <span className="text-ink font-medium">unverified</span>{' '}
+          carry extra uncertainty).{' '}
+          <span className="text-ink font-medium">
+            Verify every lead against the source filing before relying
+            on it.
+          </span>{' '}
+          AI-generated angles are starting points for your own judgment,
+          not verified facts — the verbatim filing quote on each alert
+          is the authoritative text.
+        </p>
+        <p>
+          Naming a company or person in an alert is{' '}
+          <span className="text-ink font-medium">
+            not an endorsement, recommendation, or statement about them
+          </span>{' '}
+          — it is a record that a filing was made. Lead data is for your
+          internal business development use; it may not be resold or
+          redistributed as a competing data product.
+        </p>
+      </Section>
+
+      <Section id="outreach" title="11. Your Outreach Responsibilities">
+        <p>
+          We provide the data;{' '}
+          <span className="text-ink font-medium">
+            you own the compliance of any outreach you make with it
+          </span>
+          . Depending on how you contact people, you may be subject to
+          the CAN-SPAM Act, the Telephone Consumer Protection Act
+          (TCPA), do-not-call registries, state solicitation and
+          professional-conduct rules, and privacy laws such as CCPA.
+          A phone number appearing in a public filing is not consent to
+          be called or emailed.
+        </p>
+        <p>
+          Names, titles, and contact details of individuals are personal
+          information even though they appear in public records. Handle
+          them lawfully, honor opt-outs, and do not use the Service to
+          harass, spam, or misrepresent yourself to filing subjects.
+        </p>
+      </Section>
+
+      <Section id="data" title="12. Market Data">
         <p>
           Market data, prices, fundamentals, and filings come from
           third-party providers and public sources. Data may be delayed,
@@ -283,7 +343,7 @@ export default function TermsPage() {
         </p>
       </Section>
 
-      <Section id="privacy" title="11. Privacy (summary)">
+      <Section id="privacy" title="13. Privacy (summary)">
         <p>
           We collect the account information you provide (name, email,
           password — stored only as a hash), your portfolio entries, and
@@ -295,7 +355,7 @@ export default function TermsPage() {
         </p>
       </Section>
 
-      <Section id="regulatory" title="12. Regulatory Status">
+      <Section id="regulatory" title="14. Regulatory Status">
         <p>
           EquityZoom is{' '}
           <span className="text-ink font-medium">
@@ -315,7 +375,7 @@ export default function TermsPage() {
         </p>
       </Section>
 
-      <Section id="contact" title="13. Contact">
+      <Section id="contact" title="15. Contact">
         <p>
           Questions about these terms or a disclosure concern: contact
           the operator through the channels listed on the platform.
