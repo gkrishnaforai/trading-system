@@ -236,3 +236,39 @@ def test_pooled_fund_maps_to_fund_raise(monkeypatch):
     # product wants sourcing only; FUND_RAISE offers acquisition →
     # no play → zero pairs
     assert out["pairs"] == 0 and out["written"] == 0
+
+
+def test_product_scope_filter():
+    m = P._matches_product
+    o = dict(_OFFERING)
+    # unconstrained product takes everything
+    assert m(o, {})
+    # industries
+    assert m(o, {"industries": ["Manufacturing"]})
+    assert not m(o, {"industries": ["Technology"]})
+    # states (case-insensitive)
+    assert m(o, {"states": ["ca", "NY"]})
+    assert not m(o, {"states": ["NY"]})
+    # min raise floor — KNOWN small raise filtered
+    assert m(o, {"min_sold": 1e6})
+    assert not m(o, {"min_sold": 10e6})
+    # unknown sold passes the floor (only KNOWN-below is filtered)
+    assert m(dict(o, amount_sold=None), {"min_sold": 10e6})
+
+
+def test_scoped_product_skips_offering(monkeypatch):
+    """An out-of-coverage offering never reaches the LLM — the
+    product's industries gate at generation, not just display."""
+    called = []
+    monkeypatch.setattr(
+        "app.llm.client.llm_completion",
+        lambda *a, **kw: (called.append(1), _resp(
+            '{"angle": "x", "quote": null}'))[1])
+    db = FormdDB(products=[dict(_PRODUCT,
+                               industries=["Technology"])],
+                 offerings=[_OFFERING])
+    import app.database
+    monkeypatch.setattr(app.database, "db", db)
+    out = P.run()
+    assert out["pairs"] == 0 and out["written"] == 0
+    assert not called

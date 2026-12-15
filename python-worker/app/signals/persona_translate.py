@@ -121,6 +121,26 @@ def _llm_angle(trigger: dict, product: dict, play: str,
     return angle, quote or None, model
 
 
+def _matches_product(o: dict, p: dict) -> bool:
+    """Product-scope filter — a product declares its coverage
+    (industries/states/raise floor) and the translator only spends
+    LLM pairs on offerings inside it. NULL field = unconstrained.
+    The same shape re-applies at feed-read so a settings edit
+    narrows the seat's list instantly."""
+    inds = p.get("industries") or None
+    if inds and o.get("industry_group") not in inds:
+        return False
+    sts = p.get("states") or None
+    if sts and (o.get("state_or_country") or "").upper() \
+            not in [s.upper() for s in sts]:
+        return False
+    floor = p.get("min_sold")
+    sold = o.get("amount_sold")
+    if floor and sold is not None and float(sold) < float(floor):
+        return False
+    return True
+
+
 def _formd_pseudo(offering: dict) -> tuple[dict, dict]:
     """Shape a Form D offering into the trigger+context pair
     _llm_angle expects — the structured fields ARE the evidence;
@@ -191,7 +211,8 @@ def run(*, days: int = 7, max_pairs: int = _MAX_PAIRS) -> dict:
     days = int(cfg.get("persona.days") or days)
     max_pairs = int(cfg.get("persona.max_pairs") or max_pairs)
     products = db.execute_query(
-        "SELECT id, user_id, vertical, product_desc, play_types"
+        "SELECT id, user_id, vertical, product_desc, play_types,"
+        " industries, states, min_sold"
         " FROM subscriber_products WHERE active") or []
     if not products:
         return {"status": "no_products"}
@@ -259,6 +280,8 @@ def run(*, days: int = 7, max_pairs: int = _MAX_PAIRS) -> dict:
         for p in products:
             if pairs >= max_pairs:
                 break
+            if not _matches_product(o, p):
+                continue            # out of this seat's coverage
             play = _pick_play(pseudo["category"],
                               p.get("play_types") or [])
             key = f"fd:{o['accn']}|{p['id']}"

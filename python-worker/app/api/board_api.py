@@ -7922,10 +7922,14 @@ async def business_leadership(limit: int = 40):
 @router.get("/business/products")
 async def business_products():
     from app.database import db
-    return {"items": db.execute_query(
+    items = db.execute_query(
         "SELECT id, user_id, vertical, product_desc, play_types,"
-        " active, created_at FROM subscriber_products"
-        " ORDER BY created_at DESC") or []}
+        " industries, states, min_sold, active, created_at"
+        " FROM subscriber_products ORDER BY created_at DESC") or []
+    industries = [r["i"] for r in (db.execute_query(
+        "SELECT DISTINCT industry_group AS i FROM form_d_offerings"
+        " WHERE industry_group IS NOT NULL ORDER BY i") or [])]
+    return {"items": items, "industries": industries}
 
 
 @router.post("/business/products")
@@ -7939,11 +7943,22 @@ async def business_product_create(body: dict):
     if not vertical or not desc or not plays:
         raise HTTPException(
             400, "vertical, product_desc and >=1 play_type required")
+    inds = _str_list(body.get("industries"), 60)
+    sts = [s.upper() for s in _str_list(body.get("states"), 4)]
+    ms = body.get("min_sold")
     db.execute_update(
         "INSERT INTO subscriber_products (user_id, vertical,"
-        " product_desc, play_types) VALUES (:u,:v,:d,:p)",
-        {"u": uid, "v": vertical, "d": desc, "p": plays})
+        " product_desc, play_types, industries, states, min_sold)"
+        " VALUES (:u,:v,:d,:p,:i,:s,:m)",
+        {"u": uid, "v": vertical, "d": desc, "p": plays,
+         "i": inds or None, "s": sts or None,
+         "m": float(ms) if ms else None})
     return {"ok": True}
+
+
+def _str_list(v, maxlen: int) -> list[str]:
+    return [str(x).strip()[:maxlen] for x in (v or [])
+            if str(x).strip()]
 
 
 @router.put("/business/products/{pid}")
@@ -7964,6 +7979,17 @@ async def business_product_update(pid: int, body: dict):
         if not plays:
             raise HTTPException(400, "needs >=1 valid play_type")
         sets.append("play_types=:p"); p["p"] = plays
+    if "industries" in body:
+        sets.append("industries=:i")
+        p["i"] = _str_list(body["industries"], 60) or None
+    if "states" in body:
+        sets.append("states=:s")
+        p["s"] = [x.upper() for x in
+                  _str_list(body["states"], 4)] or None
+    if "min_sold" in body:
+        sets.append("min_sold=:m")
+        ms = body["min_sold"]
+        p["m"] = float(ms) if ms else None
     if not sets:
         raise HTTPException(400, "nothing to update")
     res = db.execute_update(

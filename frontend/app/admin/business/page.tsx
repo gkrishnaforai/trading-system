@@ -1,7 +1,7 @@
 import { requireAdmin } from '@/lib/auth'
 import { businessOverview, businessTriggers, businessFormD,
-         businessLeadership, businessProducts, businessConfig,
-         jobCatalog, type JobRow } from '@/lib/admin'
+         businessLeadership, businessProducts, businessIndustries,
+         businessConfig, jobCatalog, type JobRow } from '@/lib/admin'
 import { JobActions } from '@/components/admin-jobs'
 import { ProductManager, BusinessConfigForm, BackfillKick,
          CompanyBrowser } from '@/components/admin-business'
@@ -62,13 +62,14 @@ function BizJobRow({ j }: { j: JobRow }) {
 }
 
 async function BusinessContent() {
-  const [ov, trigs, formd, leaders, products, cfg, jobs] =
+  const [ov, trigs, formd, leaders, products, inds, cfg, jobs] =
     await Promise.all([
       safe(businessOverview(), null),
       safe(businessTriggers(40), []),
       safe(businessFormD(40), []),
       safe(businessLeadership(40), []),
       safe(businessProducts(), []),
+      safe(businessIndustries(), []),
       safe(businessConfig(), null),
       safe(jobCatalog(), []),
     ])
@@ -133,7 +134,7 @@ async function BusinessContent() {
       <DeckSection title="subscriber products"
         right={<span className="font-mono text-[10px] text-faint">
           persona translate targets</span>}>
-        <ProductManager items={products} />
+        <ProductManager items={products} industries={inds} />
       </DeckSection>
 
       <DeckSection title="signal triggers — 30d"

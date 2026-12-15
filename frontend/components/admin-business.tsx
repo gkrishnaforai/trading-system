@@ -11,14 +11,45 @@ const btnCls =
   'rounded-md border border-accent px-2 py-1 text-[11px] font-medium ' +
   'text-accent hover:bg-accent/10 disabled:opacity-40'
 
+/** Niche presets — the showcase verticals, each with the pitch
+    description that makes the angle LLM write in their language. */
+const VERTICAL_PRESETS: Record<string, { label: string; desc: string }> = {
+  recruiting: {
+    label: 'Recruiting / exec search',
+    desc: 'retained executive search and staffing placements',
+  },
+  insurance: {
+    label: 'Insurance — D&O/EPLI',
+    desc: 'commercial insurance — D&O, EPLI, benefits programs',
+  },
+  commercial_real_estate: {
+    label: 'Commercial real estate',
+    desc: 'office/industrial leasing and tenant representation',
+  },
+  law: {
+    label: 'Corporate law',
+    desc: 'securities and M&A counsel for private companies',
+  },
+  accounting: {
+    label: 'Accounting / audit',
+    desc: 'audit readiness and outsourced accounting services',
+  },
+}
+
 /** Subscriber product registry — the persona_translate targeting
-    surface. A product = vertical + what you sell + which plays
-    (client acquisition vs talent sourcing) you want angles for. */
-export function ProductManager({ items }: { items: BizProduct[] }) {
+    surface. A product = vertical + what you sell + coverage
+    (industries/states/raise floor) + which plays it wants. */
+export function ProductManager({ items, industries }: {
+  items: BizProduct[]
+  industries: string[]
+}) {
   const router = useRouter()
   const [vertical, setVertical] = useState('recruiting')
   const [desc, setDesc] = useState('')
   const [plays, setPlays] = useState<string[]>(['acquisition', 'sourcing'])
+  const [covInds, setCovInds] = useState<string[]>([])
+  const [covStates, setCovStates] = useState('')
+  const [minSold, setMinSold] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [msg, setMsg] = useState('')
 
@@ -46,6 +77,10 @@ export function ProductManager({ items }: { items: BizProduct[] }) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         vertical, product_desc: desc, play_types: plays,
+        industries: covInds,
+        states: covStates.split(',').map((s) => s.trim())
+          .filter(Boolean),
+        min_sold: minSold ? Number(minSold) : null,
       }),
     }))
   const toggle = (p: BizProduct) => act(`t${p.id}`, () =>
@@ -62,8 +97,17 @@ export function ProductManager({ items }: { items: BizProduct[] }) {
       <div className="grid grid-cols-12 items-end gap-3 border-b border-hairline pb-3">
         <label className="col-span-4 md:col-span-2">
           <span className="text-[11px] text-faint">vertical</span>
-          <input value={vertical} onChange={(e) => setVertical(e.target.value)}
-            className={`mt-0.5 w-full ${inputCls}`} />
+          <select value={vertical}
+            onChange={(e) => {
+              setVertical(e.target.value)
+              const preset = VERTICAL_PRESETS[e.target.value]
+              if (preset && !desc) setDesc(preset.desc)
+            }}
+            className={`mt-0.5 w-full ${inputCls}`}>
+            {Object.entries(VERTICAL_PRESETS).map(([k, v]) => (
+              <option key={k} value={k}>{v.label}</option>
+            ))}
+          </select>
         </label>
         <label className="col-span-8 md:col-span-6">
           <span className="text-[11px] text-faint">what you sell (goes verbatim into the angle prompt)</span>
@@ -85,6 +129,48 @@ export function ProductManager({ items }: { items: BizProduct[] }) {
             disabled={busy === 'new' || !desc.trim() || !plays.length}
             className={btnCls}>add</button>
         </div>
+        <div className="col-span-12 flex flex-wrap items-end gap-4 pt-1">
+          <div>
+            <span className="text-[11px] text-faint">
+              industries <span className="text-faint/70">(blank = all)</span>
+            </span>
+            <div className="mt-0.5 flex max-w-lg flex-wrap gap-x-3 gap-y-1">
+              {industries.slice(0, 12).map((i) => (
+                <label key={i}
+                  className="flex cursor-pointer items-center gap-1 font-mono text-[9px] text-muted">
+                  <input type="checkbox" checked={covInds.includes(i)}
+                    onChange={(e) => setCovInds(e.target.checked
+                      ? [...covInds, i]
+                      : covInds.filter((x) => x !== i))}
+                    className="accent-accent" />
+                  {i}
+                </label>
+              ))}
+              {!industries.length && (
+                <span className="font-mono text-[9px] text-faint">
+                  none yet — backfill first</span>
+              )}
+            </div>
+          </div>
+          <label>
+            <span className="text-[11px] text-faint">
+              states <span className="text-faint/70">(blank = all)</span>
+            </span>
+            <input value={covStates}
+              onChange={(e) => setCovStates(e.target.value)}
+              placeholder="CA,NY"
+              className={`mt-0.5 block w-24 ${inputCls}`} />
+          </label>
+          <label>
+            <span className="text-[11px] text-faint">
+              min raise <span className="text-faint/70">($)</span>
+            </span>
+            <input value={minSold}
+              onChange={(e) => setMinSold(e.target.value)}
+              placeholder="1000000"
+              className={`mt-0.5 block w-28 ${inputCls}`} />
+          </label>
+        </div>
       </div>
       {items.map((p) => (
         <div key={p.id} className="grid grid-cols-12 items-center gap-3 py-2">
@@ -95,6 +181,15 @@ export function ProductManager({ items }: { items: BizProduct[] }) {
           </div>
           <div className="col-span-6 md:col-span-2 font-mono text-[10px] text-faint">
             {(p.play_types ?? []).join(' + ')}
+            {(!!p.industries?.length || !!p.states?.length || p.min_sold) && (
+              <div className="pt-0.5 text-faint/80">
+                {[
+                  p.industries?.length ? `${p.industries.length} ind` : null,
+                  p.states?.length ? p.states.join(',') : null,
+                  p.min_sold ? `≥$${(Number(p.min_sold) / 1e6).toFixed(1)}M` : null,
+                ].filter(Boolean).join(' · ')}
+              </div>
+            )}
           </div>
           <div className="col-span-6 md:col-span-3 flex items-center justify-end gap-2">
             <button onClick={() => toggle(p)} disabled={busy === `t${p.id}`}

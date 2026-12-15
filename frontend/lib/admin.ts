@@ -434,6 +434,9 @@ export type BizProduct = {
   vertical?: string
   product_desc?: string
   play_types?: string[]
+  industries?: string[] | null
+  states?: string[] | null
+  min_sold?: number | null
   active?: boolean
   created_at?: string
 }
@@ -481,6 +484,12 @@ export async function businessProducts(): Promise<BizProduct[]> {
   const j = await getRaw<{ items?: BizProduct[] }>(
     '/api/v1/board/business/products', { fresh: true })
   return j?.items ?? []
+}
+
+export async function businessIndustries(): Promise<string[]> {
+  const j = await getRaw<{ industries?: string[] }>(
+    '/api/v1/board/business/products', { fresh: true })
+  return j?.industries ?? []
 }
 
 export async function businessConfig(): Promise<BizConfig | null> {

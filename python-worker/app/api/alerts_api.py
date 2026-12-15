@@ -69,16 +69,35 @@ async def alert_feed(
                 " FROM form_d_offerings"
                 " WHERE industry_group IS NOT NULL"
                 " GROUP BY industry_group ORDER BY n DESC LIMIT 15")]
-        ind_sql = " AND detail->>'industry' = :ind" if ind else ""
-        p = {"n": limit}
+        ind_sql = " AND ai.detail->>'industry' = :ind" if ind else ""
+        p = {"n": limit, "u": uid}
         if ind:
             p["ind"] = ind
+        # the raise stream is seat-scoped too: an item surfaces only
+        # if it matches SOME active product's coverage (NULL filter
+        # field = unconstrained) — settings narrow leads, never widen
         out["formd"] = await asyncio.to_thread(
             db.execute_query,
-            "SELECT id, symbol, event_type, title, detail,"
-            " source_timestamp, created_at FROM alert_items"
-            f" WHERE event_type = 'form_d'{ind_sql}"
-            " ORDER BY created_at DESC LIMIT :n", p)
+            "SELECT ai.id, ai.symbol, ai.event_type, ai.title,"
+            " ai.detail, ai.source_timestamp, ai.created_at,"
+            " fo.industry_group, fo.city, fo.state_or_country,"
+            " fo.amount_sold, fo.phone, fo.related_persons,"
+            " i.website, i.verified"
+            " FROM alert_items ai"
+            " LEFT JOIN form_d_offerings fo"
+            "   ON fo.accn = ai.detail->>'accn'"
+            " LEFT JOIN form_d_issuers i ON i.cik = fo.cik"
+            f" WHERE ai.event_type = 'form_d'{ind_sql}"
+            " AND EXISTS ("
+            "   SELECT 1 FROM subscriber_products sp"
+            "   WHERE sp.user_id = :u AND sp.active"
+            "   AND (sp.industries IS NULL"
+            "        OR fo.industry_group = ANY(sp.industries))"
+            "   AND (sp.states IS NULL"
+            "        OR fo.state_or_country = ANY(sp.states))"
+            "   AND (sp.min_sold IS NULL OR fo.amount_sold IS NULL"
+            "        OR fo.amount_sold >= sp.min_sold))"
+            " ORDER BY ai.created_at DESC LIMIT :n", p)
         # industry filter types only Form D personas (trigger-source
         # angles are public companies — outside the Form D taxonomy —
         # and stay visible: they're the named-person product)
@@ -92,14 +111,27 @@ async def alert_feed(
             " coalesce(st.symbol, fo.issuer_name) AS symbol,"
             " coalesce(st.category, 'funding') AS category,"
             " st.rule_id, st.severity,"
-            " coalesce(st.accn, pa.form_d_accn) AS accn"
+            " coalesce(st.accn, pa.form_d_accn) AS accn,"
+            " fo.phone, fo.city, fo.state_or_country,"
+            " fo.amount_sold, fo.related_persons,"
+            " i.website, i.verified"
             " FROM persona_alerts pa"
             " JOIN subscriber_products sp ON sp.id = pa.product_id"
             " LEFT JOIN signal_triggers st ON st.id = pa.trigger_id"
             " LEFT JOIN form_d_offerings fo"
             "   ON fo.accn = pa.form_d_accn"
+            " LEFT JOIN form_d_issuers i ON i.cik = fo.cik"
             " WHERE sp.user_id = :u AND sp.active"
-            " AND sp.vertical = ANY(:classes)" + pind +
+            " AND sp.vertical = ANY(:classes)"
+            # read-time re-filter: a settings change narrows the
+            # feed instantly even for angles generated earlier
+            " AND (pa.source <> 'formd' OR ("
+            "   (sp.industries IS NULL"
+            "    OR fo.industry_group = ANY(sp.industries))"
+            "   AND (sp.states IS NULL"
+            "    OR fo.state_or_country = ANY(sp.states))"
+            "   AND (sp.min_sold IS NULL OR fo.amount_sold IS NULL"
+            "        OR fo.amount_sold >= sp.min_sold)))" + pind +
             " ORDER BY pa.created_at DESC LIMIT :n",
             {"u": uid, "classes": biz, "n": limit,
              **({"ind": ind} if ind else {})})

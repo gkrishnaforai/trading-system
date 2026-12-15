@@ -8,6 +8,11 @@ import { useEffect, useState } from 'react'
     renders is decided server-side by the seat's alert_classes — the
     component just displays what the feed returned. */
 
+type RelatedPerson = {
+  name?: string
+  relationships?: string[]
+}
+
 type PersonaAlert = {
   id: number
   play_type?: string
@@ -20,6 +25,15 @@ type PersonaAlert = {
   category?: string
   rule_id?: string
   severity?: string
+  source?: string
+  accn?: string | null
+  phone?: string | null
+  city?: string | null
+  state_or_country?: string | null
+  amount_sold?: number | null
+  related_persons?: RelatedPerson[] | null
+  website?: string | null
+  verified?: boolean | null
   created_at?: string
 }
 
@@ -30,7 +44,17 @@ type FormDItem = {
     issuer?: string; industry?: string; sold?: number | null
     geo?: string | null; persons?: string[]
     investors?: number | null; pooled?: boolean
+    accn?: string
   } | null
+  // contact surface — joined live from the offering + issuer rows
+  industry_group?: string | null
+  city?: string | null
+  state_or_country?: string | null
+  amount_sold?: number | null
+  phone?: string | null
+  related_persons?: RelatedPerson[] | null
+  website?: string | null
+  verified?: boolean | null
   source_timestamp?: string
   created_at?: string
 }
@@ -65,6 +89,39 @@ const fmtM = (v?: number | null) =>
   v == null ? '' : v >= 1e9 ? `$${(v / 1e9).toFixed(1)}B`
     : v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${Math.round(v / 1e3)}K`
 
+/** The act-on-it block: named officers/directors + phone + site.
+    Everything a rep needs to dial from the alert itself. */
+function ContactLine({ persons, phone, website, verified }: {
+  persons?: RelatedPerson[] | null
+  phone?: string | null
+  website?: string | null
+  verified?: boolean | null
+}) {
+  const named = (persons ?? [])
+    .filter((p) => p?.name)
+    .slice(0, 3)
+    .map((p) => {
+      const role = (p.relationships ?? [])[0]
+      return role ? `${p.name} (${role})` : p.name!
+    })
+  if (!named.length && !phone && !website) return null
+  return (
+    <div className="pt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px]">
+      <span className="text-faint">contact</span>
+      {named.map((n) => (
+        <span key={n} className="text-accent">{n}</span>
+      ))}
+      {phone && <span className="font-mono text-muted">{phone}</span>}
+      {website && (
+        <a href={`https://${website}`} target="_blank" rel="noreferrer"
+          className="font-mono text-muted hover:text-accent">
+          {website}{!verified && ' ·unverified'}
+        </a>
+      )}
+    </div>
+  )
+}
+
 function PersonaRow({ a }: { a: PersonaAlert }) {
   return (
     <div className="py-3">
@@ -93,6 +150,12 @@ function PersonaRow({ a }: { a: PersonaAlert }) {
           “{a.quote}”
         </div>
       )}
+      <ContactLine
+        persons={a.source === 'formd' ? a.related_persons
+          : a.person_name ? [{ name: a.person_name,
+                               relationships: [a.person_title ?? ''] }]
+          : null}
+        phone={a.phone} website={a.website} verified={a.verified} />
     </div>
   )
 }
@@ -123,6 +186,8 @@ function FormDRow({ a }: { a: FormDItem }) {
           {d.persons.join(' · ')}
         </div>
       )}
+      <ContactLine persons={a.related_persons} phone={a.phone}
+        website={a.website} verified={a.verified} />
     </div>
   )
 }
