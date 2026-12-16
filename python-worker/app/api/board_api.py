@@ -957,11 +957,22 @@ async def _j_sec_incremental(params: Optional[dict] = None) -> dict:
     if scoped:
         fresh = symbols
     else:
+        # fresh = obligation closures ∪ actual period filings — the
+        # obligations gate alone misses symbols whose obligation was
+        # never projected or was marked exempt/overdue; a 10-Q/10-K
+        # in the event log is ground truth. The 2-day window also
+        # catches companyfacts' 24-72h lag behind the filing date.
         fresh = [r["symbol"] for r in (db.execute_query(
             "SELECT DISTINCT symbol FROM expected_filing_obligations"
             " WHERE status='filed'"
-            "   AND updated_at > now() - interval '1 day'") or [])]
-        fresh = fresh[:40]
+            "   AND updated_at > now() - interval '1 day'"
+            " UNION SELECT DISTINCT e.symbol"
+            "   FROM edgar_filings f"
+            "   JOIN edgar_entities e ON e.cik = f.cik"
+            "  WHERE f.form IN ('10-Q','10-K','10-Q/A','10-K/A')"
+            "    AND f.filing_date > CURRENT_DATE - 2"
+            "    AND e.symbol IS NOT NULL") or [])]
+        fresh = fresh[:60]
     out["fresh_symbols"] = fresh
     if fresh:
         out["facts"] = await asyncio.to_thread(edgar_facts.run, fresh)
@@ -7292,6 +7303,80 @@ async def company_health_symbol(sym: SymPath, quarters: int = 8,
         " FROM financial_ratios WHERE symbol=%s"
         " AND data_source='sec_edgar'"
         " ORDER BY fiscal_date_ending DESC LIMIT %s", [s, n])
+
+    # heal-on-view — a batch-stale or untracked symbol otherwise
+    # waits for the weekend batch (or never loads, if it isn't in
+    # the tracked universe). The same fresh chain, scoped to this
+    # name, runs inline once: facts → resolve → health → reselect.
+    # ~130d = comfortably past a quarterly cadence.
+    newest = income[0]["period"] if income else None
+    stale = newest is None or (
+        (date.today() - newest).days > 130
+        if hasattr(newest, "year") else True)
+    if stale:
+        try:
+            from app.signals import (edgar_facts, edgar_resolver,
+                                     company_health)
+            await asyncio.to_thread(edgar_facts.load_symbol, db, s)
+            await asyncio.to_thread(edgar_resolver.run, [s])
+            await asyncio.to_thread(company_health.run, [s])
+            journal = await asyncio.to_thread(
+                _q,
+                "SELECT " + _HEALTH_COLS
+                + " FROM company_health_quarterly WHERE symbol=%s"
+                " AND NOT superseded"
+                " ORDER BY period_end DESC LIMIT %s", [s, n * 3])
+            income = await asyncio.to_thread(
+                _q,
+                "SELECT fiscal_date_ending AS period, total_revenue,"
+                " gross_profit, operating_income, net_income,"
+                " research_and_development, interest_expense"
+                " FROM income_statements WHERE symbol=%s"
+                " AND data_source='sec_edgar'"
+                " ORDER BY fiscal_date_ending DESC LIMIT %s",
+                [s, n])
+            balance = await asyncio.to_thread(
+                _q,
+                "SELECT fiscal_date_ending AS period, total_assets,"
+                " total_liabilities, total_shareholder_equity,"
+                " cash_and_cash_equivalents, short_term_investments,"
+                " long_term_debt, net_receivables, inventory"
+                " FROM balance_sheets WHERE symbol=%s"
+                " AND data_source='sec_edgar'"
+                " ORDER BY fiscal_date_ending DESC LIMIT %s",
+                [s, n])
+            cashflow = await asyncio.to_thread(
+                _q,
+                "SELECT fiscal_date_ending AS period,"
+                " operating_cash_flow, investing_cash_flow,"
+                " financing_cash_flow, free_cash_flow,"
+                " capital_expenditures, accounts_receivable,"
+                " net_income"
+                " FROM cash_flow_statements WHERE symbol=%s"
+                " AND data_source='sec_edgar'"
+                " ORDER BY fiscal_date_ending DESC LIMIT %s",
+                [s, n])
+            ratios = await asyncio.to_thread(
+                _q,
+                "SELECT fiscal_date_ending AS period, roe, roa, roic,"
+                " debt_to_equity, current_ratio,"
+                " days_sales_outstanding, gross_profit_margin,"
+                " operating_margin, net_profit_margin"
+                " FROM financial_ratios WHERE symbol=%s"
+                " AND data_source='sec_edgar'"
+                " ORDER BY fiscal_date_ending DESC LIMIT %s",
+                [s, n])
+            seen, quarters_j = set(), []
+            for r in journal:
+                pe = str(r["period_end"])
+                if pe in seen:
+                    continue
+                seen.add(pe)
+                quarters_j.append(r)
+                if len(quarters_j) >= n:
+                    break
+        except Exception as exc:                       # noqa: BLE001
+            logger.warning("health heal-on-view %s: %s", s, exc)
 
     filings = []
     ent = await asyncio.to_thread(
