@@ -107,6 +107,11 @@ def _mark(job: str, run_id: str = "", **kw):
             {"n": job, "d": dur, "e": (kw.get("error") or "")[:500]
              or None,
              "r": payload, "rid": rid})
+        # mistake ledger — every failure joins an error class; a
+        # remediated class that recurs reopens as a regression
+        if kw.get("error"):
+            from app.observability import error_registry
+            error_registry.record(job, kw["error"])
     except Exception as exc:
         # silent ledger failure hid a missing column for days once —
         # log it; the job result itself is already in memory
@@ -5129,6 +5134,37 @@ async def job_failures(hours: float = 24, limit: int = 50):
         " ORDER BY ran_at DESC LIMIT :n",
         {"h": hours, "n": min(limit, 200)})
     return {"failures": rows, "hours": hours}
+
+
+@router.get("/jobs/error-classes")
+async def error_classes(status: str | None = "open",
+                        hours: int = 0, limit: int = 100):
+    """The mistake ledger — error CLASSES (not individual failures)
+    ranked regressions-first. 'open' is the structural-debt queue:
+    fix the root cause + pin the boundary, then mark remediated with
+    the commit/test/rule reference. A remediated class that recurs
+    reopens itself with regressed++ — the fix wasn't structural.
+    ?status=remediated|ignored|open, omit for all."""
+    from app.observability import error_registry as er
+    return {"classes": await asyncio.to_thread(
+        er.classes, status, limit, hours)}
+
+
+@router.post("/jobs/error-classes/{signature}/status")
+async def error_class_status(signature: str, body: dict):
+    """Close or reopen an error class. status='remediated' REQUIRES a
+    remediation reference (commit sha / test / rule) — the link is
+    the structural-fix contract; a bare 'fixed' is a band-aid and is
+    refused."""
+    from app.observability import error_registry as er
+    ok = await asyncio.to_thread(
+        er.set_status, signature, body.get("status") or "",
+        body.get("remediation"))
+    if not ok:
+        raise HTTPException(
+            400, "bad status, unknown signature, or 'remediated' "
+            "without a remediation reference")
+    return {"ok": True}
 
 
 @router.get("/perf")

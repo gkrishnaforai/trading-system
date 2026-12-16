@@ -19,6 +19,31 @@ rules → engineering charter → compliance rules.
 - When a bug class is found twice, stop patching instances — close
   the class (rule + enforcement), so it cannot recur.
 
+### Mistake ledger — every error becomes a structural fix or stays
+on the queue (harness engineering, enforced)
+- Every scheduled-job failure is journaled into `error_signatures`
+  as an error CLASS (`job|error_class|normalized_template` — volatile
+  params stripped, so the same mistake on different inputs is one
+  class). `GET /admin/jobs/error-classes` is the structural-debt
+  queue, ranked regressions-first.
+- Workflow when fixing a bug: (1) find the signature on the queue;
+  (2) fix the ROOT CAUSE — if the class is only preventable by
+  changing the architecture (schema, boundary, validation seam,
+  contract), change the architecture and say so in the commit; never
+  normalize a workaround; (3) pin the fix with a test or enforcement
+  rule; (4) mark the class `remediated` WITH the commit/test/rule
+  reference — the API refuses `remediated` without one, because a
+  bare "fixed" is a band-aid.
+- If the signature recurs after `remediated`, the system flips it
+  back to `open` and increments `regressed` — a regression outranks
+  every new error and means the fix wasn't structural. Reopen the
+  class, don't just re-patch.
+- Agents feed the same ledger — a recurring tool/LLM misuse becomes
+  a rule in the environment (skill doc, validator, or code guard),
+  not a one-off prompt apology.
+- `ignored` is for genuinely transient external noise (provider 5xx)
+  — using it to silence a real class is itself a doctrine violation.
+
 ## Before building anything new — check the service catalog
 - ALWAYS run the DRY check first: `GET /admin/service-catalog` (or
   read `app/service_catalog.py`) inventories every `app/services`
