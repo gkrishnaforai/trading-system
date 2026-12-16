@@ -291,6 +291,57 @@ async function Report({
         </Section>
       )}
 
+      {/* SEC advisor brief — the deterministic filing layer */}
+      {r.sec_brief && (r.sec_brief.sections ?? []).length > 0 && (
+        <Section
+          title={`SEC brief — what the ${r.sec_brief.form || 'filing'} actually says`}
+          subtitle={r.sec_brief.filing_date
+            ? `filed ${r.sec_brief.filing_date}` : undefined}
+          defaultOpen>
+          <div className="pb-2 text-[10px] font-mono text-faint">
+            {r.sec_brief.headline}
+            {r.sec_brief.url && (
+              <>
+                {' · '}
+                <a href={r.sec_brief.url} target="_blank"
+                   rel="noopener noreferrer"
+                   className="text-muted hover:text-fg underline">
+                  filing ↗
+                </a>
+              </>
+            )}
+          </div>
+          <div className="space-y-3">
+            {(r.sec_brief.sections ?? []).map((s, i) => (
+              <div key={i}>
+                <div className={`text-[10px] uppercase tracking-widest pb-1 ${
+                  s.title === 'Watch' ? 'text-caution' : 'text-faint'}`}>
+                  {s.title}
+                </div>
+                <ul className="space-y-1 text-sm text-muted">
+                  {(s.lines ?? []).map((l, j) => (
+                    <li key={j} className={
+                      s.title === 'Watch' ? 'text-caution' : ''}>
+                      {l}
+                    </li>
+                  ))}
+                </ul>
+                {(s.quotes ?? []).map((qt, j) => (
+                  <p key={`q${j}`}
+                     className="pt-1 text-xs text-faint italic leading-relaxed">
+                    “{String(qt).slice(0, 260)}”
+                  </p>
+                ))}
+              </div>
+            ))}
+          </div>
+          <div className="pt-3 text-[10px] font-mono text-faint">
+            deterministic — metric lines from canonical statements,
+            flags are verbatim filing sentences
+          </div>
+        </Section>
+      )}
+
       {/* guidance drivers */}
       {(r.guidance_drivers ?? []).length > 0 && (
         <Section title="Guidance — named drivers" defaultOpen>

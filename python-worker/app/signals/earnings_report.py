@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
@@ -590,8 +590,63 @@ def recent(days: int = 30) -> list[dict]:
         {"d": days})]
 
 
+def _sec_brief(sym: str, day: date) -> Optional[dict]:
+    """The deterministic filing brief for this print — read-time
+    attach so every journaled version gains the SEC layer once a
+    snapshot exists. Lazily composes from edgar_filings when the
+    watch job hasn't briefed the filing yet."""
+    rows = _q(
+        "SELECT form, filing_date::text AS filing_date, brief"
+        " FROM filing_snapshots WHERE symbol=:s"
+        "   AND filing_date BETWEEN :d0 AND :d1"
+        " ORDER BY CASE WHEN form IN ('10-Q','10-K') THEN 0 ELSE 1"
+        "          END, filing_date ASC LIMIT 1",
+        {"s": sym, "d0": day - timedelta(days=3),
+         "d1": day + timedelta(days=15)})
+    if rows:
+        b = _j(rows[0].get("brief")) or {}
+        b["form"] = rows[0]["form"]
+        b["filing_date"] = rows[0]["filing_date"]
+        return b if b.get("sections") else None
+    try:
+        from app.database import db
+        from app.signals import filing_snapshot
+        filings = _q(
+            "SELECT f.accession_number, f.form, f.filing_date,"
+            " f.report_period, f.items, f.primary_document,"
+            " f.document_url, f.cik"
+            " FROM edgar_filings f"
+            " JOIN edgar_entities e ON e.cik = f.cik"
+            " WHERE e.symbol=:s"
+            "   AND f.form IN ('8-K','8-K/A','10-Q','10-Q/A','10-K',"
+            "                '6-K')"
+            "   AND f.filing_date BETWEEN :d0 AND :d1"
+            "   AND NOT EXISTS (SELECT 1 FROM filing_snapshots fs"
+            "                  WHERE fs.accn = f.accession_number)"
+            " ORDER BY f.filing_date ASC LIMIT 2",
+            {"s": sym, "d0": day - timedelta(days=3),
+             "d1": day + timedelta(days=15)})
+        for f in filings:
+            b = filing_snapshot.build(db, sym, f)
+            if b:
+                b["form"] = f["form"]
+                b["filing_date"] = str(f["filing_date"])
+                return b
+    except Exception as exc:                           # noqa: BLE001
+        logger.debug("sec brief lazy-build %s: %s", sym, exc)
+    return None
+
+
 def _shape(row: dict) -> dict:
     row["earnings_date"] = str(row["earnings_date"])
     row["created_at"] = str(row["created_at"])
     row["report"] = _j(row.get("report")) or {}
+    try:
+        brief = _sec_brief(row.get("symbol") or "",
+                           date.fromisoformat(row["earnings_date"]))
+        if brief:
+            row["report"]["sec_brief"] = brief
+    except Exception as exc:                           # noqa: BLE001
+        logger.debug("sec brief attach %s: %s",
+                     row.get("symbol"), exc)
     return row

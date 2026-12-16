@@ -696,6 +696,17 @@ export type EarningsReport = {
       verdict?: string | null
       report_version?: number | null
     }>
+    sec_brief?: {
+      headline?: string
+      form?: string
+      filing_date?: string
+      url?: string | null
+      sections?: Array<{
+        title?: string
+        lines?: string[]
+        quotes?: string[]
+      }>
+    } | null
     version?: number
   }
 }
