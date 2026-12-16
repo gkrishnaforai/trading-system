@@ -988,6 +988,53 @@ async def _j_sec_incremental(params: Optional[dict] = None) -> dict:
     return out
 
 
+async def _j_earnings_sec_watch(params: Optional[dict] = None) -> dict:
+    """Earnings-day SEC watch — the earnings calendar IS the
+    schedule: symbols with a print today (or inside the ±N-day lag
+    window for provider dates that haven't rolled) get a
+    submissions poll every 30m during US hours. New 8-K/10-Q rows
+    fire the fresh chain scoped to just those names, plus the
+    deterministic filing snapshot — a 5pm print is in the system
+    within ~30m of EDGAR acceptance, not the next nightly pass.
+    params.days widens the window (kick/test); params.symbols
+    scopes it explicitly."""
+    from app.signals import (edgar_filings_scan, edgar_facts,
+                             edgar_resolver, company_health,
+                             filing_snapshot)
+    from app.database import db
+    p = params or {}
+    days = max(0, min(int(p.get("days", 2)), 10))
+    symbols = _scope_symbols(params)
+    if not symbols:
+        symbols = [r["symbol"] for r in await asyncio.to_thread(
+            db.execute_query,
+            "SELECT DISTINCT symbol FROM stocks"
+            " WHERE next_earnings_date BETWEEN CURRENT_DATE - :d"
+            "   AND CURRENT_DATE", {"d": days}) or []]
+    if not symbols:
+        return {"status": "ok", "symbols": 0, "fresh": []}
+    out: dict = {"symbols": len(symbols)}
+    out["scan"] = await asyncio.to_thread(
+        edgar_filings_scan.run, symbols, False)
+    fresh = [r["symbol"] for r in (db.execute_query(
+        "SELECT DISTINCT e.symbol FROM edgar_filings f"
+        " JOIN edgar_entities e ON e.cik = f.cik"
+        " WHERE e.symbol = ANY(:s)"
+        "   AND f.form IN ('8-K','8-K/A','10-Q','10-Q/A','10-K','6-K')"
+        "   AND f.filing_date > CURRENT_DATE - :d",
+        {"s": symbols, "d": max(days, 2)}) or [])]
+    out["fresh"] = fresh
+    if fresh:
+        out["facts"] = await asyncio.to_thread(edgar_facts.run, fresh)
+        out["resolve"] = await asyncio.to_thread(edgar_resolver.run,
+                                                 fresh)
+        out["health"] = await asyncio.to_thread(company_health.run,
+                                                fresh)
+        out["snapshots"] = await asyncio.to_thread(
+            filing_snapshot.run, fresh)
+    return out
+
+
 async def _j_filing_triggers(params: Optional[dict] = None) -> dict:
     """Deterministic trigger rules over XBRL facts + 8-K items — the
     numbers-first alert layer. params.symbols scopes the sweep."""
@@ -1881,6 +1928,8 @@ JOBS: dict[str, tuple[str, Callable]] = {
                      _j_formd_enrich),
     "persona-scan":  ("Persona translator — triggers x products",
                       _j_persona_scan),
+    "sec-earnings-watch": ("Earnings-day SEC watch",
+                           _j_earnings_sec_watch),
     "sec-book-load": ("SEC history load — full EDGAR chain over book",
                       _j_sec_book_load),
     "sec-incremental": ("SEC incremental — expected-vs-loaded reconcile",
@@ -7421,12 +7470,19 @@ async def company_health_symbol(sym: SymPath, quarters: int = 8,
             " ORDER BY version DESC LIMIT 1",
             [s, quarters_j[0]["period_end"]])
     brief = brief[0] if brief else None
+    filing_brief = await asyncio.to_thread(
+        _opt, "filing_brief", _q,
+        "SELECT accn, form, filing_date, report_period, brief"
+        " FROM filing_snapshots WHERE symbol=%s"
+        " ORDER BY filing_date DESC NULLS LAST LIMIT 1", [s])
+    filing_brief = filing_brief[0] if filing_brief else None
     return {
         "symbol": s, "entity": ent[0] if ent else None,
         "health": quarters_j,
         "statements": {"income": income, "balance": balance,
                        "cash_flow": cashflow, "ratios": ratios},
         "filings": filings,
+        "filing_brief": filing_brief,
         "growth": growth, "dividends": dividends,
         "guidance": guidance, "brief": brief,
         "source": "SEC EDGAR (companyfacts + filing index)"}

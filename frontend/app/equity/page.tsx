@@ -260,6 +260,43 @@ function Guidance({ g }: { g?: CompanyHealthDetail['guidance'] }) {
   )
 }
 
+/** Filing brief — the deterministic 2-minute read. Headline +
+    advisor sections (print / quality flags / textual tells with
+    verbatim filing clips / items decoded / watch lines). No LLM —
+    every line is filed data or a verbatim quote. */
+function FilingBrief({ b }: { b: NonNullable<
+    import('@/lib/api').FilingBrief['brief']> }) {
+  return (
+    <div className="space-y-3">
+      {b.headline && (
+        <div className="text-sm font-medium text-ink">{b.headline}</div>
+      )}
+      {(b.sections ?? []).map((s) => (
+        <div key={s.title}>
+          <div className="text-[10px] uppercase tracking-wider text-faint">
+            {s.title}
+          </div>
+          <ul className="pt-1 space-y-0.5">
+            {(s.lines ?? []).map((l, i) => (
+              <li key={i} className="text-[13px] text-ink">· {l}</li>
+            ))}
+          </ul>
+          {!!s.quotes?.length && (
+            <ul className="pt-1 space-y-1">
+              {s.quotes.map((qt, i) => (
+                <li key={i}
+                  className="border-l-2 border-hairline pl-3 text-[11px] italic text-muted">
+                  “{qt}”
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 /** Dividends — declared $/share per quarter, verbatim XBRL. */
 function Dividends({ d }: { d?: CompanyHealthDetail['dividends'] }) {
   const qs = d?.quarters ?? []
@@ -715,6 +752,17 @@ export default async function EquityPage({
 
           <div className="mt-5 grid gap-5 lg:grid-cols-3">
             <div className="lg:col-span-2 space-y-4">
+              {detail.filing_brief?.brief && (
+                <DeckSection title="Filing brief — 2-minute read"
+                  right={detail.filing_brief.brief.url
+                    ? <a href={detail.filing_brief.brief.url}
+                        target="_blank" rel="noreferrer"
+                        className="hover:text-accent">
+                        {detail.filing_brief.form} ↗</a>
+                    : detail.filing_brief.form}>
+                  <FilingBrief b={detail.filing_brief.brief} />
+                </DeckSection>
+              )}
               <DeckSection title="Guidance"
                 right="management commitments · verbatim">
                 <Guidance g={detail.guidance} />

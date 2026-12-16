@@ -1914,6 +1914,7 @@ export type CompanyHealthDetail = {
     ratios?: StatementRow[]
   }
   filings?: FilingRow[]
+  filing_brief?: FilingBrief | null
   growth?: {
     revenue?: GrowthStreak
     eps?: GrowthStreak
@@ -1922,6 +1923,20 @@ export type CompanyHealthDetail = {
   dividends?: DividendCard
   guidance?: HealthGuidance
   source?: string
+}
+
+export type FilingBrief = {
+  accn?: string
+  form?: string
+  filing_date?: string
+  report_period?: string
+  brief?: {
+    headline?: string
+    url?: string | null
+    sections?: {
+      title?: string; lines?: string[]; quotes?: string[]
+    }[]
+  }
 }
 
 export type GrowthStreak = {
