@@ -1741,12 +1741,16 @@ async def _j_earnings_completion() -> dict:
 
 async def _j_flow() -> dict:
     """Nightly flow footprint — EOD institutional signature per
-    book symbol (zvol + CLV streaks, journaled to symbol_flow)."""
+    book symbol (zvol + CLV streaks, journaled to symbol_flow),
+    then the five-leg volume-signature composite on top of it."""
     from app.database import db
-    from app.signals.flow_footprint import run
+    from app.signals import flow_footprint, volume_signature
     syms = [r["symbol"] for r in db.execute_query(
         "SELECT symbol FROM book_symbols")]
-    return await asyncio.to_thread(run, syms)
+    out = {"flow": await asyncio.to_thread(flow_footprint.run, syms)}
+    out["volume_sig"] = await asyncio.to_thread(
+        volume_signature.run, syms)
+    return out
 
 
 async def _j_resilience_validate() -> dict:
@@ -4933,6 +4937,25 @@ async def morning_regime_report():
             "posture": posture, "rates": rates, "direction": direction,
             "outlook": outlook, "tape": tape_overlay,
             "record": await asyncio.to_thread(morning.record)}
+
+
+@router.get("/volume-signature")
+async def volume_signature_report():
+    """Volume signature — the five-leg institutional tape read per
+    symbol (flow streak, pullback volume, close position, support
+    defenses, sector-relative strength). Latest journal day;
+    lazy-evals on an empty journal so first deploys don't wait for
+    the nightly flow job."""
+    from app.signals import volume_signature as vs
+    rows = await asyncio.to_thread(vs.read)
+    if not rows:
+        from app.database import db
+        syms = [r["symbol"] for r in await asyncio.to_thread(
+            db.execute_query, "SELECT symbol FROM book_symbols")]
+        if syms:
+            await asyncio.to_thread(vs.run, syms)
+            rows = await asyncio.to_thread(vs.read)
+    return {"symbols": rows}
 
 
 @router.get("/metals-pulse")

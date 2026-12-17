@@ -320,6 +320,16 @@ export type MetalCard = {
   price_as_of?: string
 }
 
+export type VolumeSignature = {
+  symbol?: string
+  verdict?: string
+  score?: number
+  bulls?: number
+  bears?: number
+  spot?: number
+  legs?: { leg?: string; bull?: boolean | null; line?: string }[]
+}
+
 export type MetalsPulse = {
   today?: {
     as_of?: string
@@ -789,6 +799,9 @@ export const api = {
   posture: () => get<Posture>('/posture'),
   morningRegime: () => get<MorningRegime>('/morning-regime'),
   metalsPulse: () => get<MetalsPulse>('/metals-pulse'),
+  volumeSignature: () => get<{
+    symbols?: VolumeSignature[]
+  }>('/volume-signature'),
   themeIntelligence: () =>
     get<ThemeIntelligence>('/theme-intelligence'),
   sectorTiming: () =>

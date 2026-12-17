@@ -79,7 +79,7 @@ export default async function Page() {
 }
 
 async function RegimeBoard() {
-  const [posture, morning, tape, alarms, metals, fwd] =
+  const [posture, morning, tape, alarms, metals, fwd, volSig] =
     await Promise.all([
       api.posture(),
       api.morningRegime(),
@@ -87,6 +87,7 @@ async function RegimeBoard() {
       api.correctionAlarms(),
       api.metalsPulse(),
       api.forwardOutlook(),
+      api.volumeSignature().catch(() => null),
     ])
 
   const p = posture ?? {}
@@ -1517,6 +1518,70 @@ async function RegimeBoard() {
               nightly · fear entry needs intact fundamentals ·
               advisory, never an order
             </p>
+          </section>
+        )
+      })()}
+
+      {/* volume signature — the five-leg institutional tape read.
+          accumulating = up-days on volume + light pullbacks +
+          high closes + defended EMA/vwap levels + sector leadership */}
+      {(volSig?.symbols?.length ?? 0) > 0 && (() => {
+        const rows = (volSig!.symbols ?? [])
+          .filter(s => s.verdict === 'accumulating'
+            || s.verdict === 'distributing')
+          .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+          .slice(0, 15)
+        if (!rows.length) return null
+        return (
+          <section className="rounded-xl border border-hairline bg-card px-5 py-4 mb-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2">
+              <h2 className="text-sm font-semibold tracking-wide text-ink">
+                Volume signature
+              </h2>
+              <span className="font-mono text-[11px] text-faint"
+                title="five legs — flow: up-days on anomalous volume · vol dip: pullbacks on light volume · close: top-third finishes · defense: tags of 8ema/20ema/avwap that held · rs: 60d return vs sector etf">
+                flow · vol dip · close · defense · rs — 3+ legs w/ flow or defense = the call
+              </span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-[11px]">
+                <tbody>
+                  {rows.map(s => (
+                    <tr key={s.symbol}
+                      className="border-t border-hairline/60">
+                      <td className="py-1.5 pr-3 font-medium tracking-wider text-ink">
+                        {s.symbol}
+                      </td>
+                      <td className={`py-1.5 pr-3 font-mono ${
+                        s.verdict === 'accumulating'
+                          ? 'text-aggressive' : 'text-defensive'}`}>
+                        {s.verdict}
+                      </td>
+                      <td className="py-1.5 pr-3 font-mono text-muted">
+                        {(s.legs ?? []).map((l, i) => (
+                          <span key={i}
+                            title={l.line}
+                            className={`mr-1.5 ${
+                              l.bull === true ? 'text-aggressive'
+                                : l.bull === false ? 'text-defensive'
+                                  : 'text-faint'}`}>
+                            {l.bull === true ? '✓'
+                              : l.bull === false ? '✗' : '·'}
+                          </span>
+                        ))}
+                      </td>
+                      <td className="py-1.5 font-mono text-[10px] text-faint">
+                        {(s.legs ?? [])
+                          .filter(l => l.bull !== null)
+                          .slice(0, 2)
+                          .map(l => l.line)
+                          .join(' · ')}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </section>
         )
       })()}
