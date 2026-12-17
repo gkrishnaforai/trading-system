@@ -665,6 +665,19 @@ def card(sym: str) -> dict[str, Any]:
             " FROM symbol_flywheel WHERE symbol=:s", {"s": s})
         if f2:
             sec.update({k: f2[0][k] for k in f2[0]})
+        # the RELEASE clock — as_of is the fiscal period the facts
+        # cover (11/30 ≠ released 12/14); the filing date is when the
+        # market actually got it. Both render side by side.
+        f3 = db.execute_query(
+            "SELECT f.form, f.filing_date::text AS d"
+            " FROM edgar_filings f"
+            " JOIN edgar_entities e ON e.cik = f.cik"
+            " WHERE e.symbol=:s"
+            "   AND f.form IN ('10-Q','10-K')"
+            " ORDER BY f.filing_date DESC LIMIT 1", {"s": s})
+        if f3:
+            sec["latest_form"] = f3[0]["form"]
+            sec["latest_filed"] = f3[0]["d"]
     except Exception:
         pass
     sec = sec or None

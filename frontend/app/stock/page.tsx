@@ -1180,6 +1180,8 @@ function StockFacts({ sym, card }: {
             {sec.as_of != null && (
               <span className="ml-auto text-[11px] text-faint">
                 facts thru {String(sec.as_of).slice(0, 10)}
+                {sec.latest_form != null && sec.latest_filed != null &&
+                  ` · ${String(sec.latest_form)} filed ${String(sec.latest_filed).slice(0, 10)}`}
               </span>
             )}
           </div>
@@ -1688,7 +1690,7 @@ async function StockCore({ sym }: { sym: string }) {
               <Fresh
                 date={fundamental?.data_as_of ? String(fundamental.data_as_of) : null}
                 warnDays={120}
-                prefix="last report "
+                prefix="data thru "
               />
             </span>
           </div>
@@ -1888,6 +1890,8 @@ async function StockCore({ sym }: { sym: string }) {
             {sec.as_of != null && (
               <span className="ml-auto font-mono text-[11px] text-faint">
                 facts thru {String(sec.as_of).slice(0, 10)}
+                {sec.latest_form != null && sec.latest_filed != null &&
+                  ` · ${String(sec.latest_form)} filed ${String(sec.latest_filed).slice(0, 10)}`}
               </span>
             )}
           </div>
