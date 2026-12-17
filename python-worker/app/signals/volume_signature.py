@@ -226,11 +226,12 @@ def run(symbols: list[str]) -> dict[str, Any]:
     etf_bars = {e: bars.get(e) for e in etfs}
     flows: dict[str, dict] = {}
     for r in db.execute_query(
-            "SELECT DISTINCT ON (symbol) symbol, acc_days, dist_days,"
-            " streak, footprint FROM symbol_flow"
-            " WHERE symbol = ANY(:s) ORDER BY symbol, as_of DESC",
-            {"s": symbols}) or []:
-        flows[r["symbol"]] = dict(r)
+            "SELECT DISTINCT ON (symbol) symbol, payload"
+            " FROM symbol_flow WHERE symbol = ANY(:s)"
+            " ORDER BY symbol, as_of DESC", {"s": symbols}) or []:
+        p = r.get("payload")
+        flows[r["symbol"]] = (json.loads(p) if isinstance(p, str)
+                              else p) or {}
     rows, n = [], 0
     for sym in symbols:
         try:
