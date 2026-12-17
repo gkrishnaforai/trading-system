@@ -272,6 +272,7 @@ def ensure_table() -> None:
 def read() -> list[dict]:
     """Latest journal day — the regime-page list."""
     from app.database import db
+    ensure_table()
     rows = db.execute_query(
         "SELECT symbol, verdict, score, payload FROM volume_signals"
         " WHERE as_of = (SELECT MAX(as_of) FROM volume_signals)"
