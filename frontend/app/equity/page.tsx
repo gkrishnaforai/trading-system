@@ -351,11 +351,11 @@ function QuarterJournal({ rows }: { rows: HealthRow[] }) {
           className="rounded-lg border border-hairline px-4 py-3">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <span className="font-mono text-xs font-semibold text-ink">
-              {r.period_end}
+              {r.filed ? String(r.filed).slice(0, 10) : r.period_end}
             </span>
             {r.filed && (
               <span className="font-mono text-[10px] text-faint">
-                filed {String(r.filed).slice(0, 10)}
+                quarter ended {String(r.period_end).slice(0, 10)}
               </span>
             )}
             {r.verdict === 'insufficient_data' ? (
