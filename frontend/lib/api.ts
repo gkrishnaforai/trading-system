@@ -1865,6 +1865,7 @@ export type HealthRow = {
   drivers?: HealthDriver[] | null
   red_flags?: HealthRedFlag[] | null
   filing_accn?: string | null
+  filed?: string | null
   ewf_state?: string | null
   quality_score?: number | null
   score_version?: string

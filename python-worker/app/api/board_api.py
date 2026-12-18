@@ -7363,9 +7363,13 @@ async def company_health_symbol(sym: SymPath, quarters: int = 8,
 
     journal = await asyncio.to_thread(
         _q,
-        "SELECT " + _HEALTH_COLS + " FROM company_health_quarterly"
-        " WHERE symbol=%s AND NOT superseded"
-        " ORDER BY period_end DESC LIMIT %s", [s, n * 3])
+        "SELECT " + _HEALTH_COLS
+        + ", ef.filing_date::text AS filed"
+        + " FROM company_health_quarterly h"
+        + " LEFT JOIN edgar_filings ef"
+        + "   ON ef.accession_number = h.filing_accn"
+        + " WHERE h.symbol=%s AND NOT h.superseded"
+        + " ORDER BY h.period_end DESC LIMIT %s", [s, n * 3])
     # distinct fiscal quarters, newest first (a period may hold more
     # than one versioned row — take latest scored)
     seen, quarters_j = set(), []
@@ -7421,6 +7425,21 @@ async def company_health_symbol(sym: SymPath, quarters: int = 8,
     stale = newest is None or (
         (date.today() - newest).days > 130
         if hasattr(newest, "year") else True)
+    if not stale:
+        # filed-but-unresolved — a 10-Q/K in the filings log whose
+        # report_period isn't in canonical statements yet. The 130d
+        # gate misses this: newest period can be recent while the
+        # just-filed quarter waits for the weekend batch. ORCL's
+        # 12/10 10-Q hit exactly this.
+        rp = await asyncio.to_thread(
+            _q,
+            "SELECT MAX(f.report_period) AS rp FROM edgar_filings f"
+            " JOIN edgar_entities e ON e.cik = f.cik"
+            " WHERE e.symbol=%s"
+            "   AND f.form IN ('10-Q','10-K','10-Q/A','10-K/A')",
+            [s])
+        if rp and rp[0].get("rp"):
+            stale = newest is None or rp[0]["rp"] > newest
     if stale:
         try:
             from app.signals import (edgar_facts, edgar_resolver,
@@ -7431,9 +7450,12 @@ async def company_health_symbol(sym: SymPath, quarters: int = 8,
             journal = await asyncio.to_thread(
                 _q,
                 "SELECT " + _HEALTH_COLS
-                + " FROM company_health_quarterly WHERE symbol=%s"
-                " AND NOT superseded"
-                " ORDER BY period_end DESC LIMIT %s", [s, n * 3])
+                + ", ef.filing_date::text AS filed"
+                + " FROM company_health_quarterly h"
+                + " LEFT JOIN edgar_filings ef"
+                + "   ON ef.accession_number = h.filing_accn"
+                + " WHERE h.symbol=%s AND NOT h.superseded"
+                + " ORDER BY h.period_end DESC LIMIT %s", [s, n * 3])
             income = await asyncio.to_thread(
                 _q,
                 "SELECT fiscal_date_ending AS period, total_revenue,"
