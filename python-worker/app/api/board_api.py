@@ -7384,7 +7384,7 @@ async def company_health_symbol(sym: SymPath, quarters: int = 8,
 
     income = await asyncio.to_thread(
         _q,
-        "SELECT fiscal_date_ending AS period, total_revenue,"
+        "SELECT fiscal_date_ending AS period, currency, total_revenue,"
         " gross_profit, operating_income, net_income,"
         " research_and_development, interest_expense"
         " FROM income_statements WHERE symbol=%s"
@@ -7436,14 +7436,18 @@ async def company_health_symbol(sym: SymPath, quarters: int = 8,
             "SELECT MAX(f.report_period) AS rp FROM edgar_filings f"
             " JOIN edgar_entities e ON e.cik = f.cik"
             " WHERE e.symbol=%s"
-            "   AND f.form IN ('10-Q','10-K','10-Q/A','10-K/A')",
+            "   AND f.form IN ('10-Q','10-K','10-Q/A','10-K/A',"
+            "                '20-F','40-F','20-F/A','40-F/A')",
             [s])
         if rp and rp[0].get("rp"):
             stale = newest is None or rp[0]["rp"] > newest
     if stale:
         try:
-            from app.signals import (edgar_facts, edgar_resolver,
-                                     company_health)
+            from app.signals import (edgar_filings_scan, edgar_facts,
+                                     edgar_resolver, company_health)
+            # filings first — untracked symbols have no edgar_entities
+            # row, so the SEC-files card 404s until the index lands
+            await asyncio.to_thread(edgar_filings_scan.run, [s], False)
             await asyncio.to_thread(edgar_facts.load_symbol, db, s)
             await asyncio.to_thread(edgar_resolver.run, [s])
             await asyncio.to_thread(company_health.run, [s])
@@ -7458,7 +7462,8 @@ async def company_health_symbol(sym: SymPath, quarters: int = 8,
                 + " ORDER BY h.period_end DESC LIMIT %s", [s, n * 3])
             income = await asyncio.to_thread(
                 _q,
-                "SELECT fiscal_date_ending AS period, total_revenue,"
+                "SELECT fiscal_date_ending AS period, currency,"
+                " total_revenue,"
                 " gross_profit, operating_income, net_income,"
                 " research_and_development, interest_expense"
                 " FROM income_statements WHERE symbol=%s"
@@ -7520,7 +7525,8 @@ async def company_health_symbol(sym: SymPath, quarters: int = 8,
             "SELECT accession_number, form, filing_date, report_period,"
             " primary_document, is_amendment, document_url"
             " FROM edgar_filings WHERE cik=%s"
-            " AND form IN ('10-Q','10-K','10-Q/A','10-K/A','8-K')"
+            " AND form IN ('10-Q','10-K','10-Q/A','10-K/A','8-K',"
+            "            '20-F','40-F','20-F/A','40-F/A','6-K','6-K/A')"
             " ORDER BY filing_date DESC LIMIT %s",
             [ent[0]["cik"], n * 3])
     # Enrichment blocks are additive — a missing table, unapplied

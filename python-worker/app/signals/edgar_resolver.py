@@ -303,27 +303,42 @@ _INCOME = {
     "total_revenue": ("RevenueFromContractWithCustomerExcludingAssessedTax",
                       "RevenueFromContractWithCustomerIncludingAssessedTax",
                       "Revenues", "SalesRevenueNet", "SalesRevenueGoodsNet",
-                      "RevenuesNetOfInterestExpense"),
+                      "RevenuesNetOfInterestExpense",
+                      "Revenue", "RevenueFromContractsWithCustomers",
+                      "RevenueFromSaleOfGoods",
+                      "RevenueFromRenderingOfServices"),
     "gross_profit": ("GrossProfit",),
-    "operating_income": ("OperatingIncomeLoss",),
-    "net_income": ("NetIncomeLoss", "ProfitLoss"),
+    "operating_income": ("OperatingIncomeLoss",
+                       "ProfitLossFromOperatingActivities",
+                       "OperatingProfitLoss"),
+    "net_income": ("NetIncomeLoss", "ProfitLoss",
+                   "ProfitLossAttributableToOwnersOfParent"),
     "research_and_development": ("ResearchAndDevelopmentExpense",
                                  "ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost"),
     "interest_expense": ("InterestExpense", "InterestExpenseNonoperating",
-                         "InterestIncomeExpenseNet"),
-    "income_tax_expense": ("IncomeTaxExpenseBenefit",),
+                         "InterestIncomeExpenseNet", "FinanceCosts",
+                         "FinanceExpense"),
+    "income_tax_expense": ("IncomeTaxExpenseBenefit",
+                           "IncomeTaxExpenseContinuingOperations",
+                           "TaxExpenseIncome"),
 }
 # income-statement fields the flywheel consumes that weren't in the
 # v1 registry — cost side (margin decomposition) and per-share legs
 _INCOME_EXTRA = {
     "cost_of_revenue": ("CostOfRevenue", "CostOfGoodsAndServicesSold",
+                        "CostOfSales", "CostOfMerchandiseSold",
                         "CostOfGoodsSold", "CostOfServicesRevenue",
                         "CostOfRevenueExcludingDepreciationDepletionAndAmortization"),
     "sga_expense": ("SellingGeneralAndAdministrativeExpense",),
-    "eps_diluted": ("EarningsPerShareDiluted",),
-    "eps_basic": ("EarningsPerShareBasic",),
-    "diluted_shares": ("WeightedAverageNumberOfDilutedSharesOutstanding",),
-    "basic_shares": ("WeightedAverageNumberOfSharesOutstandingBasic",),
+    "eps_diluted": ("EarningsPerShareDiluted",
+                    "DilutedEarningsLossPerShare",
+                    "BasicAndDilutedEarningsLossPerShare"),
+    "eps_basic": ("EarningsPerShareBasic", "BasicEarningsLossPerShare",
+                   "BasicAndDilutedEarningsLossPerShare"),
+    "diluted_shares": ("WeightedAverageNumberOfDilutedSharesOutstanding",
+                       "AdjustedWeightedAverageShares"),
+    "basic_shares": ("WeightedAverageNumberOfSharesOutstandingBasic",
+                      "WeightedAverageShares"),
     "dividends_per_share": ("CommonStockDividendsPerShareDeclared",
                             "CommonStockDividendsPerShareCashPaid"),
 }
@@ -341,19 +356,25 @@ _BALANCE = {
     "total_assets": ("Assets",),
     "total_liabilities": ("Liabilities",),
     "total_shareholder_equity": (
-        "StockholdersEquity",
+        "StockholdersEquity", "Equity",
+        "EquityAttributableToOwnersOfParent",
         "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"),
-    "cash_and_cash_equivalents": (
+    "cash_and_cash_equivalents": ("CashAndCashEquivalents",
         "CashAndCashEquivalentsAtCarryingValue",
         "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"),
     "short_term_investments": ("ShortTermInvestments",
+                               "CurrentFinancialAssets",
+                               "OtherCurrentFinancialAssets",
                                "AvailableForSaleSecuritiesDebtSecuritiesCurrent"),
     "long_term_debt": ("LongTermDebtNoncurrent",
+                       "NoncurrentBorrowings",
+                       "NoncurrentFinancialLiabilities",
                        "LongTermDebtExcludingCurrentMaturities",
                        "LongTermDebt",
                        "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities",
                        "LongTermDebtAndCapitalLeaseObligations"),
-    "minority_interest": ("MinorityInterest",),
+    "minority_interest": ("MinorityInterest",
+                          "NoncontrollingInterests"),
 }
 # short_term_debt and the lease fields are COMPOSITES, not tag picks —
 # FMP's convention is shortTermDebt = current maturities + commercial
@@ -379,12 +400,16 @@ _LTD_TOTAL_TAGS = frozenset({
 # total each quarter; AAPL only at FY ends)
 _CASHFLOW = {
     "operating_cash_flow": ("NetCashProvidedByUsedInOperatingActivities",
+                            "CashFlowsFromUsedInOperatingActivities",
                             "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"),
     "investing_cash_flow": ("NetCashProvidedByUsedInInvestingActivities",
+                            "CashFlowsFromUsedInInvestingActivities",
                             "NetCashProvidedByUsedInInvestingActivitiesContinuingOperations"),
     "financing_cash_flow": ("NetCashProvidedByUsedInFinancingActivities",
+                            "CashFlowsFromUsedInFinancingActivities",
                             "NetCashProvidedByUsedInFinancingActivitiesContinuingOperations"),
     "capital_expenditures": ("PaymentsToAcquirePropertyPlantAndEquipment",
+                             "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",
                              "PaymentsToAcquireProductiveAssets",
                              "PaymentsToAcquireFixedAssets"),
 }
@@ -394,30 +419,55 @@ _CASHFLOW = {
 _CASHFLOW_EXTRA = {
     "depreciation_amortization": (
         "DepreciationDepletionAndAmortization",
+        "DepreciationAndAmortisationExpense",
         "DepreciationAmortizationAndAccretionNet",
         "Depreciation", "DepreciationAndAmortization"),
     "stock_based_comp": ("ShareBasedCompensation",
+                         "ExpenseFromSharebasedPaymentTransactions",
+                         "ExpenseFromSharebasedPaymentTransactionsWithEmployees",
                          "AllocatedShareBasedCompensationExpense"),
     "acquisitions_net": ("PaymentsToAcquireBusinessesNetOfCashAcquired",
                          "PaymentsToAcquireBusinessesGross"),
     "share_buybacks": ("PaymentsForRepurchaseOfCommonStock",
+                       "PurchaseOfTreasuryShares",
                        "PaymentsForRepurchaseOfEquity",
                        "PaymentsForRepurchaseOfCommonStockAndEquity"),
     "dividends_paid": ("PaymentsOfDividendsCommonStock",
+                       "DividendsPaid",
+                       "DividendsPaidClassifiedAsFinancingActivities",
                        "PaymentsOfDividends",
                        "PaymentsOfDividendsAndDividendEquivalentsOnCommonStockAndRestrictedStockUnits"),
 }
 _RATIO_TAGS = {
-    "assets_current": ("AssetsCurrent",),
-    "liab_current": ("LiabilitiesCurrent",),
-    "inventory": ("InventoryNet", "InventoryFinishedGoodsNetOfReserves",
+    "assets_current": ("AssetsCurrent", "CurrentAssets"),
+    "liab_current": ("LiabilitiesCurrent", "CurrentLiabilities"),
+    "inventory": ("InventoryNet", "Inventories", "CurrentInventories",
+                  "InventoryFinishedGoodsNetOfReserves",
                   "InventoryGross"),
     "receivables": ("AccountsReceivableNetCurrent",
-                    "ReceivablesNetCurrent"),
+                    "ReceivablesNetCurrent",
+                    "TradeAndOtherCurrentReceivables",
+                    "CurrentTradeReceivables",
+                    "TradeAndOtherReceivables"),
     "pretax_income": (
         "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
-        "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments"),
+        "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments",
+        "ProfitLossBeforeTax"),
 }
+
+
+def _money_unit(db, cik: str) -> str:
+    """The issuer's presentation currency — dominant unit across the
+    statement-anchor tags. USD-reporters stay USD; IFRS filers
+    reporting DKK/EUR/GBP resolve in their own money (a hard 'USD'
+    filter silently resolves nothing for them — NVO reports DKK)."""
+    rows = db.execute_query(
+        "SELECT unit, COUNT(*) n FROM fact_observations"
+        " WHERE cik=:cik AND tag IN ('Revenue','Revenues','Assets',"
+        " 'ProfitLoss','Liabilities','NetIncomeLoss')"
+        " AND unit NOT IN ('shares','USD/shares','pure')"
+        " GROUP BY unit ORDER BY n DESC LIMIT 1", {"cik": cik}) or []
+    return str(rows[0]["unit"]) if rows else "USD"
 
 
 def _quarter_ends(db, cik: str) -> list[date]:
@@ -429,7 +479,7 @@ def _quarter_ends(db, cik: str) -> list[date]:
     quarters while 2026-06-05/07-31 event ends ate the window."""
     rows = db.execute_query(
         "SELECT DISTINCT period_end FROM fact_observations"
-        " WHERE cik=:cik AND taxonomy='us-gaap'"
+        " WHERE cik=:cik AND taxonomy IN ('us-gaap','ifrs-full')"
         "   AND period_start IS NOT NULL"
         "   AND (period_end - period_start) BETWEEN 55 AND 400"
         "   AND period_end >= now() - interval '3 years'"
@@ -439,7 +489,7 @@ def _quarter_ends(db, cik: str) -> list[date]:
 
 
 def _resolve_metric(cik, tags, unit, q_end, want_quarterly: bool,
-                    as_of=None):
+                    as_of=None, longform: bool = False):
     """Resolve one metric for a period — reported first, validated
     derivation when a standalone quarter is missing."""
     rows = _obs(cik, tags, unit, q_end, as_of=as_of)
@@ -458,6 +508,20 @@ def _resolve_metric(cik, tags, unit, q_end, want_quarterly: bool,
             from app.database import db
             best = _derive_quarter(db, cik, tags, unit, q_end,
                                    fy=None)
+        if best is None and longform and rows:
+            # annual-cadence issuer (FPI 20-F / 6-K interim flow) —
+            # the filed span IS the reporting period; annual beats
+            # half at an FY end, half is all a mid-year end has
+            a = next((o for o in rows
+                      if _dur_class(o) == "annual"), None) or                 next((o for o in rows
+                      if _dur_class(o) in ("half", "nine_month")),
+                     None)
+            if a is not None:
+                best = {"value": a["value"], "accn": a["accn"],
+                        "filed_at": a["filed_at"], "tag": a["tag"],
+                        "is_derived": a.get("is_derived") or False,
+                        "source_fact_id": a["source_fact_id"],
+                        "originally_reported": None}
         elif best is not None:
             return {"value": best["value"], "accn": best["accn"],
                     "filed_at": best["filed_at"], "tag": best["tag"],
@@ -478,15 +542,16 @@ def _resolve_metric(cik, tags, unit, q_end, want_quarterly: bool,
 
 
 def _composite(cik, groups, q_end, as_of=None, want_quarterly=False,
-               require_all=False):
+               require_all=False, unit="USD",
+               longform: bool = False):
     """Sum one resolved value per tag-group (first-wins inside each
     group). require_all → every group must resolve, else None — a
     partial sum misstates concepts like bank gross revenue that need
     both an interest-income and a noninterest leg."""
     parts, missing = [], False
     for tags in groups:
-        r = _resolve_metric(cik, tags, "USD", q_end,
-                            want_quarterly=want_quarterly, as_of=as_of)
+        r = _resolve_metric(cik, tags, unit, q_end,
+                            want_quarterly=want_quarterly, as_of=as_of, longform=longform)
         if r is None:
             missing = True
         else:
@@ -522,14 +587,26 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
     if not cik:
         return {"symbol": symbol, "quarters": 0}
     ends = _quarter_ends(db, cik)
+    unit = _money_unit(db, cik)
+    # per-share units ride the reporting currency too (NVO files
+    # DKK/shares, not USD/shares); share COUNTS stay 'shares'
+    munit = {m: (u.replace("USD", unit) if u.startswith("USD")
+                 else u) for m, u in _METRIC_UNIT.items()}
+    # annual-cadence issuer = no quarter-duration facts anywhere —
+    # FPIs report FY + interim halves; resolve their real spans
+    longform = not db.execute_query(
+        "SELECT 1 FROM fact_observations WHERE cik=:cik"
+        " AND period_start IS NOT NULL"
+        " AND (period_end - period_start) BETWEEN 55 AND 115"
+        " LIMIT 1", {"cik": cik})
     written = 0
     for q_end in ends:
-        inc = {m: _resolve_metric(cik, tags, "USD", q_end,
-                                  want_quarterly=True, as_of=as_of)
+        inc = {m: _resolve_metric(cik, tags, unit, q_end,
+                                  want_quarterly=True, as_of=as_of, longform=longform)
                for m, tags in _INCOME.items()}
         inc.update({m: _resolve_metric(
-            cik, tags, _METRIC_UNIT.get(m, "USD"), q_end,
-            want_quarterly=True, as_of=as_of)
+            cik, tags, munit.get(m, unit), q_end,
+            want_quarterly=True, as_of=as_of, longform=longform)
             for m, tags in _INCOME_EXTRA.items()})
         # bank-taxonomy gross revenue — providers report interest
         # income + noninterest income (JPM 53.06+23.14=76.20 matches
@@ -539,20 +616,21 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
             cik, [("InterestAndDividendIncomeOperating",
                    "InterestIncomeOperating"),
                   ("NoninterestIncome",)],
-            q_end, as_of=as_of, want_quarterly=True, require_all=True)
+            q_end, as_of=as_of, want_quarterly=True, require_all=True,
+            unit=unit)
         if bank_gross is not None:
             inc["total_revenue"] = bank_gross
             # provider bank conventions (verified vs FMP journal):
             #   gross_profit = net revenue − loan-loss provision
             #   operating_income = pretax income (no OI line exists)
             net_rev = _resolve_metric(
-                cik, ("RevenuesNetOfInterestExpense",), "USD", q_end,
-                want_quarterly=True, as_of=as_of)
+                cik, ("RevenuesNetOfInterestExpense",), unit, q_end,
+                want_quarterly=True, as_of=as_of, longform=longform)
             prov = _resolve_metric(
                 cik, ("ProvisionForLoanLeaseAndOtherLosses",
                       "ProvisionForLoanLosses",
-                      "ProvisionForCreditLosses"), "USD", q_end,
-                want_quarterly=True, as_of=as_of)
+                      "ProvisionForCreditLosses"), unit, q_end,
+                want_quarterly=True, as_of=as_of, longform=longform)
             if net_rev is not None:
                 inc["gross_profit"] = {
                     **net_rev,
@@ -564,7 +642,7 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
                     cik,
                     ("IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
                      "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments"),
-                    "USD", q_end, want_quarterly=True, as_of=as_of)
+                    unit, q_end, want_quarterly=True, as_of=as_of, longform=longform)
         # gross profit is derivable even when untagged — providers
         # synthesize rev − CoR identically (GOOGL files no GrossProfit)
         if inc.get("gross_profit") is None \
@@ -575,8 +653,8 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
                 "value": float(inc["total_revenue"]["value"])
                          - float(inc["cost_of_revenue"]["value"]),
                 "is_derived": True}
-        bal = {m: _resolve_metric(cik, tags, "USD", q_end,
-                                  want_quarterly=False, as_of=as_of)
+        bal = {m: _resolve_metric(cik, tags, unit, q_end,
+                                  want_quarterly=False, as_of=as_of, longform=longform)
                for m, tags in _BALANCE.items()}
         # debt composition, provider convention:
         #   shortTermDebt = current maturities + CP + borrowings
@@ -591,23 +669,23 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
             cik,
             ([_STD_COMPONENTS[0]] if ltd_tag not in _LTD_TOTAL_TAGS
              else []) + _STD_COMPONENTS[1:],
-            q_end, as_of=as_of)
+            q_end, as_of=as_of, unit=unit, longform=longform)
         if std is None:
-            std = _resolve_metric(cik, ("ShortTermDebt",), "USD",
+            std = _resolve_metric(cik, ("ShortTermDebt",), unit,
                                   q_end, want_quarterly=False,
-                                  as_of=as_of)
+                                  as_of=as_of, longform=longform)
         fin_l = (_resolve_metric(
-            cik, ("FinanceLeaseLiability",), "USD", q_end,
-            want_quarterly=False, as_of=as_of)
+            cik, ("FinanceLeaseLiability",), unit, q_end,
+            want_quarterly=False, as_of=as_of, longform=longform)
             or _composite(cik, [("FinanceLeaseLiabilityNoncurrent",),
                                 ("FinanceLeaseLiabilityCurrent",)],
-                          q_end, as_of=as_of))
+                          q_end, as_of=as_of, unit=unit, longform=longform))
         op_l = (_resolve_metric(
-            cik, ("OperatingLeaseLiability",), "USD", q_end,
-            want_quarterly=False, as_of=as_of)
+            cik, ("OperatingLeaseLiability",), unit, q_end,
+            want_quarterly=False, as_of=as_of, longform=longform)
             or _composite(cik, [("OperatingLeaseLiabilityNoncurrent",),
                                 ("OperatingLeaseLiabilityCurrent",)],
-                          q_end, as_of=as_of))
+                          q_end, as_of=as_of, unit=unit, longform=longform))
         bal["short_term_debt"] = std
         bal["operating_lease_liability"] = op_l
         bal["capital_lease_obligations"] = _sum_dicts([fin_l, op_l])
@@ -615,11 +693,11 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
             [bal.get("long_term_debt"), std,
              op_l if "CapitalLease" in ltd_tag
              else bal["capital_lease_obligations"]])
-        cf = {m: _resolve_metric(cik, tags, "USD", q_end,
-                                 want_quarterly=True, as_of=as_of)
+        cf = {m: _resolve_metric(cik, tags, unit, q_end,
+                                 want_quarterly=True, as_of=as_of, longform=longform)
               for m, tags in _CASHFLOW.items()}
-        cf.update({m: _resolve_metric(cik, tags, "USD", q_end,
-                                      want_quarterly=True, as_of=as_of)
+        cf.update({m: _resolve_metric(cik, tags, unit, q_end,
+                                      want_quarterly=True, as_of=as_of, longform=longform)
                    for m, tags in _CASHFLOW_EXTRA.items()})
         # providers report a literal 0 capex for banks (no capex line
         # exists) — emit it so free_cash_flow still derives = ocf
@@ -660,7 +738,7 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
             " income_tax_expense, cost_of_revenue, sga_expense,"
             " eps_diluted, eps_basic, diluted_shares, basic_shares,"
             " dividends_per_share, data_source)"
-            " VALUES (:s,:d,'USD',:rev,:gp,:oi,:ni,:rd,:ie,:tax,"
+            " VALUES (:s,:d,:cur,:rev,:gp,:oi,:ni,:rd,:ie,:tax,"
             " :cor,:sga,:epsd,:epsb,:shd,:shb,:dps,'sec_edgar')"
             " ON CONFLICT (symbol, fiscal_date_ending, data_source)"
             " DO UPDATE SET total_revenue=:rev, gross_profit=:gp,"
@@ -670,7 +748,7 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
             " sga_expense=:sga, eps_diluted=:epsd, eps_basic=:epsb,"
             " diluted_shares=:shd, basic_shares=:shb,"
             " dividends_per_share=:dps, updated_at=now()",
-            {"s": symbol, "d": str(q_end), "rev": _v(inc["total_revenue"]),
+            {"s": symbol, "d": str(q_end), "cur": unit, "rev": _v(inc["total_revenue"]),
              "gp": _v(inc["gross_profit"]), "oi": _v(inc["operating_income"]),
              "ni": _v(inc["net_income"]), "rd": _v(inc["research_and_development"]),
              "ie": _v(inc["interest_expense"]), "tax": _v(inc["income_tax_expense"]),
@@ -679,10 +757,10 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
              "shd": _v(inc["diluted_shares"]),
              "shb": _v(inc["basic_shares"]),
              "dps": _v(inc["dividends_per_share"])})
-        ar = _resolve_metric(cik, _RATIO_TAGS["receivables"], "USD",
-                             q_end, want_quarterly=False, as_of=as_of)
-        inv_b = _resolve_metric(cik, _RATIO_TAGS["inventory"], "USD",
-                                q_end, want_quarterly=False, as_of=as_of)
+        ar = _resolve_metric(cik, _RATIO_TAGS["receivables"], unit,
+                             q_end, want_quarterly=False, as_of=as_of, longform=longform)
+        inv_b = _resolve_metric(cik, _RATIO_TAGS["inventory"], unit,
+                                q_end, want_quarterly=False, as_of=as_of, longform=longform)
         db.execute_update(
             "INSERT INTO balance_sheets (symbol, fiscal_date_ending,"
             " currency, total_assets, total_liabilities,"
@@ -691,7 +769,7 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
             " inventory, short_term_debt, operating_lease_liability,"
             " minority_interest, total_debt, capital_lease_obligations,"
             " data_source)"
-            " VALUES (:s,:d,'USD',:ta,:tl,:eq,:cash,:sti,:ltd,:ar,:inv,"
+            " VALUES (:s,:d,:cur,:ta,:tl,:eq,:cash,:sti,:ltd,:ar,:inv,"
             " :std,:lease,:mi,:td,:clo,'sec_edgar')"
             " ON CONFLICT (symbol, fiscal_date_ending, data_source)"
             " DO UPDATE SET total_assets=:ta, total_liabilities=:tl,"
@@ -702,7 +780,7 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
             " short_term_debt=:std, operating_lease_liability=:lease,"
             " minority_interest=:mi, total_debt=:td,"
             " capital_lease_obligations=:clo, updated_at=now()",
-            {"s": symbol, "d": str(q_end), "ta": _v(bal["total_assets"]),
+            {"s": symbol, "d": str(q_end), "cur": unit, "ta": _v(bal["total_assets"]),
              "tl": _v(bal["total_liabilities"]),
              "eq": _v(bal["total_shareholder_equity"]),
              "cash": _v(bal["cash_and_cash_equivalents"]),
@@ -723,7 +801,7 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
             " depreciation_and_amortization, stock_based_compensation,"
             " acquisitions_net, share_buybacks, dividends_paid,"
             " data_source)"
-            " VALUES (:s,:d,'USD',:ocf,:icf,:fcf_,:fcf2,:capex,:ar,:ni,"
+            " VALUES (:s,:d,:cur,:ocf,:icf,:fcf_,:fcf2,:capex,:ar,:ni,"
             " :da,:sbc,:acq,:bb,:div,'sec_edgar')"
             " ON CONFLICT (symbol, fiscal_date_ending, data_source)"
             " DO UPDATE SET operating_cash_flow=:ocf,"
@@ -734,7 +812,7 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
             " stock_based_compensation=:sbc, acquisitions_net=:acq,"
             " share_buybacks=:bb, dividends_paid=:div,"
             " updated_at=now()",
-            {"s": symbol, "d": str(q_end), "ocf": _v(cf["operating_cash_flow"]),
+            {"s": symbol, "d": str(q_end), "cur": unit, "ocf": _v(cf["operating_cash_flow"]),
              "icf": _v(cf["investing_cash_flow"]),
              "fcf_": _v(cf["financing_cash_flow"]),
              "fcf2": fcf["value"] if fcf else None,
@@ -748,12 +826,12 @@ def load_statements(symbol: str, as_of=None) -> dict[str, Any]:
         # derived ratios — deployed schema: roe/roa/roic, D/E, current,
         # margins, AR turnover + DSO. PE/PB need prices (licensed) →
         # the table has no columns for them; nothing is faked.
-        ca = _resolve_metric(cik, _RATIO_TAGS["assets_current"], "USD",
-                             q_end, want_quarterly=False, as_of=as_of)
-        cl = _resolve_metric(cik, _RATIO_TAGS["liab_current"], "USD",
-                             q_end, want_quarterly=False, as_of=as_of)
-        ptx = _resolve_metric(cik, _RATIO_TAGS["pretax_income"], "USD",
-                              q_end, want_quarterly=True, as_of=as_of)
+        ca = _resolve_metric(cik, _RATIO_TAGS["assets_current"], unit,
+                             q_end, want_quarterly=False, as_of=as_of, longform=longform)
+        cl = _resolve_metric(cik, _RATIO_TAGS["liab_current"], unit,
+                             q_end, want_quarterly=False, as_of=as_of, longform=longform)
+        ptx = _resolve_metric(cik, _RATIO_TAGS["pretax_income"], unit,
+                              q_end, want_quarterly=True, as_of=as_of, longform=longform)
         rev_v, gp_v, oi_v, ni_v = (_v(inc["total_revenue"]),
                                   _v(inc["gross_profit"]),
                                   _v(inc["operating_income"]),

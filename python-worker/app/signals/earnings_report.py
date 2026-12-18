@@ -599,8 +599,8 @@ def _sec_brief(sym: str, day: date) -> Optional[dict]:
         "SELECT form, filing_date::text AS filing_date, brief"
         " FROM filing_snapshots WHERE symbol=:s"
         "   AND filing_date BETWEEN :d0 AND :d1"
-        " ORDER BY CASE WHEN form IN ('10-Q','10-K') THEN 0 ELSE 1"
-        "          END, filing_date ASC LIMIT 1",
+        " ORDER BY CASE WHEN form IN ('10-Q','10-K','20-F','40-F')"
+        "          THEN 0 ELSE 1 END, filing_date ASC LIMIT 1",
         {"s": sym, "d0": day - timedelta(days=3),
          "d1": day + timedelta(days=15)})
     if rows:

@@ -315,3 +315,52 @@ def test_invalidate_downstream_reaches_transitives(monkeypatch):
     deletes = [p for s, p in db.updates
                if "DELETE FROM output_eligibility" in s]
     assert {d["ot"] for d in deletes} == {"metric", "score"}
+
+
+# -- IFRS / foreign-private-issuer support ---------------------------------------
+
+def test_longform_annual_fallback(monkeypatch):
+    """Annual-cadence FPI (20-F): no quarter span exists — the filed
+    annual span IS the reporting period. Gated on `longform` so a
+    quarterly filer's annual-tagged fact can never leak into a
+    quarter column."""
+    fy = _obs("2025-01-01", "2025-12-31", 5_000_000_000, fp="FY")
+    fy["taxonomy"] = "ifrs-full"
+    fy["form"] = "20-F"
+    monkeypatch.setattr(R, "_obs", lambda *a, **k: [fy])
+    patch_db(monkeypatch, FakeDB())     # _derive_quarter: no parents
+
+    out = R._resolve_metric("CIK", ("Revenue",), "DKK",
+                            date(2025, 12, 31), want_quarterly=True,
+                            longform=True)
+    assert out["value"] == 5_000_000_000
+    assert out["tag"] == "T"
+
+    strict = R._resolve_metric("CIK", ("Revenue",), "DKK",
+                               date(2025, 12, 31),
+                               want_quarterly=True)
+    assert strict is None
+
+
+def test_longform_prefers_annual_over_half_at_fy_end(monkeypatch):
+    """At an FY end carrying both spans, the annual obs wins — the
+    statement row is the issuer's fiscal year, not H2."""
+    fy = _obs("2025-01-01", "2025-12-31", 5_000_000_000, fp="FY",
+              sfid="fy")
+    h2 = _obs("2025-07-01", "2025-12-31", 2_600_000_000, fp="H2",
+              sfid="h2")
+    monkeypatch.setattr(R, "_obs", lambda *a, **k: [h2, fy])
+    patch_db(monkeypatch, FakeDB())
+    out = R._resolve_metric("CIK", ("Revenue",), "EUR",
+                            date(2025, 12, 31), want_quarterly=True,
+                            longform=True)
+    assert out["value"] == 5_000_000_000
+
+
+def test_money_unit_dominant_anchor():
+    """NVO reports DKK — the anchor-tag vote decides the unit; a
+    couple of stray USD facts can't flip it."""
+    db = FakeDB({"COUNT(*) n FROM fact_observations":
+                 [{"unit": "DKK", "n": 180}]})
+    assert R._money_unit(db, "CIK") == "DKK"
+    assert R._money_unit(FakeDB(), "CIK") == "USD"   # no facts → USD

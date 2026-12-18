@@ -502,7 +502,8 @@ def score_symbol(db, symbol: str, quarters: int = 8) -> dict[str, Any]:
             fr = db.execute_query(
                 "SELECT accession_number FROM edgar_filings"
                 " WHERE cik=:c AND report_period=:pe"
-                " AND form IN ('10-Q','10-K','10-Q/A','10-K/A')"
+                " AND form IN ('10-Q','10-K','10-Q/A','10-K/A',"
+                " '20-F','40-F','20-F/A','40-F/A','6-K')"
                 " ORDER BY filing_date DESC LIMIT 1",
                 {"c": cik, "pe": str(pe)})
             filing_accn = fr[0]["accession_number"] if fr else None

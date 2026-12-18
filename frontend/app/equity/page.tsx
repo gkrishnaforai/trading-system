@@ -797,7 +797,10 @@ export default async function EquityPage({
                 <QuarterJournal rows={detail.health ?? []} />
               </DeckSection>
               <DeckSection title="Income statement"
-                right="quarterly · sec_edgar">
+                right={`quarterly · sec_edgar${
+                  detail.statements?.income?.[0]?.currency
+                  && detail.statements.income[0].currency !== 'USD'
+                    ? ` · ${detail.statements.income[0].currency}` : ''}`}>
                 <StatementTable
                   rows={detail.statements?.income ?? []}
                   cols={[
