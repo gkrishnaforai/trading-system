@@ -328,6 +328,20 @@ export type VolumeSignature = {
   bears?: number
   spot?: number
   legs?: { leg?: string; bull?: boolean | null; line?: string }[]
+  entry?: {
+    state?: string
+    line?: string
+    relvol?: number | null
+    hi20?: number | null
+    entry_ready?: boolean
+  }
+}
+
+export type VolumeTrack = {
+  verdicts?: Record<string, { n?: number; r10_med?: number | null;
+    win_pct?: number | null; mae_med?: number | null }>
+  entries?: Record<string, { n?: number; r10_med?: number | null;
+    win_pct?: number | null; mae_med?: number | null }>
 }
 
 export type MetalsPulse = {
@@ -801,6 +815,7 @@ export const api = {
   metalsPulse: () => get<MetalsPulse>('/metals-pulse'),
   volumeSignature: () => get<{
     symbols?: VolumeSignature[]
+    track?: VolumeTrack
   }>('/volume-signature'),
   themeIntelligence: () =>
     get<ThemeIntelligence>('/theme-intelligence'),

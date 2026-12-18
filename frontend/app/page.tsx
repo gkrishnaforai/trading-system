@@ -1532,6 +1532,17 @@ async function RegimeBoard() {
           .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
           .slice(0, 15)
         if (!rows.length) return null
+        const ENTRY_TONE: Record<string, string> = {
+          breakout: 'text-aggressive',
+          pullback_ready: 'text-aggressive',
+          breakout_watch: 'text-caution',
+          breakout_unconfirmed: 'text-caution',
+          wait_pullback: 'text-muted',
+          recovery_watch: 'text-muted',
+          watch: 'text-faint',
+        }
+        const acc = volSig?.track?.verdicts?.accumulating
+        const bo = volSig?.track?.entries?.breakout
         return (
           <section className="rounded-xl border border-hairline bg-card px-5 py-4 mb-2">
             <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2">
@@ -1539,8 +1550,10 @@ async function RegimeBoard() {
                 Volume signature
               </h2>
               <span className="font-mono text-[11px] text-faint"
-                title="five legs — flow: up-days on anomalous volume · vol dip: pullbacks on light volume · close: top-third finishes · defense: tags of 8ema/20ema/avwap that held · rs: 60d return vs sector etf">
-                flow · vol dip · close · defense · rs — 3+ legs w/ flow or defense = the call
+                title="five legs — flow: up-days on anomalous volume · vol dip: pullbacks on light volume · close: top-third finishes · defense: tags of 8ema/20ema/avwap that held · rs: 60d vs sector etf + spy — 3+ legs w/ flow or defense = an accumulation candidate; entry state is the separate buy-point read">
+                candidates — entry state = the buy-point read
+                {acc?.n ? ` · acc +10d med ${acc.r10_med ?? '—'}% (${acc.win_pct ?? '—'}% win, n=${acc.n})` : ''}
+                {bo?.n ? ` · breakout win ${bo.win_pct ?? '—'}%` : ''}
               </span>
             </div>
             <div className="overflow-x-auto">
@@ -1557,6 +1570,16 @@ async function RegimeBoard() {
                           ? 'text-aggressive' : 'text-defensive'}`}>
                         {s.verdict}
                       </td>
+                      <td className="py-1.5 pr-3 font-mono text-[10px]">
+                        {s.entry?.state && (
+                          <span
+                            title={s.entry.line ?? undefined}
+                            className={`rounded border border-hairline px-1.5 py-0.5 ${
+                              ENTRY_TONE[s.entry.state] ?? 'text-faint'}`}>
+                            {s.entry.state.replace(/_/g, ' ')}
+                          </span>
+                        )}
+                      </td>
                       <td className="py-1.5 pr-3 font-mono text-muted">
                         {(s.legs ?? []).map((l, i) => (
                           <span key={i}
@@ -1571,11 +1594,12 @@ async function RegimeBoard() {
                         ))}
                       </td>
                       <td className="py-1.5 font-mono text-[10px] text-faint">
-                        {(s.legs ?? [])
-                          .filter(l => l.bull !== null)
-                          .slice(0, 2)
-                          .map(l => l.line)
-                          .join(' · ')}
+                        {s.entry?.line
+                          ?? (s.legs ?? [])
+                            .filter(l => l.bull !== null)
+                            .slice(0, 2)
+                            .map(l => l.line)
+                            .join(' · ')}
                       </td>
                     </tr>
                   ))}

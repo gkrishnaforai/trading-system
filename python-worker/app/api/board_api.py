@@ -4947,15 +4947,15 @@ async def volume_signature_report():
     lazy-evals on an empty journal so first deploys don't wait for
     the nightly flow job."""
     from app.signals import volume_signature as vs
-    rows = await asyncio.to_thread(vs.read)
-    if not rows:
+    res = await asyncio.to_thread(vs.read)
+    if not res["symbols"]:
         from app.database import db
         syms = [r["symbol"] for r in await asyncio.to_thread(
             db.execute_query, "SELECT symbol FROM book_symbols")]
         if syms:
             await asyncio.to_thread(vs.run, syms)
-            rows = await asyncio.to_thread(vs.read)
-    return {"symbols": rows}
+            res = await asyncio.to_thread(vs.read)
+    return res
 
 
 @router.get("/metals-pulse")
