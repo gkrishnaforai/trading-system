@@ -195,6 +195,11 @@ function Guidance({ g }: { g?: CompanyHealthDetail['guidance'] }) {
       </p>
     )
   }
+  const asOf = open
+    .map(c => c.created_at)
+    .filter((x): x is string => !!x)
+    .sort()
+    .at(-1)
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -209,6 +214,12 @@ function Guidance({ g }: { g?: CompanyHealthDetail['guidance'] }) {
             {sc.credibility_pct != null && ` · ${sc.credibility_pct}%`}
           </span>
         ) : null}
+        {(asOf || open.length > 0) && (
+          <span className="ml-auto font-mono text-[10px] text-faint">
+            {open.length} open
+            {asOf && ` · captured ${asOf.slice(0, 10)}`}
+          </span>
+        )}
       </div>
       <div className="space-y-1.5">
         {open.map((c, i) => (
@@ -220,7 +231,10 @@ function Guidance({ g }: { g?: CompanyHealthDetail['guidance'] }) {
             <span className="font-medium text-ink">
               {c.metric?.replace(/_/g, ' ')}
             </span>
-            <span className="text-faint">{c.period}</span>
+            <span className="rounded bg-elevated/70 px-1.5 py-0.5 font-mono text-[10px] text-muted"
+              title="the quarter/period this guide is for">
+              {c.period ?? '?'}
+            </span>
             {c.value_text && (
               <span className="font-mono text-muted">{c.value_text}</span>
             )}
@@ -229,6 +243,12 @@ function Guidance({ g }: { g?: CompanyHealthDetail['guidance'] }) {
                 c.consensus_pct >= 0 ? 'text-aggressive' : 'text-defensive'}`}>
                 {c.consensus_pct >= 0 ? '+' : ''}
                 {(c.consensus_pct * 100).toFixed(0)}% vs street
+              </span>
+            )}
+            {(c.created_at || c.source) && (
+              <span className="font-mono text-[10px] text-faint">
+                {c.created_at && `guided ${c.created_at.slice(0, 10)}`}
+                {c.source && ` · ${c.source}`}
               </span>
             )}
             {c.quote && (
